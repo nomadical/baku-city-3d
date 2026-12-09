@@ -20,7 +20,7 @@ const ringCentroid = r => {
 
 // buildings whose generic extrusion is replaced by a landmark model
 export function makeLandmarkFilter(doc) {
-	const rings = [doc.crystalHall.ring, doc.heydarAliyevCenter.ring]
+	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent].filter(Boolean).map(x => x.ring)
 	return b => rings.some(r => pointInRing(ringCentroid(b.r), r))
 }
 
@@ -277,6 +277,70 @@ function hacShell(spec, proj, uNight) {
 	return m
 }
 
+// ---------- Crescent Hotel: an upright ring with an arch opening, standing on its OSM slab ----------
+function crescentTower(spec, proj, uNight) {
+	const P = spec.ring.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
+	// slab axes from the footprint: long side = crescent width, short side = its depth
+	const e1 = [P[1][0] - P[0][0], P[1][1] - P[0][1]], e2 = [P[2][0] - P[1][0], P[2][1] - P[1][1]]
+	const [long, short] = Math.hypot(...e1) >= Math.hypot(...e2) ? [e1, e2] : [e2, e1]
+	const L = Math.hypot(...long), D = Math.hypot(...short)
+	// A closed ring on a podium: a thin band arcs over the top and down the left; the right side is a
+	// straight vertical slab; the arch-shaped opening starts above the podium (after the architect's renders).
+	const R = spec.h / 2, sx = L / 2 / R // stretch sideways to the slab's length
+	// opening, fitted to the renders (units of R, circle centre at (0, 1)): an elliptical arch whose
+	// left side curves down to the podium roof, cut on the right by the slab's straight face
+	const cx = 0, cy = 0.75, rx = 0.6, ry = 0.63, holeBottom = 0.36, slabX = 0.41
+	const N = 96
+	const shape = new THREE.Shape()
+	for (let i = 0; i <= N; i++) { const a = (i / N) * 2 * Math.PI; const x = R * Math.sin(a) * sx, y = R - R * Math.cos(a); i ? shape.lineTo(x, y) : shape.moveTo(x, y) }
+	// angle t from straight up, clockwise: x = cx + rx sin t, y = cy + ry cos t
+	const t0 = -Math.acos((holeBottom - cy) / ry), t1 = Math.asin((slabX - cx) / rx)
+	const hole = new THREE.Path()
+	for (let i = 0; i <= N; i++) {
+		const t = t0 + ((t1 - t0) * i) / N
+		// mirrored so the slab sits on the east side, as seen from the city (north) in the renders
+		const x = -R * (cx + rx * Math.sin(t)) * sx, y = R * (cy + ry * Math.cos(t))
+		i ? hole.lineTo(x, y) : hole.moveTo(x, y)
+	}
+	hole.lineTo(-R * slabX * sx, R * holeBottom)
+	hole.closePath()
+	shape.holes.push(hole)
+	const g = new THREE.ExtrudeGeometry(shape, { depth: D, bevelEnabled: false, curveSegments: 1 })
+	g.translate(0, 0, -D / 2)
+	const mat = new THREE.MeshStandardMaterial({ color: 0xb4c6d4, metalness: 0.35, roughness: 0.22, envMapIntensity: 1.0 })
+	mat.onBeforeCompile = sh => {
+		sh.uniforms.uNight = uNight
+		sh.vertexShader = sh.vertexShader
+			.replace('#include <common>', '#include <common>\nvarying vec3 vL; varying vec3 vLN;')
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = position; vLN = objectNormal;')
+		sh.fragmentShader = sh.fragmentShader
+			.replace('#include <common>', '#include <common>\nuniform float uNight; varying vec3 vL; varying vec3 vLN;')
+			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+				{
+					// floors and window bays on the glass faces; the curved edges stay dark
+					float face = step(0.7, abs(vLN.z));
+					float row = step(0.3, fract(vL.y / 3.6)) * step(fract(vL.y / 3.6), 0.85);
+					float col = step(0.2, fract(vL.x / 3.0));
+					vec2 cell = floor(vec2(vL.x / 3.0, vL.y / 3.6));
+					float rr = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+					totalEmissiveRadiance += face * row * col * step(0.45, rr) * vec3(1.0, 0.8, 0.55) * uNight * (0.6 + rr);
+				}`)
+	}
+	const m = new THREE.Mesh(g, mat)
+	m.castShadow = true; m.receiveShadow = true
+	const C = P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0])
+	m.position.set(C[0], 0, C[1])
+	m.rotation.y = Math.atan2(-long[1], long[0]) // local x along the slab
+	const tips = [new THREE.Vector3(0, spec.h + 1, 0).add(m.position)]
+	// low curved podium wrapping the base, as in the renders
+	const pod = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 18, 48), new THREE.MeshStandardMaterial({ color: 0xe9ecef, roughness: 0.5 }))
+	pod.scale.set(L * 0.6, 1, D * 2.2)
+	pod.position.y = 9
+	pod.castShadow = true; pod.receiveShadow = true
+	m.add(pod)
+	return { mesh: m, tips }
+}
+
 // ---------- aviation obstruction lights ----------
 function aviationLights(points, uNight) {
 	const g = new THREE.BufferGeometry().setFromPoints(points)
@@ -298,11 +362,15 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime) {
 	group.add(eye.group)
 	group.add(crystalHall(doc.crystalHall, proj, uNight, uTime))
 	group.add(hacShell(doc.heydarAliyevCenter, proj, uNight))
+	// tolerate a stale cached landmarks.json without this entry
+	const cres = doc.crescent ? crescentTower(doc.crescent, proj, uNight) : { tips: [] }
+	if (cres.mesh) group.add(cres.mesh)
 
 	// obstruction lights: TV tower (tip + pod), flagpole, every roof above 75 m
-	const tops = [tv.top, ...tv.extra, fp.top]
+	const tops = [tv.top, ...tv.extra, fp.top, ...cres.tips]
+	const isModel = makeLandmarkFilter(doc)
 	for (const b of buildings) {
-		if (b.h < 75) continue
+		if (b.h < 75 || isModel(b)) continue
 		const [lon, lat] = ringCentroid(b.r)
 		const [x, z] = proj(lon, lat)
 		tops.push(new THREE.Vector3(x, b.h + 1.5, z))

@@ -10,13 +10,13 @@ A 3D model of Baku that runs on the real clock and the real weather: sun positio
 
 - **City:** about 19,700 buildings, the road network, parks and trees, the Caspian coastline and Baku Bay, all from OpenStreetMap.
 - **Flame Towers:** lofted from their real footprints, with a procedural fire facade after dark.
-- **Landmarks:** TV Tower, the National Flag Square flagpole (flag follows the real wind), Baku Eye, Crystal Hall's LED facade, the Heydar Aliyev Center, aviation lights on tall roofs. Positions and outlines are OSM; the shapes are hand-modelled approximations.
+- **Landmarks:** TV Tower, the National Flag Square flagpole (flag follows the real wind), Baku Eye, Crystal Hall's LED facade, the Heydar Aliyev Center, the Crescent Hotel ring, aviation lights on tall roofs. Positions and outlines are OSM; the shapes are hand-modelled approximations.
 - **Buses:** about 160 routes from OpenStreetMap. Positions are simulated, not a live feed.
 - **Metro:** all lines on real OSM track geometry. Trains are simulated from headways, dwell times and service hours (06:00–01:00 Baku time). It is not a live feed.
 - **Railways:** OSM tracks and yards, with Absheron ring suburban trains (Bakı–Sumqayıt via Pirşağı and via Xırdalan). The timetable is assumed (hourly, 06:00–23:00), not data.
 - **Weather:** current conditions from [Open-Meteo](https://open-meteo.com), refreshed every 15 minutes: cloud cover, rain or snow, haze from visibility, wind. Weather is always "now", also in time-lapse.
 - **Time:** live, or a whole day in 60 seconds (`T`), with a scrubber for any time of day. The sun, shadows, sky and traffic follow the clock.
-- **Camera:** free orbit (`1`), a looping drone flight (`2`), or riding a metro train (`3`).
+- **Camera:** free orbit (`1`), a looping drone flight (`2`), or riding a metro train (`3`). Click any bus or train to follow it; the URL (`#follow=bus/<route>:<direction>:<trip>`) links to that vehicle. If the trip has ended when a link is opened, the camera follows the next one on the same route and direction. `Esc` stops following.
 
 ![Flame Towers at night](docs/flame-towers.png)
 

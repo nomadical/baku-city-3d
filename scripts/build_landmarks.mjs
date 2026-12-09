@@ -1,6 +1,6 @@
 // build_landmarks.mjs — the few OSM objects that get hand-made models -> data/landmarks.json
 //
-//   osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 \
+//   osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 \
 //     -o raw/landmarks.osm.pbf --overwrite
 //   osmium export raw/landmarks.osm.pbf -f geojson -a type,id -o raw/landmarks.geojson --overwrite
 //   node scripts/build_landmarks.mjs raw/landmarks.geojson data/landmarks.json
@@ -34,6 +34,9 @@ const out = {
 	crystalHall: { ring: outer(pick('way', 249204041, 'MultiPolygon')), h: 25 },
 	// Heydar Aliyev Center: one flowing shell, ~74 m at its highest
 	heydarAliyevCenter: { ring: outer(pick('relation', 19380164)), h: 74 },
+	// Crescent Hotel (Crescent Development): OSM has only a square outline; the tower is an upright
+	// crescent facing the bay. OSM height 166 m.
+	crescent: (() => { const f = pick('way', 901738189, 'MultiPolygon'); return { ring: outer(f), at: centroid(outer(f)), h: +f.properties.height || 166 } })(),
 }
 fs.writeFileSync(outPath, JSON.stringify(out))
 console.log('landmarks ->', outPath, fs.statSync(outPath).size, 'bytes')

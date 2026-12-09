@@ -1,4 +1,5 @@
-// Cinematic camera: a looping drone flight over Baku, and a chase cam that rides a metro train.
+// Cinematic camera: a looping drone flight over Baku, a chase cam that rides a metro train, and
+// 'follow' — the same chase cam locked onto any clicked vehicle (bus, metro or suburban train).
 // Any mouse/touch input on the canvas hands control back to the free orbit camera.
 import * as THREE from 'three'
 
@@ -17,10 +18,12 @@ const KEYS = [
 ]
 const DRONE_SECONDS = 150
 
-export function createCinematic({ camera, controls, canvas, proj, onChange }) {
+export function createCinematic({ camera, controls, canvas, proj, onChange, onTarget }) {
 	const posCurve = new THREE.CatmullRomCurve3(KEYS.map(k => new THREE.Vector3(...k[0])), true, 'centripetal')
 	const lookCurve = new THREE.CatmullRomCurve3(KEYS.map(k => new THREE.Vector3(...k[1])), true, 'centripetal')
 	let mode = 'free', droneT = 0, rideId = null
+	// follow target: { kind: 'bus' | 'metro' | 'rail', id }; snap = jump there on the next frame
+	let target = null, snap = false
 	const look = new THREE.Vector3(), wantPos = new THREE.Vector3(), wantLook = new THREE.Vector3()
 	let info = ''
 
@@ -41,13 +44,30 @@ export function createCinematic({ camera, controls, canvas, proj, onChange }) {
 			look.copy(controls.target)
 		}
 		if (m === 'ride') { rideId = null; look.copy(controls.target) }
+		if (m !== 'follow') target = null
 		info = ''
 		onChange?.(mode)
+	}
+	function follow(t, { jump = false } = {}) {
+		target = { kind: t.kind, id: t.id }
+		snap = jump
+		if (mode !== 'follow') { mode = 'follow'; controls.enabled = false; look.copy(controls.target); info = ''; onChange?.(mode) }
+	}
+	// same trip if it still runs; else the next vehicle on the same route and direction, then the same route
+	function resolve(fleet) {
+		const list = fleet[target.kind] || []
+		let v = list.find(x => x.id === target.id)
+		if (v) return { v, swapped: false }
+		const group = x => target.kind === 'bus' ? x.route + ':' + x.direction : x.id.split(':')[0]
+		const [a, b] = target.id.split(':')
+		const want = target.kind === 'bus' ? a + ':' + b : a
+		v = list.find(x => group(x) === want) || (target.kind === 'bus' ? list.find(x => x.route === a) : null)
+		return v ? { v, swapped: true } : null
 	}
 	canvas.addEventListener('pointerdown', () => setMode('free'))
 	canvas.addEventListener('wheel', () => setMode('free'), { passive: true })
 
-	function update(dt, trains) {
+	function update(dt, trains, fleet = {}) {
 		dt = Math.min(dt, 0.1) // no lurch after a stalled frame or a background tab
 		if (mode === 'drone') {
 			droneT = (droneT + dt / DRONE_SECONDS) % 1
@@ -75,13 +95,37 @@ export function createCinematic({ camera, controls, canvas, proj, onChange }) {
 			camera.position.lerp(wantPos, k)
 			look.lerp(wantLook, 1 - Math.exp(-dt * 1.2))
 			camera.lookAt(look)
-			const line = t.ref === '1' ? 'Red' : t.ref === '2' ? 'Green' : t.ref === '2B' ? 'Green shuttle' : 'Purple'
-			info = `${line} line to ${t.terminus} · ${t.dwelling ? 'at' : 'next'} ${t.next}`
+			info = describe('metro', t)
+		} else if (mode === 'follow' && target) {
+			const r = resolve(fleet)
+			if (!r) { info = 'trip ended, nothing running on this route right now'; return }
+			const v = r.v
+			if (r.swapped || v.id !== target.id) { target.id = v.id; onTarget?.({ kind: target.kind, id: v.id }, r.swapped) }
+			const [x, z] = proj(v.lon, v.lat)
+			const rad = v.bearing * Math.PI / 180
+			const dx = Math.sin(rad), dz = -Math.cos(rad)
+			// buses are small and on streets: a lower, closer chase than trains
+			const [back, up, ahead] = target.kind === 'bus' ? [110, 55, 160] : [230, 120, 260]
+			wantPos.set(x - dx * back, up, z - dz * back)
+			wantLook.set(x + dx * ahead, 10, z + dz * ahead)
+			if (snap) { camera.position.copy(wantPos); look.copy(wantLook); snap = false }
+			camera.position.lerp(wantPos, 1 - Math.exp(-dt * 1.8))
+			look.lerp(wantLook, 1 - Math.exp(-dt * 1.2))
+			camera.lookAt(look)
+			info = describe(target.kind, v)
+			current = v
 		}
+	}
+
+	let current = null
+	function describe(kind, v) {
+		if (kind === 'bus') return `Bus ${v.route} → ${v.destination.split(' - ').pop()} · ${Math.round(v.progress * 100)}% of the way`
+		const line = kind === 'rail' ? `Suburban ${v.ref}` : (v.ref === '1' ? 'Red' : v.ref === '2' ? 'Green' : v.ref === '2B' ? 'Green shuttle' : 'Purple') + ' line'
+		return `${line} to ${v.terminus} · ${v.dwelling ? 'at' : 'next'} ${v.next}`
 	}
 
 	// jump to a point of the flight (0..1); handy for recording a specific shot
 	function seek(t) { droneT = ((t % 1) + 1) % 1; camera.position.copy(posCurve.getPoint(droneT)); look.copy(lookCurve.getPoint(droneT)) }
 
-	return { update, setMode, seek, get mode() { return mode }, get info() { return info } }
+	return { update, setMode, seek, follow, get mode() { return mode }, get info() { return info }, get target() { return target }, get current() { return mode === 'follow' ? current : null } }
 }

@@ -28,6 +28,10 @@
 		#time button[aria-pressed="true"] { color: #05070b; background: #e8b14a; border-color: #e8b14a; }
 		#scrub { width: 100%; margin-top: 6px; accent-color: #e8b14a; }
 		#ride { margin-top: 7px; font-size: 11px; color: #e8b14a; min-height: 1.4em; }
+		#follow { display: flex; gap: 4px; margin-top: 5px; }
+		#follow[hidden] { display: none; }
+		#follow button { flex: 1; font: inherit; font-size: 11px; color: #9fb3c6; background: #0c131c; border: 1px solid #1d2a38; border-radius: 5px; padding: 4px 0; cursor: pointer; }
+		#hint { margin-top: 6px; font-size: 12px; color: #8196aa; }
 		#loading { position: absolute; inset: 0; display: grid; place-items: center; z-index: 3; color: #5f7488; }
 	</style>
 </head>
@@ -55,6 +59,11 @@
 			<button data-mode="ride" aria-pressed="false" title="3">ride metro</button>
 		</div>
 		<div id="ride"></div>
+		<div id="follow" hidden>
+			<button id="copyLink" title="link to this vehicle">copy link</button>
+			<button id="unfollow" title="Esc">stop following</button>
+		</div>
+		<div id="hint">click a bus or train to follow it</div>
 	</div>
 
 	<script type="importmap">
@@ -74,11 +83,11 @@
 		import earcut from 'https://esm.sh/earcut@2.2.4'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=4'
-		import { createCinematic } from './src/cinematic.mjs?v=3'
+		import { createCinematic } from './src/cinematic.mjs?v=4'
 		import { buildRoadSurfaces, buildGreen, buildTrees } from './src/groundLayers.mjs?v=3'
 		import { bakuSeconds } from './src/metroSim.mjs?v=4'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=3'
-		import { buildLandmarks, makeLandmarkFilter } from './src/landmarks.mjs?v=3'
+		import { buildLandmarks, makeLandmarkFilter } from './src/landmarks.mjs?v=8'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 		import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
@@ -216,7 +225,7 @@
 			fetch('./data/metro.json').then(r => r.json()),
 			fetch('./data/roads.json').then(r => r.json()),
 			fetch('./data/green.json').then(r => r.json()),
-			fetch('./data/landmarks.json').then(r => r.json()),
+			fetch('./data/landmarks.json?v=2').then(r => r.json()),
 			fetch('./data/rail.json').then(r => r.json())
 		])
 
@@ -253,6 +262,7 @@
 				// rotateX(-PI/2) below maps shape-y to world -z, so pre-negate to land on +z like water/routes
 				i ? shape.lineTo(x, -z) : shape.moveTo(x, -z)
 			})
+			for (const hole of b.i || []) shape.holes.push(new THREE.Path(hole.map(([lon, lat]) => { const [x, z] = proj(lon, lat); return new THREE.Vector2(x, -z) })))
 			const mh = b.mh || 0
 			let g
 			try {
@@ -519,8 +529,66 @@
 				modeButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === m)))
 				labelRenderer.domElement.style.display = m === 'drone' ? 'none' : '' // clean frames for the flight
 				elRide.textContent = ''
-			}
+				elFollow.hidden = m !== 'follow'
+				marker.visible = false
+				if (m !== 'follow' && location.hash.startsWith('#follow=')) history.replaceState(null, '', location.pathname + location.search)
+			},
+			// the followed trip changed (ended, or a shared link's trip was already gone): keep the URL current
+			onTarget: t => history.replaceState(null, '', '#follow=' + t.kind + '/' + encodeURIComponent(t.id).replace(/%3A/g, ':'))
 		})
+
+		// --- click a vehicle to follow it; the URL hash makes the view shareable ---
+		const elFollow = document.getElementById('follow'), elCopy = document.getElementById('copyLink')
+		const marker = new THREE.Mesh(new THREE.RingGeometry(12, 14.5, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.72, 0.25), opacity: 0.85, side: THREE.DoubleSide, transparent: true, depthTest: false, fog: false }))
+		marker.rotation.x = -Math.PI / 2
+		marker.renderOrder = 10
+		marker.visible = false
+		scene.add(marker)
+		let fleet = { bus: [], metro: [], rail: [] }
+		const VEH_Y = { bus: 3, metro: 6, rail: 5 }
+		const pv = new THREE.Vector3()
+		// nearest vehicle to a screen point, within a finger-sized radius
+		function pick(cx, cy, radius = 18) {
+			const r = renderer.domElement.getBoundingClientRect()
+			let best = null, bd = radius
+			for (const kind of ['metro', 'rail', 'bus']) for (const v of fleet[kind]) {
+				const [x, z] = proj(v.lon, v.lat)
+				pv.set(x, VEH_Y[kind], z).project(camera)
+				if (pv.z > 1) continue // behind the camera
+				const d = Math.hypot((pv.x + 1) / 2 * r.width + r.left - cx, (1 - pv.y) / 2 * r.height + r.top - cy)
+				if (d < bd) { bd = d; best = { kind, id: v.id } }
+			}
+			return best
+		}
+		function followVehicle(t, opts) {
+			cine.follow(t, opts)
+			history.replaceState(null, '', '#follow=' + t.kind + '/' + encodeURIComponent(t.id).replace(/%3A/g, ':'))
+			elFollow.hidden = false
+		}
+		let down = null
+		renderer.domElement.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() } })
+		renderer.domElement.addEventListener('pointerup', e => {
+			if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || performance.now() - down.t > 400) return
+			const hit = pick(e.clientX, e.clientY)
+			if (hit) followVehicle(hit)
+		})
+		let hoverPending = false
+		renderer.domElement.addEventListener('pointermove', e => {
+			if (hoverPending || e.buttons) return
+			hoverPending = true
+			requestAnimationFrame(() => { hoverPending = false; renderer.domElement.style.cursor = pick(e.clientX, e.clientY) ? 'pointer' : '' })
+		})
+		document.getElementById('unfollow').addEventListener('click', () => cine.setMode('free'))
+		elCopy.addEventListener('click', async () => {
+			try { await navigator.clipboard.writeText(location.href); elCopy.textContent = 'copied' } catch { elCopy.textContent = 'copy failed' }
+			setTimeout(() => { elCopy.textContent = 'copy link' }, 1500)
+		})
+		addEventListener('keydown', e => { if (e.key === 'Escape' && cine.mode === 'follow') cine.setMode('free') })
+		// a shared link: #follow=<bus|metro|rail>/<trip id>; picked up once the first frame has vehicles
+		let pendingFollow = (() => {
+			const m = /^#follow=(bus|metro|rail)\/(.+)$/.exec(location.hash)
+			return m ? { kind: m[1], id: decodeURIComponent(m[2]) } : null
+		})()
 		modeButtons.forEach(b => b.addEventListener('click', () => cine.setMode(b.dataset.mode)))
 		addEventListener('keydown', e => { const m = { 1: 'free', 2: 'drone', 3: 'ride' }[e.key]; if (m) cine.setMode(m) })
 
@@ -624,9 +692,17 @@
 			buses.instanceMatrix.needsUpdate = true
 			if (buses.instanceColor) buses.instanceColor.needsUpdate = true
 
+			fleet = { bus: list.slice(0, n), metro: tl, rail: rl }
+			if (pendingFollow) { followVehicle(pendingFollow, { jump: true }); pendingFollow = null }
 			if (cine.mode === 'free') controls.update()
-			else cine.update(dtSec, tl)
-			if (cine.mode === 'ride') elRide.textContent = cine.info
+			else cine.update(dtSec, tl, fleet)
+			if (cine.mode === 'ride' || cine.mode === 'follow') elRide.textContent = cine.info
+			const cur = cine.current
+			if (cur) {
+				const [mx, mz] = proj(cur.lon, cur.lat)
+				marker.position.set(mx, VEH_Y[cine.target.kind] + 14, mz)
+				marker.visible = true
+			} else marker.visible = false
 			uTime.value = now / 1000
 			landmarks.update()
 			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())

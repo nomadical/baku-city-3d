@@ -26,9 +26,18 @@ function estimateFromFootprint(r) {
 	const base = area < 60 ? 3.5 : area < 150 ? 6.5 : area < 400 ? 10 : area < 1200 ? 16 : area < 3000 ? 19 : 14
 	return base * jit
 }
+// ray-cast point-in-polygon on [lon, lat] rings
+function pointIn([x, y], ring) {
+	let inside = false
+	for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+		const [xi, yi] = ring[i], [xj, yj] = ring[j]
+		if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside
+	}
+	return inside
+}
 const buildings = []
 let tagged = 0
-function addBuilding(t, r) {
+function addBuilding(t, r, holes) {
 	if (!closed(r) || r.length < 4) return
 	const [k, defH] = TYPE[t.building] || [0, 9]
 	let h = num(t.height)
@@ -43,6 +52,7 @@ function addBuilding(t, r) {
 	if (isNaN(mh)) { const ml = num(t['building:min_level']); mh = isNaN(ml) ? 0 : ml * 3.2 }
 	if (t.building === 'roof' && !mh) mh = Math.max(h - 1, 0)
 	const b = { h: +h.toFixed(1), k, r }
+	if (holes?.length) b.i = holes // courtyards (multipolygon inner rings)
 	if (mh > 0 && mh < h) b.mh = +mh.toFixed(1)
 	buildings.push(b)
 }
@@ -50,7 +60,12 @@ const parks = [], trees = []
 for (const e of d.elements) {
 	const t = e.tags || {}
 	if (e.type === 'way' && t.building && e.geometry) addBuilding(t, ring(e.geometry))
-	else if (e.type === 'relation' && t.building) for (const m of e.members) { if (m.role === 'outer' && m.geometry) addBuilding(t, ring(m.geometry)) }
+	else if (e.type === 'relation' && t.building) {
+		// each closed outer ring is a building; inner rings become holes of the outer that contains them
+		const outers = e.members.filter(m => m.role === 'outer' && m.geometry).map(m => ring(m.geometry))
+		const inners = e.members.filter(m => m.role === 'inner' && m.geometry).map(m => ring(m.geometry)).filter(closed)
+		for (const o of outers) addBuilding(t, o, inners.filter(r => pointIn(r[0], o)))
+	}
 	else if (e.type === 'way' && (t.leisure || t.landuse) && e.geometry) { const r = ring(e.geometry); if (closed(r)) parks.push({ k: t.landuse === 'forest' ? 1 : t.landuse === 'cemetery' ? 2 : 0, r }) }
 	else if (e.type === 'relation' && t.leisure) for (const m of e.members) { if (m.role === 'outer' && m.geometry) { const r = ring(m.geometry); if (closed(r)) parks.push({ k: 0, r }) } }
 	else if (e.type === 'node' && t.natural === 'tree') trees.push([r6(e.lon), r6(e.lat)])
@@ -67,7 +82,7 @@ for (const e of d.elements) {
 fs.writeFileSync(outB, JSON.stringify({ center: [49.85, 40.375], source: 'OpenStreetMap contributors (ODbL)', buildings }))
 fs.writeFileSync(outG, JSON.stringify({ source: 'OpenStreetMap contributors (ODbL)', parks, trees }))
 const byK = [0, 0, 0, 0, 0, 0]; buildings.forEach(b => byK[b.k]++)
-console.log('buildings', buildings.length, 'with height tag', tagged, 'by class', byK, 'tall>100m', buildings.filter(b => b.h > 100).length)
+console.log('buildings', buildings.length, 'with courtyards', buildings.filter(b => b.i).length, 'with height tag', tagged, 'by class', byK, 'tall>100m', buildings.filter(b => b.h > 100).length)
 console.log('parks', parks.length, 'trees', trees.length)
 console.log('sizes', fs.statSync(outB).size, fs.statSync(outG).size)
 console.log('flame candidates', buildings.filter(b => b.h >= 150 && Math.abs(b.r[0][0] - 49.8264) < 0.002 && Math.abs(b.r[0][1] - 40.36) < 0.0015).map(b => b.h))
