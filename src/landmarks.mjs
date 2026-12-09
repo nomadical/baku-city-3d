@@ -480,26 +480,31 @@ function crescentTower(spec, proj, uNight) {
 	let [long, short] = Math.hypot(...e1) >= Math.hypot(...e2) ? [e1, e2] : [e2, e1]
 	if (long[0] < 0) long = [-long[0], -long[1]] // local +x points east
 	const L = Math.hypot(...long), D = Math.hypot(...short)
-	// Seen from the sea (photos): the outline is a tall half-ellipse standing on the podium; the opening
-	// is a narrower ellipse pushed east, so the west leg is thick, a band arcs over the top and the east
-	// leg is a thin sliver. Opening proportions measured from a photo, in fractions of the width.
-	const H = spec.h, POD = 24, W2 = L / 2, HR = H - POD
-	const xi = W2 * 0.51, rxi = W2 * 0.37, ryi = HR * 0.62
-	const N = 120
+	// Front-on photos (Wikimedia: "Panorama of Baku 2022", "Crescent hotel night"): the outline is
+	// nearly a circle, cut off where it meets the podium, so the legs narrow back in toward the bottom;
+	// the opening is centred, with straight sides and a round top reaching ~63% of the height.
+	// Proportions measured from the panorama, in units of the height above the podium (HR).
+	const H = spec.h, POD = 20, HR = H - POD
+	const cy = POD + 0.437 * HR, rx = Math.min(0.586 * HR, L / 2), ry = 0.563 * HR
+	const ow = 0.218 * HR, oTop = POD + 0.63 * HR, oSide = oTop - ow
+	const a0 = Math.asin((POD - cy) / ry) // ellipse angle where the outline meets the podium
+	const N = 160
 	const shape = new THREE.Shape()
-	shape.moveTo(-W2, 0)
-	for (let i = 0; i <= N; i++) { const a = Math.PI - (i / N) * Math.PI; shape.lineTo(W2 * Math.cos(a), POD + HR * Math.sin(a)) }
-	shape.lineTo(W2, 0)
-	shape.lineTo(-W2, 0)
+	const xb = rx * Math.cos(a0)
+	shape.moveTo(-xb, 0)
+	for (let i = 0; i <= N; i++) { const a = Math.PI - a0 - (i / N) * (Math.PI - 2 * a0); shape.lineTo(rx * Math.cos(a), cy + ry * Math.sin(a)) }
+	shape.lineTo(xb, 0)
+	shape.lineTo(-xb, 0)
 	const hole = new THREE.Path()
-	hole.moveTo(xi - rxi, POD - 4)
-	for (let i = 0; i <= N; i++) { const a = Math.PI - (i / N) * Math.PI; hole.lineTo(xi + rxi * Math.cos(a), POD + ryi * Math.sin(a)) }
-	hole.lineTo(xi + rxi, POD - 4)
+	hole.moveTo(-ow, POD - 4)
+	hole.lineTo(-ow, oSide)
+	for (let i = 1; i <= 48; i++) { const a = Math.PI - (i / 48) * Math.PI; hole.lineTo(ow * Math.cos(a), oSide + ow * Math.sin(a)) }
+	hole.lineTo(ow, POD - 4)
 	hole.closePath()
 	shape.holes.push(hole)
 	const g = new THREE.ExtrudeGeometry(shape, { depth: D, bevelEnabled: false, curveSegments: 1 })
 	g.translate(0, 0, -D / 2)
-	const mat = new THREE.MeshStandardMaterial({ color: 0x3e5368, metalness: 0.65, roughness: 0.1, envMapIntensity: 1.2 })
+	const mat = new THREE.MeshStandardMaterial({ color: 0x1f3a4e, metalness: 0.7, roughness: 0.1, envMapIntensity: 0.85 })
 	mat.onBeforeCompile = sh => {
 		sh.uniforms.uNight = uNight
 		sh.vertexShader = sh.vertexShader
@@ -509,10 +514,10 @@ function crescentTower(spec, proj, uNight) {
 			.replace('#include <common>', '#include <common>\nuniform float uNight; varying vec3 vL; varying vec3 vLN;')
 			.replace('#include <color_fragment>', `#include <color_fragment>
 				{
-					// glass faces: a fine grid of panels; the curved edges are a silver frame
+					// glass faces: a fine grid of panels; the curved edges are darker glass
 					float face = step(0.7, abs(vLN.z));
 					float grid = max(step(0.9, fract(vL.x / 1.8)), step(0.88, fract(vL.y / 3.6)));
-					diffuseColor.rgb = mix(vec3(0.72, 0.75, 0.78), diffuseColor.rgb * (1.0 + 0.45 * grid), face);
+					diffuseColor.rgb = mix(diffuseColor.rgb * 0.75, diffuseColor.rgb * (1.0 + 0.35 * grid), face);
 				}`)
 			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 				{
@@ -521,7 +526,8 @@ function crescentTower(spec, proj, uNight) {
 					float col = step(0.2, fract(vL.x / 3.0));
 					vec2 cell = floor(vec2(vL.x / 3.0, vL.y / 3.6));
 					float rr = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-					totalEmissiveRadiance += face * row * col * step(0.45, rr) * vec3(1.0, 0.8, 0.55) * uNight * (0.6 + rr);
+					// mostly dark at night: a few lit rooms and a faint blue wash on the glass (night photo)
+					totalEmissiveRadiance += (face * row * col * step(0.86, rr) * vec3(0.85, 0.9, 1.0) * (0.5 + rr) + face * vec3(0.008, 0.022, 0.055)) * uNight;
 				}`)
 	}
 	const m = new THREE.Mesh(g, mat)
