@@ -84,18 +84,36 @@ function maidenTower(spec, proj, uNight, url) {
 				totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * diffuseColor.rgb * (0.55 - 0.3 * clamp(vLP.y / 30.0, 0.0, 1.0)) * uNight;`)
 	}
 	fetch(url).then(r => r.arrayBuffer()).then(buf => {
+		// 'MTW2': uint32 json length, json {parts}, then per part int16 positions (mm) and int8 normals
 		const dv = new DataView(buf)
-		if (String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== 'MTW1') throw new Error('maiden_tower.bin: bad header')
-		const n = dv.getUint32(4, true)
-		const P = new Int16Array(buf, 8, n * 3), N = new Int8Array(buf, 8 + n * 6, n * 3)
-		const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3)
-		for (let i = 0; i < n * 3; i++) { pos[i] = P[i] / 1000; nor[i] = N[i] / 127 }
-		const g = new THREE.BufferGeometry()
-		g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-		g.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
-		const m = new THREE.Mesh(g, mat)
-		m.castShadow = true; m.receiveShadow = true
-		holder.add(m)
+		if (String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== 'MTW2') throw new Error('maiden_tower.bin: bad header')
+		const jl = dv.getUint32(4, true)
+		const { parts } = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, jl)))
+		let off = 8 + jl
+		const mats = new Map()
+		const matFor = p => {
+			if (p.kind === 'stone') return mat
+			const key = [p.kind, p.color, p.metalness, p.roughness, p.opacity].join()
+			if (!mats.has(key)) mats.set(key, new THREE.MeshStandardMaterial({
+				color: p.color, metalness: p.metalness, roughness: p.roughness,
+				...(p.kind === 'glass' ? { transparent: true, opacity: p.opacity, depthWrite: false, side: THREE.DoubleSide } : {})
+			}))
+			return mats.get(key)
+		}
+		for (const p of parts) {
+			const n = p.n
+			const P = new Int16Array(buf, off, n * 3); off += Math.ceil(n * 6 / 4) * 4
+			const N = new Int8Array(buf, off, n * 3); off += Math.ceil(n * 3 / 4) * 4
+			const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3)
+			for (let i = 0; i < n * 3; i++) { pos[i] = P[i] / 1000; nor[i] = N[i] / 127 }
+			const g = new THREE.BufferGeometry()
+			g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+			g.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
+			const m = new THREE.Mesh(g, matFor(p))
+			m.name = p.name
+			m.castShadow = p.kind !== 'glass'; m.receiveShadow = true
+			holder.add(m)
+		}
 	}).catch(e => console.warn('Maiden Tower model not loaded:', e.message))
 	holder.userData.uGrade = uGrade
 	return holder
@@ -506,7 +524,7 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime) {
 	// tolerate a stale cached landmarks.json without this entry
 	const cres = doc.crescent ? crescentTower(doc.crescent, proj, uNight) : { tips: [] }
 	if (cres.mesh) group.add(cres.mesh)
-	if (doc.maidenTower) group.add(maidenTower(doc.maidenTower, proj, uNight, new URL('../data/models/maiden_tower.bin?v=1', import.meta.url)))
+	if (doc.maidenTower) group.add(maidenTower(doc.maidenTower, proj, uNight, new URL('../data/models/maiden_tower.bin?v=2', import.meta.url)))
 
 	// obstruction lights: TV tower (tip + pod), flagpole, every roof above 75 m
 	const tops = [tv.top, ...tv.extra, fp.top, ...cres.tips, ...flameTips(buildings.filter(isFlameTower), proj)]
