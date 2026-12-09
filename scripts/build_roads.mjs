@@ -1,15 +1,52 @@
+// Streets from the Geofabrik extract (osmium export -f geojsonseq of highways + crossing/signal nodes).
+// roads: drivable streets by rank with lanes/oneway; minor: service lanes and tracks; paths: footways,
+// steps, cycleways; plazas: pedestrian areas; crossings and signals: node positions (zebras, stop lines).
+// Tunnels are dropped (underground). Usage: node build_roads.mjs hw.geojsonseq data/roads.json
 import fs from 'fs'
 const [,, inp, out] = process.argv
-const d = JSON.parse(fs.readFileSync(inp))
-const RANK = { motorway: 0, trunk: 0, motorway_link: 1, trunk_link: 1, primary: 1, primary_link: 1, secondary: 2, secondary_link: 2, tertiary: 2, residential: 3, unclassified: 3, living_street: 3 }
-const roads = [], towers = []
-for (const e of d.elements) {
-	if (e.type !== 'way' || !e.geometry) continue
-	const t = e.tags || {}
-	if (t.highway in RANK) roads.push({ k: RANK[t.highway], p: e.geometry.map(g => [+g.lon.toFixed(6), +g.lat.toFixed(6)]) })
-	else towers.push({ name: t.name, tags: t, p: e.geometry.map(g => [g.lon, g.lat]) })
+const RANK = { motorway: 0, trunk: 0, motorway_link: 1, trunk_link: 1, primary: 1, primary_link: 1, secondary: 2, secondary_link: 2, tertiary: 2, tertiary_link: 2, residential: 3, unclassified: 3, living_street: 3 }
+const MINOR = new Set(['service', 'track'])
+const PATH = new Set(['footway', 'path', 'steps', 'cycleway', 'pedestrian', 'bridleway'])
+const r6 = c => [+c[0].toFixed(6), +c[1].toFixed(6)]
+const roads = [], minor = [], paths = [], plazas = [], crossings = [], signals = []
+for (const line of fs.readFileSync(inp, 'utf8').split('\n')) {
+	const s = line.replace(/^\x1e/, '').trim()
+	if (!s) continue
+	const f = JSON.parse(s), t = f.properties, g = f.geometry
+	if (g.type === 'Point') {
+		if (t.highway === 'crossing' && t.crossing !== 'no' && t.crossing !== 'unmarked') crossings.push(r6(g.coordinates))
+		else if (t.highway === 'traffic_signals') signals.push(r6(g.coordinates))
+		continue
+	}
+	if (t.tunnel && t.tunnel !== 'no') continue
+	if (t.indoor === 'yes' || t.level?.startsWith('-')) continue
+	if ((g.type === 'Polygon' || g.type === 'MultiPolygon') && (t.highway === 'pedestrian' || t.area === 'yes')) {
+		const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates
+		for (const p of polys) plazas.push({ r: p[0].map(r6), i: p.slice(1).map(h => h.map(r6)) })
+		continue
+	}
+	const lines = g.type === 'LineString' ? [g.coordinates] : g.type === 'Polygon' ? [g.coordinates[0]] : g.type === 'MultiLineString' ? g.coordinates : []
+	for (const c of lines) {
+		if (c.length < 2) continue
+		const p = c.map(r6), hw = t.highway
+		if (hw in RANK) {
+			const r = { k: RANK[hw], p }
+			const lanes = parseInt(t.lanes)
+			if (lanes > 0 && lanes < 12) r.l = lanes
+			if (t.oneway === 'yes' || t.oneway === '1' || t.junction === 'roundabout' || /motorway|_link/.test(hw) && t.oneway !== 'no') r.o = 1
+			if (t.bridge && t.bridge !== 'no') r.b = 1
+			if (hw === 'living_street') r.n = 1 // courtyard streets: no markings, no kerbs
+			if (hw === 'motorway' || hw === 'motorway_link') r.m = 1 // no sidewalks
+			roads.push(r)
+		} else if (MINOR.has(hw)) {
+			if (t.service === 'parking_aisle' || t.access === 'private' && t.service === 'driveway') continue
+			minor.push({ p })
+		} else if (PATH.has(hw)) {
+			if (t.footway === 'sidewalk' || t.footway === 'crossing') continue // sidewalks are drawn along roads; crossings as zebras
+			paths.push({ p, ...(hw === 'steps' ? { s: 1 } : {}) })
+		}
+	}
 }
 const cnt = [0, 0, 0, 0]; roads.forEach(r => cnt[r.k]++)
-fs.writeFileSync(out, JSON.stringify({ source: 'OpenStreetMap contributors (ODbL)', roads }))
-console.log('roads', roads.length, 'by rank', cnt, 'bytes', fs.statSync(out).size)
-towers.forEach(t => console.log('feature', t.name, t.tags.height, t.tags['building:levels'], t.p.length))
+fs.writeFileSync(out, JSON.stringify({ source: 'OpenStreetMap contributors (ODbL)', roads, minor, paths, plazas, crossings, signals }))
+console.log('roads', roads.length, cnt, 'minor', minor.length, 'paths', paths.length, 'plazas', plazas.length, 'crossings', crossings.length, 'signals', signals.length, 'bytes', fs.statSync(out).size)

@@ -2,7 +2,7 @@
 // ground, parks, roads and sea, daytime facades for the merged building mesh, and rooftop clutter.
 import * as THREE from 'three'
 
-const NOISE = `
+export const NOISE = `
 	float sdHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 	float sdNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 		return mix(mix(sdHash(i), sdHash(i + vec2(1, 0)), f.x), mix(sdHash(i + vec2(0, 1)), sdHash(i + vec2(1, 1)), f.x), f.y); }
@@ -90,7 +90,7 @@ export function detailSea(mat, uTime, uWave) {
 export const FACADE_DAY = `
 	{
 		float k = vB.x, bh = vB.y, seed = vB.z;
-		float wallF = 1.0 - step(0.6, abs(vWNrm.y));
+		float wallF = (1.0 - step(0.6, abs(vWNrm.y))) * step(-0.5, k); // k -1: inner parapet faces
 		float fh = 3.6, ww = 4.2;
 		float fy = fract(vWPos.y / fh);
 		float row = step(0.30, fy) * step(fy, 0.82);
@@ -107,6 +107,23 @@ export const FACADE_DAY = `
 		// slab edge every floor, a touch lighter than the wall
 		float slab = step(0.93, fy) * wallF * (1.0 - tower);
 		diffuseColor.rgb *= 1.0 + slab * 0.18;
+		// stone plinth at the foot and a cornice under the parapet (shadow line below a lighter band)
+		float plain = wallF * (1.0 - tower) * step(6.0, bh);
+		float para = bh >= 40.0 ? 1.2 : 0.8;
+		diffuseColor.rgb *= 1.0 - 0.28 * plain * step(vWPos.y, 0.8);
+		diffuseColor.rgb *= 1.0 + 0.16 * plain * step(bh - 0.4, vWPos.y);
+		diffuseColor.rgb *= 1.0 - 0.22 * plain * step(bh - para - 0.3, vWPos.y) * step(vWPos.y, bh - para);
+		// roofs: corrugated ribs down the slope of tin roofs, membrane patches on flat ones
+		if (vWNrm.y > 0.6) {
+			float pitched = 1.0 - step(0.985, vWNrm.y);
+			vec2 sd = normalize(vWNrm.xz + 1e-5);
+			float across = dot(vWPos.xz, vec2(-sd.y, sd.x));
+			diffuseColor.rgb *= 1.0 - 0.2 * pitched * smoothstep(0.3, 0.5, abs(fract(across / 0.5) - 0.5));
+			float stain = sdFbm(vWPos.xz / 7.0 + seed * 31.0);
+			diffuseColor.rgb *= mix(1.0, 0.82 + 0.32 * stain, 1.0 - pitched);
+			roughnessFactor = mix(roughnessFactor, 0.55, pitched);
+			metalnessFactor = mix(metalnessFactor, 0.35, pitched);
+		}
 		if (tower > 0.5) {
 			// curtain wall: glass everywhere, thin mullions and spandrels
 			float mull = step(0.94, fract(u / 1.6));
@@ -168,13 +185,13 @@ export function buildRoofClutter(buildings, proj, skip = () => false) {
 	const boxMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ roughness: 0.8 }), boxes.length)
 	boxes.forEach((b, i) => {
 		dummy.position.set(b.x, b.y, b.z); dummy.scale.set(b.w, b.h, b.d); dummy.rotation.y = 0; dummy.updateMatrix()
-		boxMesh.setMatrixAt(i, dummy.matrix); boxMesh.setColorAt(i, col.setScalar(b.c * 0.36))
+		boxMesh.setMatrixAt(i, dummy.matrix); boxMesh.setColorAt(i, col.setScalar(b.c * 0.24))
 	})
 	const tankMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.8, 0.8, 1.6, 10).translate(0, 0.8, 0), new THREE.MeshStandardMaterial({ roughness: 0.5 }), tanks.length)
 	tanks.forEach((t, i) => {
 		dummy.position.set(t.x, t.y, t.z); dummy.scale.setScalar(t.s); dummy.updateMatrix()
 		tankMesh.setMatrixAt(i, dummy.matrix)
-		tankMesh.setColorAt(i, rnd() < 0.6 ? col.setRGB(0.4, 0.41, 0.43) : col.setRGB(0.16, 0.24, 0.4)) // steel or blue plastic
+		tankMesh.setColorAt(i, rnd() < 0.6 ? col.setRGB(0.26, 0.27, 0.28) : col.setRGB(0.1, 0.16, 0.28)) // steel or blue plastic
 	})
 	for (const m of [boxMesh, tankMesh]) { m.castShadow = true; m.receiveShadow = true; group.add(m) }
 	return { group, count: boxes.length + tanks.length }

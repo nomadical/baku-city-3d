@@ -4,6 +4,7 @@
 // indexed walls (4 vertices per edge) and an earcut roof, uploaded once and dropped from the CPU.
 import * as THREE from 'three'
 import earcut from 'https://esm.sh/earcut@2.2.4'
+import { orientedBox } from './buildingGeo.mjs?v=1'
 
 // [h dm, x0, y0, dx, dy, ...] (1e-6 deg from centre) -> projected footprints:
 // { n, h: heights, start: first vertex of each house (n + 1 entries), xz: [x, z, x, z, ...] }
@@ -38,17 +39,18 @@ export function gbaColliders(g) {
 	return out
 }
 
-// wallColour/roofColour(b, r1, r2) -> THREE.Color, as for the OSM buildings (b: { h, k })
-export function buildGbaGeometry(g, wallColour, roofColour) {
+// wallColour/roofColour(b, r1, r2) -> THREE.Color, as for the OSM buildings (b: { h, k });
+// tinColour(r1, r2) for pitched roofs, which near-rectangular houses get when `pitched` is on
+export function buildGbaGeometry(g, wallColour, roofColour, tinColour = null) {
 	const { n: N, h: H, start, xz } = g
 	const nIn = start[N] // footprint vertices
-	const nv = nIn * 5, ni = nIn * 6 + Math.max(0, nIn - 2 * N) * 3
+	const nv = nIn * 5 + (tinColour ? N * 14 : 0), ni = nIn * 6 + Math.max(0, nIn - 2 * N) * 3 + (tinColour ? N * 18 : 0)
 	const pos = new Float32Array(nv * 3), nrm = new Int8Array(nv * 3), col = new Uint8Array(nv * 3), ab = new Float32Array(nv * 3)
 	const idx = new Uint32Array(ni)
 	let v = 0, t = 0
-	const put = (x, y, z, nx, nz, c, h, r1) => {
+	const put = (x, y, z, nx, nz, c, h, r1, ny = nx === 0 && nz === 0 ? 1 : 0) => {
 		pos[v * 3] = x; pos[v * 3 + 1] = y; pos[v * 3 + 2] = z
-		nrm[v * 3] = Math.round(nx * 127); nrm[v * 3 + 1] = nx === 0 && nz === 0 ? 127 : 0; nrm[v * 3 + 2] = Math.round(nz * 127)
+		nrm[v * 3] = Math.round(nx * 127); nrm[v * 3 + 1] = Math.round(ny * 127); nrm[v * 3 + 2] = Math.round(nz * 127)
 		col[v * 3] = c[0]; col[v * 3 + 1] = c[1]; col[v * 3 + 2] = c[2]
 		ab[v * 3] = 1; ab[v * 3 + 1] = h; ab[v * 3 + 2] = r1 // class 1 (residential), height, seed
 		return v++
@@ -61,6 +63,33 @@ export function buildGbaGeometry(g, wallColour, roofColour) {
 		idx[t++] = a; if (d >= 0) { idx[t++] = b; idx[t++] = c } else { idx[t++] = c; idx[t++] = b }
 	}
 	const fract = x => x - Math.floor(x)
+	// hipped or gabled roof over the footprint's bounding rectangle (no overhang: GBA outlines are roof edges)
+	const roofOver = ({ box, rise, eave, hip }, tin, gableC, h, r1) => {
+		const { cx, cz, ux, uz, vx, vz, hl, hs } = box
+		const at = (a, b, y) => [cx + ux * a + vx * b, y, cz + uz * a + vz * b]
+		const c = [at(-hl, -hs, eave), at(hl, -hs, eave), at(hl, hs, eave), at(-hl, hs, eave)]
+		const rl = hip ? Math.max(hl - hs, 0) : hl
+		const r0 = at(-rl, 0, eave + rise), r1p = at(rl, 0, eave + rise)
+		const face = (pts, colour, flatN) => {
+			const [a, b, d] = pts
+			let nx, ny, nz
+			if (flatN) [nx, ny, nz] = flatN
+			else {
+				const ux_ = b[0] - a[0], uy = b[1] - a[1], uz_ = b[2] - a[2], wx = d[0] - a[0], wy = d[1] - a[1], wz = d[2] - a[2]
+				nx = uy * wz - uz_ * wy; ny = uz_ * wx - ux_ * wz; nz = ux_ * wy - uy * wx
+				const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l
+				if (ny < 0) { nx = -nx; ny = -ny; nz = -nz }
+			}
+			const s = v
+			for (const p of pts) put(p[0], p[1], p[2], nx, nz, colour, h, r1, ny)
+			tri(s, s + 1, s + 2, nx, ny, nz)
+			if (pts.length === 4) tri(s, s + 2, s + 3, nx, ny, nz)
+		}
+		face([c[0], c[1], r1p, r0], tin)
+		face([c[2], c[3], r0, r1p], tin)
+		if (hip) { face([c[1], c[2], r1p], tin); face([c[3], c[0], r0], tin) }
+		else { face([c[1], c[2], r1p], gableC, [ux, 0, uz]); face([c[3], c[0], r0], gableC, [-ux, 0, -uz]) }
+	}
 	const c8 = (c, s = 1) => [Math.min(255, c.r * s * 255) | 0, Math.min(255, c.g * s * 255) | 0, Math.min(255, c.b * s * 255) | 0]
 	const b = { h: 0, k: 1 }
 	for (let bi = 0; bi < N; bi++) {
@@ -73,14 +102,28 @@ export function buildGbaGeometry(g, wallColour, roofColour) {
 		b.h = h
 		const wall = wallColour(b, r1, r2), roof = c8(roofColour(b, r1, r2))
 		const lo = c8(wall, 0.55), hi = c8(wall, 1) // same street-level darkening as the OSM buildings
+		// pitched tin roof on most near-rectangular one-storey houses: eaves drop so the ridge keeps the
+		// measured (satellite) height
+		let pitch = null
+		const r3 = fract(Math.sin((bi + 7) * 39.3468) * 11057.2117)
+		if (tinColour && r3 < (h < 8 ? 0.7 : 0.25) && h < 20) {
+			const P = []; for (let i = 0; i < n; i++) P.push([X(i), Z(i)])
+			const box = orientedBox(P)
+			if (box && box.hs > 2 && box.hl < 40 && Math.abs(A) / 2 / box.area > 0.86) {
+				const rise = Math.min(box.hs * 0.55, 3, h * 0.35)
+				pitch = { box, rise, eave: h - rise, hip: r3 < 0.4 }
+			}
+		}
+		const hw = pitch ? pitch.eave : h
 		for (let i = 0; i < n; i++) {
 			const j = (i + 1) % n, x0 = X(i), z0 = Z(i), x1 = X(j), z1 = Z(j)
 			let nx = (z1 - z0) * sg, nz = -(x1 - x0) * sg
 			const L = Math.hypot(nx, nz) || 1; nx /= L; nz /= L
 			const s = put(x0, 0, z0, nx, nz, lo, h, r1); put(x1, 0, z1, nx, nz, lo, h, r1)
-			put(x1, h, z1, nx, nz, hi, h, r1); put(x0, h, z0, nx, nz, hi, h, r1)
+			put(x1, hw, z1, nx, nz, hi, h, r1); put(x0, hw, z0, nx, nz, hi, h, r1)
 			tri(s, s + 1, s + 2, nx, 0, nz); tri(s, s + 2, s + 3, nx, 0, nz)
 		}
+		if (pitch) { roofOver(pitch, c8(tinColour(r1, r2)), hi, h, r1); continue }
 		const base = v
 		for (let i = 0; i < n; i++) put(X(i), h, Z(i), 0, 0, roof, h, r1)
 		const tris = earcut(xz.subarray(s0 * 2, (s0 + n) * 2))

@@ -9,12 +9,10 @@ q() { curl -s --max-time 300 "$OVERPASS" --data-urlencode "data=$1" -o "$2"; ech
 
 q '[out:json][timeout:180];(way["natural"="coastline"](40.15,49.70,40.66,50.30);way["natural"="water"](40.15,49.70,40.66,50.30);relation["natural"="water"](40.15,49.70,40.66,50.30););out body geom;' raw/osm_water.json
 q '[out:json][timeout:90];(relation["route"="subway"](40.30,49.75,40.50,50.05);way["railway"="subway"](40.30,49.75,40.50,50.05);node["station"="subway"](40.30,49.75,40.50,50.05);node["railway"="station"]["subway"="yes"](40.30,49.75,40.50,50.05););out body geom;' raw/osm_metro.json
-q '[out:json][timeout:150];(way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|motorway_link|trunk_link|primary_link|secondary_link|living_street)$"](40.33,49.76,40.46,50.02););out geom;' raw/osm_roads.json
 q '[out:json][timeout:280];(way["building"](40.33,49.76,40.46,50.02);relation["building"](40.33,49.76,40.46,50.02);way["leisure"~"^(park|garden)$"](40.33,49.76,40.46,50.02);way["landuse"~"^(grass|forest|recreation_ground|village_green|cemetery|meadow)$"](40.33,49.76,40.46,50.02);relation["leisure"="park"](40.33,49.76,40.46,50.02);node["natural"="tree"](40.33,49.76,40.46,50.02);way["natural"="tree_row"](40.33,49.76,40.46,50.02););out body geom;' raw/osm_detail.json
 
 node scripts/build_water.mjs raw/osm_water.json data/water.json
 node scripts/build_metro.mjs raw/osm_metro.json data/metro.json
-node scripts/build_roads.mjs raw/osm_roads.json data/roads.json
 node scripts/build_detail.mjs raw/osm_detail.json data/buildings.json data/green.json
 
 # Buses, railways, landmarks: from the Geofabrik extract (needs osmium-tool)
@@ -23,6 +21,11 @@ osmium extract -b 49.70,40.15,50.30,40.66 raw/azerbaijan.osm.pbf -o raw/baku.osm
 osmium tags-filter raw/baku.osm.pbf r/route=bus,trolleybus,minibus,share_taxi r/route_master=bus -o raw/bus.osm.pbf --overwrite
 osmium cat raw/bus.osm.pbf -f opl -o raw/bus.opl --overwrite
 node scripts/build_bus_osm.mjs raw/bus.opl data/bus_routes_osm.json
+# streets, footpaths, crossings and signals (lanes, one-way; tunnels dropped)
+osmium extract -b 49.76,40.33,50.02,40.46 raw/baku.osm.pbf -o raw/city.osm.pbf --overwrite -s complete_ways
+osmium tags-filter raw/city.osm.pbf w/highway n/highway=crossing,traffic_signals -o raw/highways.osm.pbf --overwrite
+osmium export raw/highways.osm.pbf -f geojsonseq -a type,id -o raw/highways.geojsonseq --overwrite
+node scripts/build_roads.mjs raw/highways.geojsonseq data/roads.json
 osmium tags-filter raw/baku.osm.pbf w/railway=rail r/route=train -o raw/rail.osm.pbf --overwrite
 osmium cat raw/rail.osm.pbf -f opl -o raw/rail.opl --overwrite
 node scripts/build_rail.mjs raw/rail.opl data/rail.json

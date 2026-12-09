@@ -249,20 +249,22 @@
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
 		import { buildNetwork, busesAt } from './src/busSim.mjs?v=4'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
-		import { decodeGba, buildGbaGeometry, gbaColliders } from './src/gbaBuildings.mjs?v=2'
+		import { decodeGba, buildGbaGeometry, gbaColliders } from './src/gbaBuildings.mjs?v=3'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=5'
 		import { createCinematic } from './src/cinematic.mjs?v=8'
 		import { createWalk } from './src/walk.mjs?v=6'
 		import { createNav } from './src/nav.mjs?v=1'
-		import { buildRoadSurfaces, buildGreen, buildTrees } from './src/groundLayers.mjs?v=4'
+		import { buildGreen, buildTrees } from './src/groundLayers.mjs?v=4'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=7'
 		import { buildLandmarks, makeLandmarkFilter } from './src/landmarks.mjs?v=24'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=10'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=1'
-		import { detailGround, detailGrass, detailRoads, detailSea, FACADE_DAY, buildRoofClutter } from './src/surfaceDetail.mjs?v=2'
+		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=4'
+		import { buildStreets } from './src/streets.mjs?v=2'
+		import { BuildingWriter, pitchedRoof } from './src/buildingGeo.mjs?v=1'
 		import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 		import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 		import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
@@ -341,7 +343,7 @@
 		scene.add(ambient)
 
 		const NIGHT_SKY = new THREE.Color(0x03060b)
-		const GROUND_DAY = new THREE.Color(0x76674c), GROUND_NIGHT = new THREE.Color(0x0a0f15), ROAD_DAY = new THREE.Color(0x1c1e22), FOG_DAY = new THREE.Color(0xaebccb), FOG_NIGHT = new THREE.Color(0x0a1018)
+		const GROUND_DAY = new THREE.Color(0x76674c), GROUND_NIGHT = new THREE.Color(0x0a0f15), ROAD_DAY = new THREE.Color(0x26282c), PAVE_DAY = new THREE.Color(0x8f8a80), FOG_DAY = new THREE.Color(0xaebccb), FOG_NIGHT = new THREE.Color(0x0a1018)
 		function updateSun(date) {
 			const pos = SunCalc.getPosition(date, LAT0, LON0)
 			const alt = pos.altitude // radians above horizon
@@ -365,7 +367,8 @@
 			if (typeof groundMat !== 'undefined') {
 				const dim = 1 - 0.82 * uNight.value
 				groundMat.color.lerpColors(GROUND_DAY, GROUND_NIGHT, uNight.value)
-				roadSurf.material.color.copy(ROAD_DAY).multiplyScalar(dim)
+				streetSurf.asphaltMat.color.copy(ROAD_DAY).multiplyScalar(dim)
+				streetSurf.paveMat.color.copy(PAVE_DAY).multiplyScalar(dim)
 				green.material.color.setScalar(dim)
 			}
 			// haze matches the sky: light by day (no dark band at the horizon), deep blue-black at night
@@ -401,7 +404,7 @@
 				.catch(() => ({ routes: [] })),
 			fetch('./data/water.json').then(r => r.json()),
 			fetch('./data/metro.json').then(r => r.json()),
-			fetch('./data/roads.json').then(r => r.json()),
+			fetch('./data/roads.json?v=2').then(r => r.json()),
 			fetch('./data/green.json').then(r => r.json()),
 			fetch('./data/landmarks.json?v=3').then(r => r.json()),
 			fetch('./data/rail.json').then(r => r.json()),
@@ -437,49 +440,38 @@
 				if (r1 < 0.4) return c.setHSL(0.015, 0.55, 0.22 + r2 * 0.05)    // red
 				if (r1 < 0.6) return c.setHSL(0.37, 0.4, 0.17 + r2 * 0.05)      // green
 			}
-			if (r1 > 0.85) return c.setHSL(0.08, 0.06, 0.38)                      // light concrete
-			return c.setHSL(0.08, 0.07, 0.20 + r2 * 0.08)                         // bitumen / concrete flat roofs
+			if (r1 > 0.85) return c.setHSL(0.08, 0.06, 0.19)                      // light concrete
+			return c.setHSL(0.08, 0.07, 0.08 + r2 * 0.07)                         // bitumen / concrete flat roofs
+		}
+		// pitched tin roofs: rust red, painted green, galvanised grey, brown
+		function tinColour(r1, r2) {
+			const c = new THREE.Color(), v = r2 * 0.05
+			if (r1 < 0.35) return c.setHSL(0.02, 0.5, 0.2 + v)
+			if (r1 < 0.55) return c.setHSL(0.36, 0.32, 0.17 + v)
+			if (r1 < 0.85) return c.setHSL(0.58, 0.05, 0.3 + v)
+			return c.setHSL(0.06, 0.35, 0.16 + v)
 		}
 		const uNight = { value: 0 }, uTime = { value: 0 }, uWave = { value: 0.5 } // uWave: sea chop, from the real wind
-		const geos = [], flameTowers = []
+		const flameTowers = [], bw = new BuildingWriter(), CENTRE = proj(49.8367, 40.3708) // Fountains Square
 		let bi = 0
 		const isLandmark = makeLandmarkFilter(landmarksDoc), isDetail = makeDetailFilter(detailDoc)
 		for (const b of buildingsDoc.buildings) {
 			if (isFlameTower(b)) { flameTowers.push(b); continue } // replaced by lofted flames below
 			if (isLandmark(b) || isDetail(b)) continue // Crystal Hall, Heydar Aliyev Center, Carpet Museum: own models
-			const shape = new THREE.Shape()
-			b.r.forEach(([lon, lat], i) => {
-				const [x, z] = proj(lon, lat)
-				// rotateX(-PI/2) below maps shape-y to world -z, so pre-negate to land on +z like water/routes
-				i ? shape.lineTo(x, -z) : shape.moveTo(x, -z)
-			})
-			for (const hole of b.i || []) shape.holes.push(new THREE.Path(hole.map(([lon, lat]) => { const [x, z] = proj(lon, lat); return new THREE.Vector2(x, -z) })))
+			const ring = b.r.map(([lon, lat]) => proj(lon, lat)); ring.pop() // closed ring -> open
+			const holes = (b.i || []).map(h => { const H = h.map(([lon, lat]) => proj(lon, lat)); H.pop(); return H })
+			if (ring.length < 3) continue
 			const mh = b.mh || 0
-			let g
-			try {
-				g = new THREE.ExtrudeGeometry(shape, { depth: b.h - mh, bevelEnabled: false })
-			} catch (e) { continue }
-			g.rotateX(-Math.PI / 2) // footprint to ground, height -> +y
-			if (mh) g.translate(0, mh, 0) // building:part / canopy starting above ground
 			const r1 = fract(Math.sin((bi + 1) * 12.9898) * 43758.5453)
 			const r2 = fract(Math.sin((bi + 1) * 78.2330) * 24634.6345)
-			const wall = wallColour(b, r1, r2), roof = roofColour(b, r1, r2)
-			const pos = g.attributes.position, nrm = g.attributes.normal
-			const col = new Float32Array(pos.count * 3)
-			for (let v = 0; v < pos.count; v++) {
-				if (nrm.getY(v) > 0.5) { col[v * 3] = roof.r; col[v * 3 + 1] = roof.g; col[v * 3 + 2] = roof.b; continue }
-				const t = Math.min(Math.max(pos.getY(v) / Math.max(b.h, 1), 0), 1)
-				const ao = 0.55 + 0.45 * Math.sqrt(t) // darker at street level
-				col[v * 3] = wall.r * ao; col[v * 3 + 1] = wall.g * ao; col[v * 3 + 2] = wall.b * ao
-			}
-			g.setAttribute('color', new THREE.BufferAttribute(col, 3))
-			// per-building facade parameters for the day shader: class, height, random seed
-			const ab = new Float32Array(pos.count * 3)
-			for (let v = 0; v < pos.count; v++) { ab[v * 3] = b.k; ab[v * 3 + 1] = b.h; ab[v * 3 + 2] = r1 }
-			g.setAttribute('aB', new THREE.BufferAttribute(ab, 3))
-			geos.push(g); bi++
+			const r3 = fract(Math.sin((bi + 1) * 39.3468) * 11057.2117)
+			const wall = wallColour(b, r1, r2)
+			const pitch = pitchedRoof(ring, holes, b.h, mh, b.k, r3, Math.hypot(ring[0][0] - CENTRE[0], ring[0][1] - CENTRE[1]))
+			if (pitch) { pitch.colour = tinColour(r1, r2); b.pitch = 1 }
+			try { bw.building(ring, holes, b.h, mh, b.k, r1, wall, pitch || { kind: 'flat', colour: roofColour(b, r1, r2) }) } catch (e) { continue }
+			bi++
 		}
-		const merged = BufferGeometryUtils.mergeGeometries(geos, false)
+		const merged = bw.geometry()
 		const buildingMat = new THREE.MeshStandardMaterial({
 			color: 0xffffff, vertexColors: true, roughness: 0.86, metalness: 0.05,
 			emissive: 0x0b1018, emissiveIntensity: 0.3, flatShading: true,
@@ -493,7 +485,7 @@
 				.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;\nvB = aB;')
 				.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvWNrm = normalize(mat3(modelMatrix) * objectNormal);')
 			sh.fragmentShader = sh.fragmentShader
-				.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;\nvarying vec3 vB;\nuniform float uNight;')
+				.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;\nvarying vec3 vB;\nuniform float uNight;\n' + NOISE)
 				// daytime facades: glass, slabs, shopfronts, curtain walls (after roughness/metalness are known)
 				.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + FACADE_DAY)
 				.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n'
@@ -507,7 +499,7 @@
 					+ ' vec2 cell=floor(vec2(u, vWPos.y)/vec2(ww,fh));'
 					+ ' float rr=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);'
 					+ ' float lit=step(0.5,rr);'
-					+ ' float wall=1.0-step(0.6,abs(vWNrm.y));'
+					+ ' float wall=(1.0-step(0.6,abs(vWNrm.y)))*step(-0.5,vB.x);'
 					+ ' float win=row*colm*lit*wall;'
 					+ ' totalEmissiveRadiance += win*vec3(1.0,0.74,0.42)*uNight*(0.7+1.1*rr); }')
 		}
@@ -547,17 +539,16 @@
 		ground.receiveShadow = true
 		scene.add(ground)
 
-		// ground detail: asphalt road surfaces, parks, trees
-		const roadSurf = buildRoadSurfaces(roadsDoc, proj)
-		scene.add(roadSurf.mesh)
-		detailRoads(roadSurf.mesh.material)
+		// ground detail: streets with markings, sidewalks, crossings, footpaths and squares; parks, trees
+		const streetSurf = buildStreets(roadsDoc, proj)
+		scene.add(streetSurf.group)
 		detailGround(groundMat)
 		const green = buildGreen(greenDoc, proj)
 		scene.add(green.mesh)
 		detailGrass(green.mesh.material)
 		const trees = buildTrees(greenDoc, green.rings, proj)
 		// rooftop clutter (AC units, stair housings, water tanks); landmark models keep clean roofs
-		const roofs = buildRoofClutter(buildingsDoc.buildings, proj, b => isFlameTower(b) || isLandmark(b))
+		const roofs = buildRoofClutter(buildingsDoc.buildings, proj, b => isFlameTower(b) || isLandmark(b) || b.pitch)
 		scene.add(roofs.group)
 		scene.add(trees.mesh)
 
@@ -649,7 +640,7 @@
 					const [x1, z1] = proj(g[i - 1][0], g[i - 1][1])
 					const [x2, z2] = proj(g[i][0], g[i][1])
 					if (!isFinite(x1) || !isFinite(x2)) continue
-					linePos.push(x1, 0.3, z1, x2, 0.3, z2)
+					linePos.push(x1, 0.36, z1, x2, 0.36, z2)
 					lineCol.push(col.r, col.g, col.b, col.r, col.g, col.b)
 				}
 			}
@@ -846,6 +837,7 @@
 		marker.visible = false
 		scene.add(marker)
 		let fleet = { bus: [], metro: [], rail: [] }
+		const BUS_LANE_OFFSET = 3.2 // m right of the centre line
 		const VEH_Y = { bus: 3, metro: 6, rail: 5 }
 		const pv = new THREE.Vector3()
 		// nearest vehicle to a screen point, within a finger-sized radius
@@ -1004,7 +996,7 @@
 		// On phones they don't cast shadows: ~4.5M more vertices in the shadow pass.
 		gbaReq.then(doc => doc && setTimeout(() => {
 			gbaHouses = decodeGba(doc, proj)
-			const gbaMesh = new THREE.Mesh(buildGbaGeometry(gbaHouses, wallColour, roofColour), buildingMat)
+			const gbaMesh = new THREE.Mesh(buildGbaGeometry(gbaHouses, wallColour, roofColour, SMALL ? null : tinColour), buildingMat)
 			gbaMesh.castShadow = !SMALL
 			gbaMesh.receiveShadow = true
 			scene.add(gbaMesh)
@@ -1024,8 +1016,10 @@
 			const n = Math.min(list.length, MAX)
 			for (let i = 0; i < n; i++) {
 				const b = list[i]
-				const [x, z] = proj(b.lon, b.lat)
 				const rad = b.bearing * Math.PI / 180
+				// keep right: routes follow the street centre line, buses drive in the right-hand lane
+				b.lon += Math.cos(rad) * BUS_LANE_OFFSET / KX; b.lat -= Math.sin(rad) * BUS_LANE_OFFSET / KY
+				const [x, z] = proj(b.lon, b.lat)
 				const dir = new THREE.Vector3(Math.sin(rad), 0, -Math.cos(rad))
 				dummy.position.set(x, 3, z)
 				dummy.lookAt(x + dir.x, 3, z + dir.z)
