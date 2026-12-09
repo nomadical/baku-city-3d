@@ -33,24 +33,52 @@ function maidenTower(spec, proj, uNight, url) {
 	const holder = new THREE.Group()
 	const [x, z] = proj(spec.at[0], spec.at[1])
 	holder.position.set(x, 0, z)
-	const mat = new THREE.MeshStandardMaterial({ color: 0x9c7c55, roughness: 0.95, metalness: 0 })
+	// Stone: a port of the simulator's own masonry material (src/shaders/masonryMaterial.ts) with its
+	// measured colours and the values its app runs the exterior at: 0.35 m courses on ~2 cm gypsum beds,
+	// colour drift, diamond tooling fading in with height. Local coordinates stand in for its world
+	// ones (the tower sits at its origin there); its y = 0 is the first floor, 2 m above the street.
+	const mat = new THREE.MeshStandardMaterial({ color: 0xaa906d, roughness: 0.92, metalness: 0 })
+	const uGrade = { value: new THREE.Vector3(0.47, 0.37, 0.26) }
 	mat.onBeforeCompile = sh => {
 		sh.uniforms.uNight = uNight
+		sh.uniforms.uGrade = uGrade
 		sh.vertexShader = sh.vertexShader
-			.replace('#include <common>', '#include <common>\nvarying vec3 vLP;')
-			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLP = position;')
+			.replace('#include <common>', '#include <common>\nvarying vec3 vLP; varying vec3 vLN;')
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLP = position + vec3(0.0, -2.0, 0.0); vLN = normal;')
 		sh.fragmentShader = sh.fragmentShader
-			.replace('#include <common>', '#include <common>\nuniform float uNight; varying vec3 vLP;')
+			.replace('#include <common>', `#include <common>
+				uniform float uNight; uniform vec3 uGrade; varying vec3 vLP; varying vec3 vLN;
+				float mHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+				float mNoise(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+					return mix(mix(mHash(i), mHash(i + vec2(1.0, 0.0)), u.x), mix(mHash(i + vec2(0.0, 1.0)), mHash(i + vec2(1.0, 1.0)), u.x), u.y); }`)
 			.replace('#include <color_fragment>', `#include <color_fragment>
 				{
-					// coursed limestone: 0.35 m courses, staggered joints, stone-to-stone tone variation
-					float course = floor(vLP.y / 0.35);
-					float ang = atan(vLP.z, vLP.x) * 8.25;
-					float stone = floor(ang / 0.7 + fract(course * 0.5) * 0.5 + 0.0);
-					float tone = fract(sin(course * 12.9898 + stone * 78.233) * 43758.5453);
-					float joint = max(step(fract(vLP.y / 0.35), 0.06), step(fract(ang / 0.7 + fract(course * 0.5) * 0.5), 0.04));
-					diffuseColor.rgb *= mix(0.86, 1.08, tone) * (1.0 - 0.28 * joint);
+					const vec3 uLight = vec3(0.4020, 0.2789, 0.1529);  // #aa906d, linear
+					const vec3 uMortar = vec3(0.2270, 0.1384, 0.0612); // #836846, linear
+					float period = 0.35;
+					float t = fract(vLP.y / period);
+					float joint = clamp(0.022 / period, 0.004, 0.5);
+					float band = smoothstep(0.0, joint, t);
+					float faceness = 1.0 - smoothstep(0.55, 0.92, abs(normalize(vLN).y));
+					band = mix(1.0, band, faceness);
+					float around = atan(vLP.z, vLP.x) * 3.0;
+					float up = vLP.y;
+					float d1 = abs(fract((around + up) * 2.2) - 0.5) * 2.0;
+					float d2 = abs(fract((around - up) * 2.2) - 0.5) * 2.0;
+					float diamond = min(d1, d2);
+					float heightT = clamp(vLP.y / 29.5, 0.0, 1.0);
+					float diamondAmount = 0.6 * heightT * heightT * faceness;
+					float drift = mNoise(vec2(around * 2.0, up * 1.7)) - 0.5;
+					vec3 stone = mix(uMortar, uLight, band);
+					stone *= 1.0 + drift * 0.12;
+					stone *= 1.0 - diamondAmount * 0.28 * (1.0 - diamond);
+					diffuseColor.rgb *= stone / max(uLight, vec3(0.001));
+					// calibrated against the simulator's render: this scene's cool sky and ambient light
+					// lift and grey warm stone, so the albedo is taken down and warmed to land on the same tone
+					diffuseColor.rgb *= uGrade;
 				}`)
+			.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+				roughnessFactor = clamp(roughnessFactor + (1.0 - smoothstep(0.0, 0.28, fract(vLP.y / 0.35))) * 0.06, 0.0, 1.0);`)
 			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 				// floodlit from the ground at night: warm, fading upward
 				totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * diffuseColor.rgb * (0.55 - 0.3 * clamp(vLP.y / 30.0, 0.0, 1.0)) * uNight;`)
@@ -69,6 +97,7 @@ function maidenTower(spec, proj, uNight, url) {
 		m.castShadow = true; m.receiveShadow = true
 		holder.add(m)
 	}).catch(e => console.warn('Maiden Tower model not loaded:', e.message))
+	holder.userData.uGrade = uGrade
 	return holder
 }
 
