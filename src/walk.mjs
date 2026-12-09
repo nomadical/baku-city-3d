@@ -36,19 +36,25 @@ function ringDist(x, z, P) {
 	return m
 }
 
-export function createWalk({ camera, canvas, colliders, onHelp, onMode }) {
-	// spatial grid of collider indices
-	const grid = new Map()
-	colliders.forEach((c, i) => {
-		let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
-		for (const [x, z] of c.P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z) }
-		for (let gx = Math.floor(x0 / CELL); gx <= Math.floor(x1 / CELL); gx++)
-			for (let gz = Math.floor(z0 / CELL); gz <= Math.floor(z1 / CELL); gz++) {
-				const k = gx + ',' + gz
-				if (!grid.has(k)) grid.set(k, [])
-				grid.get(k).push(i)
-			}
-	})
+export function createWalk({ camera, canvas, colliders: getColliders, onHelp, onMode }) {
+	// spatial grid of collider indices, built the first time walk or fly starts: getColliders() may be
+	// expensive (every building in the city) and most visits never leave the map
+	let colliders = null, grid = null
+	function ensureGrid() {
+		if (grid) return
+		colliders = typeof getColliders === 'function' ? getColliders() : getColliders
+		grid = new Map()
+		colliders.forEach((c, i) => {
+			let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
+			for (const [x, z] of c.P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z) }
+			for (let gx = Math.floor(x0 / CELL); gx <= Math.floor(x1 / CELL); gx++)
+				for (let gz = Math.floor(z0 / CELL); gz <= Math.floor(z1 / CELL); gz++) {
+					const k = gx + ',' + gz
+					if (!grid.has(k)) grid.set(k, [])
+					grid.get(k).push(i)
+				}
+		})
+	}
 	const near = (x, z) => {
 		const out = new Set()
 		for (let gx = Math.floor((x - 1) / CELL); gx <= Math.floor((x + 1) / CELL); gx++)
@@ -90,6 +96,7 @@ export function createWalk({ camera, canvas, colliders, onHelp, onMode }) {
 	let flying = false, flySpeed = 25, turnRate = 0, lastYaw = 0
 
 	function enter(from, lookTo, fly = false) {
+		ensureGrid()
 		active = true
 		flying = fly
 		if (fly) {
@@ -312,5 +319,7 @@ export function createWalk({ camera, canvas, colliders, onHelp, onMode }) {
 		return v.set(pos.x - Math.sin(yaw) * 40, pos.y, pos.z - Math.cos(yaw) * 40)
 	}
 
-	return { enter, exit, update, ahead, setFlying, get flying() { return flying }, get altitude() { return pos.y }, get flySpeed() { return flySpeed }, get active() { return active }, get locked() { return engaged() }, get noclip() { return noclip }, get speed() { return flying ? vel.length() : Math.hypot(vel.x, vel.z) } }
+	// colliders changed (houses that load late): rebuild the grid now if walking, else on the next enter
+	function resetColliders() { grid = null; if (active) ensureGrid() }
+	return { enter, exit, update, ahead, resetColliders, setFlying, get flying() { return flying }, get altitude() { return pos.y }, get flySpeed() { return flySpeed }, get active() { return active }, get locked() { return engaged() }, get noclip() { return noclip }, get speed() { return flying ? vel.length() : Math.hypot(vel.x, vel.z) } }
 }

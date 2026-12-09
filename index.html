@@ -13,7 +13,11 @@
 			background: rgba(5, 7, 11, 0.7); backdrop-filter: blur(8px);
 			border: 1px solid #1d2a38; border-radius: 10px; padding: 11px 14px; width: 210px;
 		}
-		#hud h1 { font-size: 13px; margin: 0 0 2px; font-weight: 600; }
+		#hud h1 { font-size: 13px; margin: 0 0 2px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+		#hudMini { color: #37c0e8; font-weight: 400; }
+		#hudToggle { margin-left: auto; width: 28px; height: 24px; display: grid; place-items: center; font: 600 14px/1 ui-monospace, Menlo, monospace; color: #9fb3c6; background: #0c131c; border: 1px solid #1d2a38; border-radius: 5px; padding: 0; cursor: pointer; }
+		#hud.collapsed #hudBody { display: none; }
+		#hud:not(.collapsed) #hudMini { display: none; }
 		#hud .sub { color: #5f7488; font-size: 11px; margin-bottom: 9px; }
 		#hud .row { display: flex; justify-content: space-between; }
 		#hud b { color: #eaf4fb; }
@@ -77,6 +81,25 @@
 		#legend .box { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; }
 		#legendHead { display: flex; justify-content: space-between; align-items: center; }
 		#legendClose { font: inherit; font-size: 16px; color: #9fb3c6; background: none; border: 0; cursor: pointer; padding: 2px 6px; }
+		/* phones: a narrower panel that never runs off screen, bigger touch targets, full-width legend;
+		   short landscape screens lay the map controls out in a row */
+		@media (max-width: 640px), (max-height: 500px) {
+			#hud { top: 8px; left: 8px; padding: 9px 12px; width: 200px; max-height: calc(100% - 16px); overflow: auto; box-sizing: border-box; }
+			#hud.collapsed { width: auto; max-width: calc(100% - 76px); }
+			#modes button, #time button, #follow button { padding: 8px 0; }
+			#time button { padding: 8px 10px; }
+			#sights button, #sights select { padding: 8px 8px; }
+			#legend { top: 8px; right: 8px; bottom: 8px; left: 8px; width: auto; }
+			.legend-open #nav, .legend-open #scale { right: 14px; }
+			/* attribution leaves the panel for the bottom-left corner, as on web maps */
+			#credits.corner { position: absolute; left: 8px; bottom: 8px; z-index: 4; margin: 0; max-width: calc(100% - 150px); padding: 4px 8px; background: rgba(5, 7, 11, 0.7); border-radius: 6px; }
+		}
+		@media (max-height: 500px) { #credits.corner { max-width: calc(100% - 420px); min-width: 200px; } }
+		@media (max-height: 500px) {
+			#nav { flex-direction: row; align-items: flex-end; bottom: 36px; right: 10px; }
+			#nav .grp { flex-direction: row; }
+			#nav .grp button + button { border-top: 0; border-left: 1px solid #1d2a38; }
+		}
 		#loading { position: absolute; inset: 0; display: grid; place-items: center; z-index: 3; color: #5f7488; }
 	</style>
 </head>
@@ -174,7 +197,8 @@
 		</section>
 	</aside>
 	<div id="hud" hidden>
-		<h1>Baku</h1>
+		<h1>Baku <span id="hudMini"></span><button id="hudToggle" aria-expanded="true" aria-controls="hudBody" title="hide panel">–</button></h1>
+		<div id="hudBody">
 		<div class="sub">3D city, running in real time</div>
 		<div class="row"><span>buses</span><b id="count">—</b></div>
 		<div class="row"><span>metro trains</span><b id="trains">—</b></div>
@@ -206,6 +230,7 @@
 			<button id="unfollow" title="Esc">stop following</button>
 		</div>
 		<div id="hint">click a bus or train to follow it · <kbd>L</kbd> legend</div>
+		</div>
 		<div id="credits">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · heights <a href="https://doi.org/10.5194/essd-17-6647-2025" target="_blank" rel="noopener">GlobalBuildingAtlas</a> (CC BY-NC) · weather <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · Maiden Tower model: <a href="https://github.com/nasraddinzade/maiden-tower-simulator" target="_blank" rel="noopener">Ramin Nəsrəddinzadə</a></div>
 	</div>
 
@@ -224,11 +249,11 @@
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
 		import { buildNetwork, busesAt } from './src/busSim.mjs?v=4'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
-		import { decodeGba, buildGbaGeometry } from './src/gbaBuildings.mjs?v=1'
+		import { decodeGba, buildGbaGeometry, gbaColliders } from './src/gbaBuildings.mjs?v=2'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=5'
 		import { createCinematic } from './src/cinematic.mjs?v=7'
-		import { createWalk } from './src/walk.mjs?v=5'
+		import { createWalk } from './src/walk.mjs?v=6'
 		import { createNav } from './src/nav.mjs?v=1'
 		import { buildRoadSurfaces, buildGreen, buildTrees } from './src/groundLayers.mjs?v=4'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
@@ -256,7 +281,9 @@
 
 		const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true })
 		renderer.setSize(innerWidth, innerHeight)
-		renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+		// phones and tablets: fewer pixels and a smaller shadow map (a DPR-3 screen at full resolution is 9x the fill)
+		const SMALL = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 600
+		renderer.setPixelRatio(Math.min(devicePixelRatio, SMALL ? 1.5 : 2))
 		renderer.toneMapping = THREE.ACESFilmicToneMapping
 		renderer.toneMappingExposure = 0.9
 		renderer.shadowMap.enabled = true
@@ -302,7 +329,7 @@
 		const sun = new THREE.DirectionalLight(0xffffff, 2)
 		sun.position.set(-1, 1, 1)
 		sun.castShadow = true
-		sun.shadow.mapSize.set(4096, 4096)
+		sun.shadow.mapSize.setScalar(SMALL ? 2048 : 4096)
 		sun.shadow.camera.near = 100; sun.shadow.camera.far = 22000
 		sun.shadow.camera.left = -3600; sun.shadow.camera.right = 3600
 		sun.shadow.camera.top = 3600; sun.shadow.camera.bottom = -3600
@@ -364,7 +391,9 @@
 		}
 
 		// --- load data, build geometry ---
-		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, gbaDoc] = await Promise.all([
+		// GlobalBuildingAtlas houses OSM lacks (optional): fetched alongside, built after the city is on screen
+		const gbaReq = fetch('./data/buildings_gba.json?v=1').then(r => r.ok ? r.json() : null).catch(() => null)
+		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc] = await Promise.all([
 			fetch('./data/buildings.json?v=4').then(r => r.json()),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
 			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
@@ -377,11 +406,9 @@
 			fetch('./data/landmarks.json?v=3').then(r => r.json()),
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
-			fetch('./data/city_detail.json?v=4').then(r => r.ok ? r.json() : {}).catch(() => ({})),
-			// GlobalBuildingAtlas footprints OSM lacks (optional)
-			fetch('./data/buildings_gba.json?v=1').then(r => r.ok ? r.json() : null).catch(() => null)
+			fetch('./data/city_detail.json?v=4').then(r => r.ok ? r.json() : {}).catch(() => ({}))
 		])
-		const gbaHouses = gbaDoc ? decodeGba(gbaDoc) : []
+		let gbaHouses = null // decoded footprints, once built
 
 		// buildings: extrude each footprint, vertex-colour by building class (Baku limestone, glass towers,
 		// plaster, industrial grey), separate roof colour, vertical fake-AO; merge into one mesh
@@ -488,13 +515,6 @@
 		buildingMesh.castShadow = true
 		buildingMesh.receiveShadow = true
 		scene.add(buildingMesh)
-		// houses OSM lacks (GlobalBuildingAtlas, satellite-derived heights): same material, own lean mesh
-		if (gbaHouses.length) {
-			const gbaMesh = new THREE.Mesh(buildGbaGeometry(gbaHouses, proj, wallColour, roofColour), buildingMat)
-			gbaMesh.castShadow = true
-			gbaMesh.receiveShadow = true
-			scene.add(gbaMesh)
-		}
 
 		// Flame Towers: real footprints lofted to flame tips, LED fire facade at night
 		const flames = buildFlameTowers(flameTowers, proj, uNight, uTime)
@@ -784,7 +804,7 @@
 		// walk mode: help card until the mouse is captured, then a crosshair
 		const elCross = document.getElementById('cross'), elWalkHelp = document.getElementById('walkHelp')
 		const walk = createWalk({
-			camera, canvas: renderer.domElement, colliders: walkColliders(detailDoc, [...buildingsDoc.buildings, ...gbaHouses.map(b => ({ ...b, r: [...b.r, b.r[0]] }))], proj),
+			camera, canvas: renderer.domElement, colliders: () => [...walkColliders(detailDoc, buildingsDoc.buildings, proj), ...(gbaHouses ? gbaColliders(gbaHouses) : [])],
 			onHelp: show => {
 				elWalkHelp.innerHTML = walk.flying
 					? '<b>click to fly</b><br>mouse steer · WASD move · Space/E up · Ctrl/Q down<br>Shift boost · wheel cruise speed · F land<br>Esc releases the mouse · 1 back to the map'
@@ -956,6 +976,40 @@
 
 		document.getElementById('loading').remove()
 		document.getElementById('hud').hidden = false
+		// collapsible panel, collapsed from the start on phones; the clock stays in its title row
+		const elHud = document.getElementById('hud'), elHudToggle = document.getElementById('hudToggle'), elHudMini = document.getElementById('hudMini')
+		const elCredits = document.getElementById('credits'), elHudBody = document.getElementById('hudBody')
+		let compact = false
+		function setHud(open) {
+			elHud.classList.toggle('collapsed', !open)
+			// compact screens: credits sit in the open panel, or in the map corner while it is collapsed
+			if (compact) { (open ? elHudBody : document.body).append(elCredits); elCredits.classList.toggle('corner', !open) }
+			elHudToggle.setAttribute('aria-expanded', String(open))
+			elHudToggle.textContent = open ? '–' : '+'
+			elHudToggle.title = open ? 'hide panel' : 'show panel'
+		}
+		elHudToggle.addEventListener('click', () => setHud(elHud.classList.contains('collapsed')))
+		compact = SMALL || innerWidth <= 640 || innerHeight <= 500
+		setHud(!compact)
+		if (SMALL) {
+			document.getElementById('hint').textContent = 'tap a bus or train to follow it · ? legend'
+			// touch gestures in place of the mouse rows of the legend (OrbitControls: one finger rotates, two pan and pinch)
+			const rows = [['drag', 'rotate'], ['two fingers', 'pan'], ['pinch', 'zoom'], ['tap a vehicle', 'follow it; the URL links to it']]
+			const dl = document.querySelector('#legend section[data-for="free"] dl')
+			rows.forEach(([t, d], i) => { dl.children[i * 2].textContent = t; dl.children[i * 2 + 1].textContent = d })
+		}
+
+		// houses OSM lacks (GlobalBuildingAtlas, satellite-derived heights): same material, one lean mesh,
+		// added a moment after the city first draws so a phone isn't staring at the loading screen meanwhile.
+		// On phones they don't cast shadows: ~4.5M more vertices in the shadow pass.
+		gbaReq.then(doc => doc && setTimeout(() => {
+			gbaHouses = decodeGba(doc, proj)
+			const gbaMesh = new THREE.Mesh(buildGbaGeometry(gbaHouses, wallColour, roofColour), buildingMat)
+			gbaMesh.castShadow = !SMALL
+			gbaMesh.receiveShadow = true
+			scene.add(gbaMesh)
+			walk.resetColliders()
+		}, 300))
 
 		function tick(now) {
 			const dtSec = (now - last) / 1000
@@ -1050,6 +1104,7 @@
 			composer.render()
 			labelRenderer.render(scene, camera)
 			elClock.textContent = date.toLocaleTimeString('en-GB', { timeZone: 'Asia/Baku' })
+			elHudMini.textContent = elClock.textContent
 			elCount.textContent = hasBuses ? n.toLocaleString() : 'no data'
 			elSun.textContent = (s.alt * 180 / Math.PI).toFixed(0) + '° ' + (s.night ? 'night' : s.day > 0.4 ? 'day' : 'dusk')
 			requestAnimationFrame(tick)
