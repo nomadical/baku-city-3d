@@ -41,3 +41,7 @@ osmium extract -b 49.828,40.362,49.840,40.370 raw/baku.osm.pbf -o raw/oldcity.os
 osmium tags-filter raw/oldcity.osm.pbf w/highway -o raw/oldcity_ways.osm.pbf --overwrite
 osmium export raw/oldcity_ways.osm.pbf -f geojson -o raw/oldcity_ways.geojson --overwrite
 node scripts/build_city_detail.mjs raw/city_detail.geojson data/city_detail.json raw/oldcity_ways.geojson
+# sightseeing stops re-modelled from photos: their OSM outlines and points (adds `sights` to city_detail.json)
+osmium getid -r raw/baku.osm.pbf w152190848 w152191003 w152809510 w174900792 w211468839 w273101274 w299450008 w357033239 w387070885 w249230198 n4432864367 n4452302341 n4618962458 n4827120023 -o raw/sights.osm.pbf --overwrite
+osmium export raw/sights.osm.pbf -f geojson -a type,id -o raw/sights.geojson --overwrite
+node scripts/build_sight_detail.mjs raw/sights.geojson data/buildings.json data/city_detail.json

@@ -4,7 +4,7 @@
 export const SIGHTS = [
 	{ id: 'tv-tower', name: 'TV Tower', note: '310 m, 1996', at: [49.823335, 40.351565], y: 150, r: 460, up: 40 },
 	{ id: 'flame-towers', name: 'Flame Towers', note: 'three towers, the tallest 182 m; LED flames at night', at: [49.8264, 40.3600], y: 95, r: 330, up: 40 },
-	{ id: 'martyrs-lane', name: "Martyrs' Lane", note: 'memorial cemetery and eternal flame on the hill above the bay', at: [49.82788, 40.35861], y: 8, r: 110, up: 35 },
+	{ id: 'martyrs-lane', name: "Martyrs' Lane", note: 'memorial cemetery and eternal flame on the hill above the bay', at: [49.829626, 40.355593], y: 9, r: 75, up: 18 },
 	{ id: 'mugham-center', name: 'International Mugham Center', note: 'on the boulevard, opened 2008', at: [49.83488, 40.36087], y: 7, r: 90, up: 25 },
 	{ id: 'carpet-museum', name: 'Carpet Museum', note: 'Azerbaijan Carpet Museum, a rolled carpet, 2014', at: [49.8355, 40.3599], y: 8, r: 120, up: 30 },
 	{ id: 'baku-eye', name: 'Baku Eye', note: '60 m wheel on the boulevard', at: [49.837545, 40.354686], y: 30, r: 150, up: 25 },

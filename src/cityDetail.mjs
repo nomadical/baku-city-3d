@@ -3,6 +3,7 @@
 // Positions and outlines are OSM (data/city_detail.json); the forms are generic, hand-modelled.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { buildSightDetail, sightBuildingKeys, sightKey } from './sightDetail.mjs?v=3'
 
 function pointInRing([x, y], ring) {
 	let inside = false
@@ -460,13 +461,18 @@ export function buildCityDetail(doc, buildings, proj, uNight, loops) {
 	if (pyramids) group.add(pyramids)
 	const boats = buildBoats(loops, proj, uNight)
 	boats.meshes.forEach(m => group.add(m))
-	return { group, boats: boats.fleet, update: boats.update }
+	// sightseeing stops re-modelled from photos (src/sightDetail.mjs)
+	const sights = buildSightDetail(doc, proj, uNight, stoneMaterial(uNight))
+	group.add(sights.group)
+	return { group, boats: boats.fleet, update: t => { boats.update(t); sights.update() } }
 }
 
 // is a building replaced by a model here (Carpet Museum, glass pyramids)?
 export function makeDetailFilter(doc) {
 	const rings = [doc.carpet, ...(doc.pyramids || []).map(p => p.r)].filter(Boolean)
+	const sightKeys = sightBuildingKeys(doc)
 	return b => {
+		if (sightKeys.has(sightKey(b))) return true
 		if (doc.carpet && sharesEdges(b, doc.carpet)) return true
 		const c = centroid(openRing(b.r)); return rings.some(r => pointInRing(c, r))
 	}
