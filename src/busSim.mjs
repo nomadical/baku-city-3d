@@ -152,9 +152,12 @@ export function buildNetwork(data, { urbanKmh = 18, dwellSec = 12 } = {}) {
 	return { routes }
 }
 
-// distance travelled (metres) at `elapsed` seconds into the trip — follows the
-// dwell schedule if present, else constant speed.
-function distanceAtElapsed(dir, elapsed, durSec) {
+// distance travelled (metres) at `elapsed` seconds into a trip that departed at epoch `depSec`.
+// Without signals it follows the dwell schedule; with them it walks the stops and stop lines in
+// order, waiting out each red (or amber) light it reaches. The lights are a pure function of the
+// clock too, so every viewer still sees the same buses.
+function distanceAtElapsed(dir, elapsed, durSec, depSec) {
+	if (dir.plan) return walkPlan(dir, elapsed, depSec)
 	const s = dir.sched
 	if (!s) return (elapsed / durSec) * dir.total
 	const { ts, ds } = s
@@ -171,6 +174,80 @@ function distanceAtElapsed(dir, elapsed, durSec) {
 	const dt = ts[i] - ts[i - 1] || 1
 	const t = (elapsed - ts[i - 1]) / dt
 	return ds[i - 1] + (ds[i] - ds[i - 1]) * t
+}
+
+function walkPlan(dir, elapsed, depSec) {
+	const { v, dwell, events, cycle, green } = dir.plan
+	let t = 0, pos = 0
+	for (const e of events) {
+		const dt = (e.d - pos) / v
+		if (t + dt >= elapsed) return pos + (elapsed - t) * v
+		t += dt; pos = e.d
+		let wait = dwell
+		if (e.phase != null) {
+			const c = (((depSec + t + e.phase) % cycle) + cycle) % cycle
+			wait = c < green ? 0 : cycle - c
+		}
+		if (t + wait >= elapsed) return pos
+		t += wait
+	}
+	return Math.min(dir.total, pos + (elapsed - t) * v)
+}
+
+// Make buses obey traffic lights. `nodes`: Map of signal node key "lon,lat" -> [{ d: [dx, dz]
+// unit direction of travel in projected space, phase, back: m from the node to the stop line }];
+// green while (clock + phase) mod cycle < green. Rebuilds each direction's plan: the expected red
+// wait is taken out of the moving time, so trips still last about durSec.
+export function attachSignals(network, nodes, proj, { cycle = 60, green = 27, busHalf = 7, dwellSec = 12 } = {}) {
+	const expWait = ((cycle - green) ** 2) / (2 * cycle) // mean wait for a uniformly timed arrival
+	// signals in a 25 m grid; a path picks up each one it passes within 8 m of (the AYNA geometry
+	// does not share OSM's nodes, so match by distance, not by key)
+	const CELL = 25, NEAR = 8, grid = new Map()
+	for (const [k, app] of nodes) {
+		const [x, z] = proj(...k.split(',').map(Number))
+		const g = Math.floor(x / CELL) + ',' + Math.floor(z / CELL)
+		if (!grid.has(g)) grid.set(g, [])
+		grid.get(g).push({ x, z, app })
+	}
+	let lights = 0
+	for (const route of network.routes) for (const dir of route.dirs) {
+		const sigs = [], P = dir.pts.map(p => proj(p[0], p[1])), seen = new Map()
+		for (let i = 1; i < P.length; i++) {
+			const [ax, az] = P[i - 1], [bx, bz] = P[i]
+			const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz)
+			if (l < 0.01) continue
+			const ux = dx / l, uz = dz / l
+			for (let gx = Math.floor((Math.min(ax, bx) - NEAR) / CELL); gx <= Math.floor((Math.max(ax, bx) + NEAR) / CELL); gx++)
+				for (let gz = Math.floor((Math.min(az, bz) - NEAR) / CELL); gz <= Math.floor((Math.max(az, bz) + NEAR) / CELL); gz++)
+					for (const n of grid.get(gx + ',' + gz) || []) {
+						const t = Math.max(0, Math.min(l, (n.x - ax) * ux + (n.z - az) * uz))
+						if (Math.hypot(ax + ux * t - n.x, az + uz * t - n.z) > NEAR) continue
+						const along = dir.cum[i - 1] + (t / l) * (dir.cum[i] - dir.cum[i - 1])
+						if (along - (seen.get(n) ?? -1e9) < 40) continue // same node from the next segment
+						seen.set(n, along)
+						let best = null, bestDot = 0.7
+						for (const a of n.app) {
+							const dot = a.d[0] * ux + a.d[1] * uz
+							if (dot > bestDot) { bestDot = dot; best = a }
+						}
+						if (!best) continue
+						const d = along - best.back - busHalf
+						if (d > 0 && d < dir.total - 1) sigs.push({ d, phase: best.phase })
+					}
+		}
+		if (!sigs.length) continue
+		lights += sigs.length
+		const stops = dir.stopDists || []
+		let dwell = dwellSec
+		let moving = route.durSec - stops.length * dwell - sigs.length * expWait
+		if (moving < route.durSec * 0.45) {
+			dwell = Math.max(0, (route.durSec * 0.55 - sigs.length * expWait) / (stops.length || 1))
+			moving = Math.max(route.durSec * 0.45, route.durSec - stops.length * dwell - sigs.length * expWait)
+		}
+		const events = [...stops.map(d => ({ d })), ...sigs].sort((a, b) => a.d - b.d)
+		dir.plan = { v: dir.total / moving, dwell, events, cycle, green }
+	}
+	return lights
 }
 
 // position + heading at fraction `frac` along one direction's polyline
@@ -202,13 +279,16 @@ export function busesForRoute(route, nowSec, headwayMin, keep) {
 	route.dirs.forEach((dir, di) => {
 		// offset each direction, plus a per-route phase, so nothing departs in lockstep
 		const phase = (route.phase + di / route.dirs.length) * headway
-		const kMin = Math.ceil((nowSec - phase - route.durSec) / headway)
+		// a bus held at red lights may run past durSec: give it slack, and retire it at the terminus
+		const life = dir.plan ? route.durSec * 1.2 : route.durSec
+		const kMin = Math.ceil((nowSec - phase - life) / headway)
 		const kMax = Math.floor((nowSec - phase) / headway)
 		for (let k = kMin; k <= kMax; k++) {
 			const elapsed = nowSec - (k * headway + phase)
-			if (elapsed < 0 || elapsed >= route.durSec) continue
+			if (elapsed < 0 || elapsed >= life) continue
 			if (keep && !keep(route, k * headway + phase, k)) continue
-			const dist = distanceAtElapsed(dir, elapsed, route.durSec)
+			const dist = distanceAtElapsed(dir, elapsed, route.durSec, k * headway + phase)
+			if (dir.plan && elapsed >= route.durSec && dist >= dir.total) continue
 			const frac = dist / dir.total
 			const p = positionAlong(dir, frac)
 			out.push({

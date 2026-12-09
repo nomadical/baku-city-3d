@@ -1,14 +1,15 @@
 // Traffic lights at the OSM traffic_signals nodes: a pole on the right-hand kerb of every approach,
 // facing oncoming traffic, with a mast arm over wide streets. The lamps cycle in the shader (60 s:
 // green 27, amber 3, red 30); approaches across each other run half a cycle apart, and every
-// junction starts at its own offset.
+// junction starts at its own offset. The clock is uSig, seconds mod CYCLE; `nodes` hands the same
+// phases to the bus simulation, so buses wait at red.
 import * as THREE from 'three'
 import { key, hwOf } from './streets.mjs?v=3'
 
-const CYCLE = 60, GREEN = 27, AMBER = 3
+export const CYCLE = 60, GREEN = 27, AMBER = 3
 const POLE_R = 0.09, HEAD = [0.34, 1.0, 0.26], LAMP_R = 0.11, LAMP_DY = 0.31
 
-export function buildSignals(doc, proj, uTime) {
+export function buildSignals(doc, proj, uSig) {
 	const at = new Map() // node -> [{ road, i }]
 	const arms = new Map()
 	for (const r of doc.roads) {
@@ -21,6 +22,7 @@ export function buildSignals(doc, proj, uTime) {
 		})
 	}
 	const poles = [], arms_ = [], heads = [], lamps = []
+	const nodes = new Map() // node key -> [{ d, phase, back }], one per approach
 	let seed = 11
 	const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
 	for (const s of doc.signals || []) {
@@ -42,10 +44,13 @@ export function buildSignals(doc, proj, uTime) {
 		for (const a of app) if (!kept.some(b => a.d[0] * b.d[0] + a.d[1] * b.d[1] > 0.94)) kept.push(a)
 		if (!kept.length) continue
 		const offset = rnd() * CYCLE, axis = kept[0].d
+		const approaches = []
+		nodes.set(key(s), approaches)
 		for (const { d, hw, r } of kept) {
 			const group = Math.abs(d[0] * axis[0] + d[1] * axis[1]) > 0.82 ? 0 : 1
 			const phase = offset + group * CYCLE / 2
 			const back = junction ? maxHw + 2 : 3.2 // behind the crossing street, or the stop line
+			approaches.push({ d, phase, back })
 			const rx = -d[1], rz = d[0] // right of travel
 			const x = px - d[0] * back + rx * (hw + 0.7), z = pz - d[1] * back + rz * (hw + 0.7)
 			const face = Math.atan2(-d[0], -d[1]) // +z of the head turned towards oncoming traffic
@@ -82,7 +87,7 @@ export function buildSignals(doc, proj, uTime) {
 	lampGeo.setAttribute('aSig', new THREE.InstancedBufferAttribute(sig, 2))
 	const lampMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })
 	lampMat.onBeforeCompile = (sh) => {
-		sh.uniforms.uSigT = uTime
+		sh.uniforms.uSigT = uSig
 		sh.vertexShader = sh.vertexShader
 			.replace('#include <common>', '#include <common>\nattribute vec2 aSig;\nuniform float uSigT;\nvarying vec3 vSig;')
 			.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -99,5 +104,5 @@ export function buildSignals(doc, proj, uTime) {
 	const lampMesh = new THREE.InstancedMesh(lampGeo, lampMat, lamps.length)
 	lamps.forEach((l, i) => { dummy.position.set(l.x, l.y, l.z); dummy.rotation.set(0, l.face, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); lampMesh.setMatrixAt(i, dummy.matrix) })
 	group.add(lampMesh)
-	return { group, count: heads.length }
+	return { group, count: heads.length, nodes }
 }
