@@ -34,18 +34,22 @@ export function createCinematic({ camera, controls, canvas, proj, walk, onChange
 	const focus = new THREE.Vector3(), goal = new THREE.Vector3()
 	const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
 
+	const firstPerson = x => x === 'walk' || x === 'fly'
 	function setMode(m) {
 		if (m === mode) return
-		if (mode === 'walk') {
+		// walk <-> fly: same body, take off or drop to the ground where you are
+		if (firstPerson(mode) && firstPerson(m)) { mode = m; walk.setFlying(m === 'fly'); info = ''; onChange?.(mode); return }
+		if (firstPerson(mode)) {
+			const flew = walk.flying
 			walk.ahead(look)
 			walk.exit()
-			// step back up to an overview of where the walk ended
-			camera.position.set(look.x + 60, 45, look.z + 60)
+			// from the street, step back up to an overview; from the air, stay put
+			if (!flew) camera.position.set(look.x + 60, 45, look.z + 60)
 		}
 		const prev = mode
 		mode = m
 		controls.enabled = m === 'free'
-		if (m === 'walk') walk.enter(camera.position.clone(), (prev === 'free' ? controls.target : look).clone())
+		if (firstPerson(m)) walk.enter(camera.position.clone(), (prev === 'free' ? controls.target : look).clone(), m === 'fly')
 		if (m !== 'sight') sight = null
 		if (m === 'free') {
 			// hand the current view to OrbitControls so there is no jump
@@ -96,12 +100,12 @@ export function createCinematic({ camera, controls, canvas, proj, walk, onChange
 		onSight?.(sight)
 	}
 	const nextSight = d => visit(sight ? sight.index + d : 0)
-	canvas.addEventListener('pointerdown', () => { if (mode !== 'walk') setMode('free') })
-	canvas.addEventListener('wheel', () => { if (mode !== 'walk') setMode('free') }, { passive: true })
+	canvas.addEventListener('pointerdown', () => { if (!firstPerson(mode)) setMode('free') })
+	canvas.addEventListener('wheel', () => { if (!firstPerson(mode)) setMode('free') }, { passive: true })
 
 	function update(dt, trains, fleet = {}) {
 		dt = Math.min(dt, 0.1) // no lurch after a stalled frame or a background tab
-		if (mode === 'walk') { walk.update(dt); return }
+		if (firstPerson(mode)) { walk.update(dt); return }
 		if (mode === 'sight' && sight) {
 			sightAng += dt * Math.PI * 2 / 120 // a slow lap every two minutes
 			goal.set(focus.x + Math.cos(sightAng) * sight.r, focus.y + sight.up, focus.z + Math.sin(sightAng) * sight.r)

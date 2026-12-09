@@ -32,6 +32,7 @@
 		#follow[hidden] { display: none; }
 		#follow button { flex: 1; font: inherit; font-size: 11px; color: #9fb3c6; background: #0c131c; border: 1px solid #1d2a38; border-radius: 5px; padding: 4px 0; cursor: pointer; }
 		#hint { margin-top: 6px; font-size: 12px; color: #8196aa; }
+		#hint kbd { font: inherit; color: #eaf4fb; background: #0c131c; border: 1px solid #2a3a4c; border-radius: 4px; padding: 0 4px; }
 		#credits { margin-top: 8px; font-size: 12px; line-height: 1.4; color: #8196aa; }
 		#credits a { color: #a9bccd; }
 		#sights { display: flex; gap: 4px; margin-top: 5px; }
@@ -44,6 +45,38 @@
 			font: 12px/1.7 ui-monospace, Menlo, monospace; color: #d6e2ec; background: rgba(5,7,11,.78); border: 1px solid #1d2a38; border-radius: 8px; padding: 14px 18px; }
 		#walkHelp b { color: #e8b14a; font-weight: 600; }
 		#cross[hidden], #walkHelp[hidden] { display: none; }
+		/* map controls, bottom right */
+		#nav { position: absolute; right: 14px; bottom: 40px; z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+		#nav .grp { display: flex; flex-direction: column; background: rgba(5, 7, 11, 0.78); backdrop-filter: blur(8px); border: 1px solid #1d2a38; border-radius: 8px; overflow: hidden; }
+		#nav .grp button + button { border-top: 1px solid #1d2a38; }
+		#nav button { width: 38px; height: 38px; display: grid; place-items: center; font: 600 17px/1 ui-monospace, Menlo, monospace; color: #d6e2ec; background: transparent; border: 0; cursor: pointer; padding: 0; }
+		#nav button:hover { background: #142030; color: #fff; }
+		#nav button:focus-visible { outline: 2px solid #37c0e8; outline-offset: -2px; }
+		#nav button[aria-pressed="true"] { color: #37c0e8; }
+		#nav .small { font-size: 12px; }
+		#navCompass { width: 44px !important; height: 44px !important; border-radius: 50%; background: rgba(5, 7, 11, 0.78) !important; border: 1px solid #1d2a38 !important; }
+		#needle { position: relative; width: 10px; height: 30px; transition: transform .08s linear; }
+		#needle::before, #needle::after { content: ''; position: absolute; left: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; }
+		#needle::before { top: 0; border-bottom: 15px solid #e8322b; }
+		#needle::after { bottom: 0; border-top: 15px solid #cfe3f2; }
+		#scale { position: absolute; right: 14px; bottom: 12px; z-index: 4; display: flex; align-items: center; gap: 6px; font-size: 12px; color: #cfe3f2; text-shadow: 0 1px 2px #000; }
+		#scaleBar { height: 6px; border: 2px solid #cfe3f2; border-top: 0; box-shadow: 0 1px 2px #000; }
+		#scale[hidden] { display: none; }
+		.legend-open #nav, .legend-open #scale { right: 326px; }
+		/* legend: controls and what's on the map */
+		#legend { position: absolute; top: 12px; right: 12px; bottom: 12px; z-index: 5; width: 300px; overflow: auto; background: rgba(5, 7, 11, 0.86); backdrop-filter: blur(8px); border: 1px solid #1d2a38; border-radius: 10px; padding: 12px 16px 16px; font-size: 12px; line-height: 1.55; }
+		#legend[hidden] { display: none; }
+		#legend h2 { font-size: 13px; margin: 0; font-weight: 600; color: #eaf4fb; }
+		#legend h3 { font-size: 12px; margin: 14px 0 4px; font-weight: 600; color: #e8b14a; }
+		#legend section.here h3::after { content: ' · now'; color: #37c0e8; font-weight: 400; }
+		#legend dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; }
+		#legend dt { color: #eaf4fb; white-space: nowrap; }
+		#legend dd { margin: 0; color: #9fb3c6; }
+		#legend kbd { font: inherit; color: #eaf4fb; background: #0c131c; border: 1px solid #2a3a4c; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; }
+		#legend .sw { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 2px; }
+		#legend .box { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; }
+		#legendHead { display: flex; justify-content: space-between; align-items: center; }
+		#legendClose { font: inherit; font-size: 16px; color: #9fb3c6; background: none; border: 0; cursor: pointer; padding: 2px 6px; }
 		#loading { position: absolute; inset: 0; display: grid; place-items: center; z-index: 3; color: #5f7488; }
 	</style>
 </head>
@@ -51,7 +84,95 @@
 	<div id="app"></div>
 	<div id="loading">building Baku…</div>
 	<div id="cross" hidden></div>
-	<div id="walkHelp" hidden><b>click to walk</b><br>mouse look · WASD move · Space jump<br>Ctrl / C duck · Shift walk slowly · V noclip<br>Esc releases the mouse · 1 back to the map</div>
+	<div id="walkHelp" hidden></div>
+	<div id="nav" aria-label="map controls">
+		<button id="navCompass" title="north up (N)" aria-label="north up"><span id="needle"></span></button>
+		<div class="grp">
+			<button id="navIn" title="zoom in (+)" aria-label="zoom in">+</button>
+			<button id="navOut" title="zoom out (−)" aria-label="zoom out">−</button>
+		</div>
+		<div class="grp">
+			<button id="navRotL" title="rotate left (Q)" aria-label="rotate left">⟲</button>
+			<button id="navTilt" class="small" title="look straight down (G)">2D</button>
+			<button id="navRotR" title="rotate right (E)" aria-label="rotate right">⟳</button>
+		</div>
+		<div class="grp">
+			<button id="navHome" title="reset view (H)" aria-label="reset view">⌂</button>
+			<button id="navFull" title="fullscreen (F)" aria-label="fullscreen" aria-pressed="false">⛶</button>
+			<button id="navLegend" title="legend and controls (L)" aria-label="legend and controls" aria-pressed="false">?</button>
+		</div>
+	</div>
+	<div id="scale" hidden><span id="scaleBar"></span><span id="scaleTxt"></span></div>
+	<aside id="legend" hidden aria-label="legend">
+		<div id="legendHead"><h2>Legend</h2><button id="legendClose" title="close (L)" aria-label="close legend">×</button></div>
+		<section data-for="free">
+			<h3>Map</h3>
+			<dl>
+				<dt>drag</dt><dd>rotate</dd>
+				<dt>right-drag</dt><dd>pan (or Shift + drag)</dd>
+				<dt>wheel</dt><dd>zoom</dd>
+				<dt>click a vehicle</dt><dd>follow it; the URL links to it</dd>
+				<dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>zoom in / out</dd>
+				<dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>rotate</dd>
+				<dt><kbd>N</kbd></dt><dd>north up</dd>
+				<dt><kbd>G</kbd></dt><dd>3D / straight down</dd>
+				<dt><kbd>H</kbd></dt><dd>reset view</dd>
+				<dt><kbd>F</kbd></dt><dd>fullscreen</dd>
+			</dl>
+		</section>
+		<section>
+			<h3>Camera modes</h3>
+			<dl>
+				<dt><kbd>1</kbd></dt><dd>map</dd>
+				<dt><kbd>2</kbd></dt><dd>drone flight over the city</dd>
+				<dt><kbd>3</kbd></dt><dd>ride a metro train</dd>
+				<dt><kbd>4</kbd></dt><dd>walk</dd>
+				<dt><kbd>5</kbd></dt><dd>fly</dd>
+				<dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>sightseeing: previous / next landmark</dd>
+				<dt><kbd>Esc</kbd></dt><dd>stop following or sightseeing</dd>
+				<dt><kbd>T</kbd></dt><dd>a whole day in 60 s</dd>
+				<dt><kbd>L</kbd></dt><dd>this legend</dd>
+			</dl>
+		</section>
+		<section data-for="walk">
+			<h3>Walk</h3>
+			<dl>
+				<dt>click</dt><dd>capture the mouse (drag to look where the browser won't)</dd>
+				<dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>move (Half-Life speed and physics)</dd>
+				<dt><kbd>Space</kbd></dt><dd>jump</dd>
+				<dt><kbd>Ctrl</kbd> / <kbd>C</kbd></dt><dd>duck</dd>
+				<dt><kbd>Shift</kbd></dt><dd>walk slowly</dd>
+				<dt><kbd>F</kbd></dt><dd>take off</dd>
+				<dt><kbd>V</kbd></dt><dd>noclip</dd>
+				<dt><kbd>Esc</kbd></dt><dd>release the mouse</dd>
+			</dl>
+		</section>
+		<section data-for="fly">
+			<h3>Fly</h3>
+			<dl>
+				<dt>mouse</dt><dd>steer</dd>
+				<dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>forward, back, sideways</dd>
+				<dt><kbd>Space</kbd> / <kbd>E</kbd></dt><dd>climb</dd>
+				<dt><kbd>Ctrl</kbd> / <kbd>Q</kbd></dt><dd>descend</dd>
+				<dt><kbd>Shift</kbd></dt><dd>boost ×4</dd>
+				<dt>wheel</dt><dd>cruise speed; faster the higher you are</dd>
+				<dt><kbd>F</kbd></dt><dd>land and walk</dd>
+			</dl>
+		</section>
+		<section>
+			<h3>On the map</h3>
+			<dl id="legendLines"></dl>
+			<dl style="margin-top:6px">
+				<dt><span class="box" style="background:#d8a"></span> boxes</dt><dd>buses, one colour per route; simulated from timetables, real size up close</dd>
+				<dt><span class="sw" style="background:linear-gradient(90deg,transparent,#e8b14a)"></span> trails</dt><dd>the last few hundred metres of each vehicle's route</dd>
+				<dt><span class="box" style="border:1px solid #e8322b;background:#05070b"></span> labels</dt><dd>metro stations, in their line's colour</dd>
+				<dt><span class="box" style="border:2px solid #ffb840;border-radius:50%"></span> ring</dt><dd>the vehicle you follow</dd>
+				<dt><span class="box" style="background:#ff2a1a;border-radius:50%"></span> red lights</dt><dd>aviation lights on roofs over 75 m</dd>
+				<dt><span class="sw" style="background:#dfe9f0"></span> wakes</dt><dd>boats circling the bay (simulated)</dd>
+				<dt>sky</dt><dd>sun and moon from the real time; clouds, rain, haze and wind from Open-Meteo</dd>
+			</dl>
+		</section>
+	</aside>
 	<div id="hud" hidden>
 		<h1>Baku</h1>
 		<div class="sub">3D city, running in real time</div>
@@ -70,12 +191,13 @@
 		<div id="modes">
 			<button data-mode="free" aria-pressed="true" title="1">free</button>
 			<button data-mode="drone" aria-pressed="false" title="2">drone</button>
-			<button data-mode="ride" aria-pressed="false" title="3">ride metro</button>
+			<button data-mode="ride" aria-pressed="false" title="3: ride a metro train">metro</button>
 			<button data-mode="walk" aria-pressed="false" title="4: walk the streets">walk</button>
+			<button data-mode="fly" aria-pressed="false" title="5: fly">fly</button>
 		</div>
 		<div id="sights">
 			<button id="sightPrev" title="[ previous sight" aria-label="previous sight">‹</button>
-			<select id="sightSel" aria-label="sightseeing" title="5"><option value="">sightseeing…</option></select>
+			<select id="sightSel" aria-label="sightseeing" title="[ ] step through"><option value="">sightseeing…</option></select>
 			<button id="sightNext" title="] next sight" aria-label="next sight">›</button>
 		</div>
 		<div id="ride"></div>
@@ -83,7 +205,7 @@
 			<button id="copyLink" title="link to this vehicle">copy link</button>
 			<button id="unfollow" title="Esc">stop following</button>
 		</div>
-		<div id="hint">click a bus or train to follow it</div>
+		<div id="hint">click a bus or train to follow it · <kbd>L</kbd> legend</div>
 		<div id="credits">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · weather <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · Maiden Tower model: <a href="https://github.com/nasraddinzade/maiden-tower-simulator" target="_blank" rel="noopener">Ramin Nəsrəddinzadə</a></div>
 	</div>
 
@@ -104,8 +226,9 @@
 		import earcut from 'https://esm.sh/earcut@2.2.4'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=5'
-		import { createCinematic } from './src/cinematic.mjs?v=5'
-		import { createWalk } from './src/walk.mjs?v=3'
+		import { createCinematic } from './src/cinematic.mjs?v=6'
+		import { createWalk } from './src/walk.mjs?v=5'
+		import { createNav } from './src/nav.mjs?v=1'
 		import { buildRoadSurfaces, buildGreen, buildTrees } from './src/groundLayers.mjs?v=4'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=7'
@@ -651,14 +774,21 @@
 		const elCross = document.getElementById('cross'), elWalkHelp = document.getElementById('walkHelp')
 		const walk = createWalk({
 			camera, canvas: renderer.domElement, colliders: walkColliders(detailDoc, buildingsDoc.buildings, proj),
-			onHelp: show => { elWalkHelp.hidden = show !== true; elCross.hidden = show !== false }
+			onHelp: show => {
+				elWalkHelp.innerHTML = walk.flying
+					? '<b>click to fly</b><br>mouse steer · WASD move · Space/E up · Ctrl/Q down<br>Shift boost · wheel cruise speed · F land<br>Esc releases the mouse · 1 back to the map'
+					: '<b>click to walk</b><br>mouse look · WASD move · Space jump<br>Ctrl / C duck · Shift walk slowly · F fly · V noclip<br>Esc releases the mouse · 1 back to the map'
+				elWalkHelp.hidden = show !== true; elCross.hidden = show !== false
+			},
+			onMode: m => cine.setMode(m)
 		})
 		const elSightSel = document.getElementById('sightSel'), elUnfollow = document.getElementById('unfollow')
 		const cine = createCinematic({
 			camera, controls, canvas: renderer.domElement, proj, walk,
 			onChange: m => {
 				modeButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === m)))
-				labelRenderer.domElement.style.display = m === 'drone' || m === 'walk' ? 'none' : '' // clean frames
+				labelRenderer.domElement.style.display = m === 'drone' || m === 'walk' || m === 'fly' ? 'none' : '' // clean frames
+				legendHere(m)
 				elRide.textContent = ''
 				elFollow.hidden = m !== 'follow' && m !== 'sight'
 				elUnfollow.textContent = m === 'sight' ? 'free camera' : 'stop following'
@@ -708,13 +838,13 @@
 		let down = null
 		renderer.domElement.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() } })
 		renderer.domElement.addEventListener('pointerup', e => {
-			if (cine.mode === 'walk' || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || performance.now() - down.t > 400) return
+			if (cine.mode === 'walk' || cine.mode === 'fly' || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || performance.now() - down.t > 400) return
 			const hit = pick(e.clientX, e.clientY)
 			if (hit) followVehicle(hit)
 		})
 		let hoverPending = false
 		renderer.domElement.addEventListener('pointermove', e => {
-			if (hoverPending || e.buttons || cine.mode === 'walk') return
+			if (hoverPending || e.buttons || cine.mode === 'walk' || cine.mode === 'fly') return
 			hoverPending = true
 			requestAnimationFrame(() => { hoverPending = false; renderer.domElement.style.cursor = pick(e.clientX, e.clientY) ? 'pointer' : '' })
 		})
@@ -732,18 +862,50 @@
 		modeButtons.forEach(b => b.addEventListener('click', () => cine.setMode(b.dataset.mode)))
 		addEventListener('keydown', e => {
 			if (e.target === elSightSel) return
-			const m = { 1: 'free', 2: 'drone', 3: 'ride', 4: 'walk' }[e.key]
+			const m = { 1: 'free', 2: 'drone', 3: 'ride', 4: 'walk', 5: 'fly' }[e.key]
 			if (m) cine.setMode(m)
-			if (cine.mode === 'walk') return
-			if (e.key === '5' || e.key === ']') cine.nextSight(1)
+			if (e.key === 'l' || e.key === 'L' || e.key === '?') toggleLegend()
+			if (cine.mode === 'walk' || cine.mode === 'fly') return
+			if (e.key === ']') cine.nextSight(1)
 			if (e.key === '[') cine.nextSight(-1)
+			const nk = { '+': () => nav.zoom(0.5), '=': () => nav.zoom(0.5), '-': () => nav.zoom(2), _: () => nav.zoom(2), q: () => nav.rotate(-Math.PI / 4), e: () => nav.rotate(Math.PI / 4), n: () => nav.north(), g: () => nav.tilt(), h: () => nav.reset(), f: () => nav.fullscreen() }[e.key.toLowerCase()]
+			if (nk && !e.metaKey && !e.ctrlKey) nk()
 		})
 		// sightseeing picker; a shared link #sight=<id> flies there on load
 		for (const s of cine.sights) elSightSel.add(new Option(s.name, s.id))
 		elSightSel.addEventListener('change', () => { if (elSightSel.value) cine.visit(elSightSel.value); elSightSel.blur() })
 		document.getElementById('sightPrev').addEventListener('click', () => cine.nextSight(-1))
 		document.getElementById('sightNext').addEventListener('click', () => cine.nextSight(1))
+
+		// map controls (bottom right)
+		const $ = id => document.getElementById(id)
+		const nav = createNav({
+			camera, controls, cine,
+			home: { position: new THREE.Vector3(-1700, 620, 1150), target: new THREE.Vector3(-500, 40, 300) },
+			els: { zoomIn: $('navIn'), zoomOut: $('navOut'), rotL: $('navRotL'), rotR: $('navRotR'), compass: $('navCompass'), needle: $('needle'), tilt: $('navTilt'), home: $('navHome'), full: $('navFull'), scale: $('scale'), scaleBar: $('scaleBar'), scaleTxt: $('scaleTxt') }
+		})
+		// legend: controls for each mode (the current one marked) and what the map shows
+		const elLegend = $('legend')
+		function toggleLegend(open = elLegend.hidden) { elLegend.hidden = !open; document.body.classList.toggle('legend-open', open); $('navLegend').setAttribute('aria-pressed', String(open)) }
+		function legendHere(m) { for (const sec of elLegend.querySelectorAll('section[data-for]')) sec.classList.toggle('here', sec.dataset.for === m) }
+		$('navLegend').addEventListener('click', () => toggleLegend())
+		$('legendClose').addEventListener('click', () => toggleLegend(false))
+		legendHere(cine.mode)
+		{
+			// metro and suburban lines from the data, one row per line
+			const seen = new Set(), rows = []
+			for (const l of [...metroDoc.lines, ...railDoc.lines]) {
+				if (seen.has(l.ref)) continue
+				seen.add(l.ref)
+				const name = (l.name || '').replace(/^Line \S+: /, '').replace(/^Abşeron dairəvi dəmir yolu: /, '')
+				const kind = /^S/.test(l.ref) ? 'suburban ' + l.ref : 'metro line ' + l.ref
+				rows.push(`<dt><span class="sw" style="background:${l.colour}"></span> ${kind}</dt><dd>${name}</dd>`)
+			}
+			$('legendLines').innerHTML = rows.join('')
+		}
+		addEventListener('keydown', e => { if (e.key === 'Escape' && !elLegend.hidden) toggleLegend(false) })
 		{ const m = /^#sight=([\w-]+)$/.exec(location.hash); if (m) cine.visit(m[1]) }
+
 
 		// bus demand over a Baku day (share of peak trips that run); trips are thinned at departure
 		const DEMAND = [0.03, 0, 0, 0, 0, 0.06, 0.35, 0.85, 1, 0.85, 0.65, 0.6, 0.6, 0.62, 0.62, 0.66, 0.78, 0.95, 1, 0.85, 0.62, 0.45, 0.3, 0.12]
@@ -862,6 +1024,8 @@
 			else cine.update(dtSec, tl, fleet)
 			if (cine.mode === 'ride' || cine.mode === 'follow' || cine.mode === 'sight') elRide.textContent = cine.info
 			else if (cine.mode === 'walk') elRide.textContent = walk.noclip ? 'noclip' : walk.locked ? `on foot · ${(walk.speed * 3.6).toFixed(0)} km/h` : ''
+			else if (cine.mode === 'fly') elRide.textContent = walk.locked ? `flying · ${(walk.speed * 3.6).toFixed(0)} km/h · ${walk.altitude.toFixed(0)} m up` : ''
+			nav.update(dtSec)
 			const cur = cine.current
 			if (cur) {
 				const [mx, mz] = proj(cur.lon, cur.lat)

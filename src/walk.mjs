@@ -2,6 +2,8 @@
 // 1 unit = 1 inch): 320 u/s run, accelerate 10, friction 4, stop speed 100, gravity 800, a 45-unit jump,
 // air acceleration capped at 30 u/s of wish speed (so air strafing works), 18-unit steps, ducking to
 // a third of the speed, view bob and strafe roll. Shift walks, as in HL; V toggles noclip.
+// Fly (F, or mode 'fly'): free flight with inertia and banking, faster the higher you are, Shift to
+// boost, Space/E up, Ctrl/C/Q down, mouse wheel sets the cruise speed. Buildings still stop you.
 // Collision is against solid prisms (building outlines with heights, the Old City wall, see
 // walkColliders), in a 32 m grid.
 import * as THREE from 'three'
@@ -34,7 +36,7 @@ function ringDist(x, z, P) {
 	return m
 }
 
-export function createWalk({ camera, canvas, colliders, onHelp }) {
+export function createWalk({ camera, canvas, colliders, onHelp, onMode }) {
 	// spatial grid of collider indices
 	const grid = new Map()
 	colliders.forEach((c, i) => {
@@ -84,9 +86,24 @@ export function createWalk({ camera, canvas, colliders, onHelp }) {
 	let active = false, locked = false, dragLook = false, jumpHeld = false, bobTime = 0, roll = 0
 	const engaged = () => locked || dragLook
 	const keys = new Set()
+	// flight: cruise speed (m/s at low altitude), smoothed turn rate for banking
+	let flying = false, flySpeed = 25, turnRate = 0, lastYaw = 0
 
-	function enter(from, lookTo) {
+	function enter(from, lookTo, fly = false) {
 		active = true
+		flying = fly
+		if (fly) {
+			// take off from where the camera is, looking where it looked
+			const d = new THREE.Vector3().subVectors(lookTo, from)
+			pos.set(from.x, Math.max(from.y - 1, 2), from.z)
+			vel.set(0, 0, 0)
+			yaw = Math.atan2(-d.x, -d.z); lastYaw = yaw
+			pitch = Math.max(-0.5, Math.min(0.5, Math.atan2(d.y, Math.hypot(d.x, d.z)))) // start near level, even from a top-down map
+			ducked = false; noclip = false
+			camera.fov = 74; camera.near = 0.05; camera.updateProjectionMatrix()
+			onHelp?.(!engaged())
+			return
+		}
 		// start on the ground under where the camera was looking, at the nearest free spot
 		let x = lookTo.x, z = lookTo.z
 		outer: for (let r = 0; r < 200; r += 2)
@@ -112,7 +129,14 @@ export function createWalk({ camera, canvas, colliders, onHelp }) {
 		pitch = 0
 		ducked = false; eye = HL.eye; noclip = false
 		camera.fov = 74; camera.near = 0.05; camera.updateProjectionMatrix() // HL's 90° at 4:3
-		onHelp?.(!locked)
+		onHelp?.(!engaged())
+	}
+	// switch between walking and flying in place: landing just means falling to the ground
+	function setFlying(f) {
+		flying = f
+		if (!f) { onGround = false; vel.set(0, Math.min(vel.y, 0), 0); noclip = false }
+		lastYaw = yaw
+		onHelp?.(!engaged())
 	}
 	function exit() {
 		active = false
@@ -139,13 +163,19 @@ export function createWalk({ camera, canvas, colliders, onHelp }) {
 		yaw -= e.movementX * 0.0022
 		pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * 0.0022))
 	})
-	const GAME = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'KeyC', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
+	const GAME = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyQ', 'Space', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'KeyC', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
 	addEventListener('keydown', e => {
 		if (!active || !engaged()) return
 		if (e.code === 'Escape' && dragLook) { dragLook = false; keys.clear(); onHelp?.(true); return }
 		if (GAME.has(e.code)) { keys.add(e.code); e.preventDefault() }
-		if (e.code === 'KeyV' && !e.repeat) { noclip = !noclip; vel.set(0, 0, 0) }
+		if (e.code === 'KeyV' && !e.repeat && !flying) { noclip = !noclip; vel.set(0, 0, 0) }
+		if (e.code === 'KeyF' && !e.repeat) onMode?.(flying ? 'walk' : 'fly')
 	})
+	canvas.addEventListener('wheel', e => {
+		if (!active || !flying) return
+		flySpeed = Math.max(3, Math.min(400, flySpeed * (e.deltaY < 0 ? 1.25 : 0.8)))
+		e.preventDefault()
+	}, { passive: false })
 	addEventListener('keyup', e => keys.delete(e.code))
 
 	function accelerate(wish, wishspeed, accel, dt, cap = Infinity) {
@@ -162,6 +192,40 @@ export function createWalk({ camera, canvas, colliders, onHelp }) {
 		const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0)
 		const side = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0)
 		const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw)
+
+		if (flying) {
+			// faster the higher you fly, so crossing the city from altitude doesn't take minutes
+			const boost = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 4 : 1
+			const max = flySpeed * Math.min(12, Math.max(1, pos.y / 80)) * boost
+			const up = (keys.has('Space') || keys.has('KeyE') ? 1 : 0) - (keys.has('ControlLeft') || keys.has('ControlRight') || keys.has('KeyC') || keys.has('KeyQ') ? 1 : 0)
+			const cp = Math.cos(pitch), spn = Math.sin(pitch)
+			let wx = fx * cp * fwd + rx * side, wy = spn * fwd + up, wz = fz * cp * fwd + rz * side
+			const wl = Math.hypot(wx, wy, wz)
+			if (wl > 1) { wx /= wl; wy /= wl; wz /= wl }
+			const k = 1 - Math.exp(-dt * 2.5) // inertia: ease towards the wished velocity
+			vel.x += (wx * max - vel.x) * k; vel.y += (wy * max - vel.y) * k; vel.z += (wz * max - vel.z) * k
+			const steps = Math.max(1, Math.ceil(vel.length() * dt / 1.5))
+			for (let s = 0; s < steps; s++) {
+				const dx = vel.x * dt / steps, dz = vel.z * dt / steps
+				const ny = Math.max(0.5, pos.y + vel.y * dt / steps)
+				if (!blocked(pos.x + dx, pos.z + dz, ny, 2)) { pos.x += dx; pos.z += dz; pos.y = ny }
+				else if (!blocked(pos.x, pos.z, ny, 2)) { pos.y = ny; vel.x *= 0.5; vel.z *= 0.5 } // slide up/down the face
+				else if (!blocked(pos.x + dx, pos.z, pos.y, 2)) { pos.x += dx; vel.z = 0 }
+				else if (!blocked(pos.x, pos.z + dz, pos.y, 2)) { pos.z += dz; vel.x = 0 }
+				else vel.set(0, 0, 0)
+			}
+			if (pos.y <= 0.5) vel.y = Math.max(vel.y, 0)
+			// bank into turns
+			let dy = yaw - lastYaw; lastYaw = yaw
+			dy = Math.atan2(Math.sin(dy), Math.cos(dy))
+			turnRate += (dy / Math.max(dt, 1e-3) - turnRate) * Math.min(1, dt * 6)
+			const bankTo = Math.max(-0.45, Math.min(0.45, turnRate * 0.18 * Math.min(1, vel.length() / 15)))
+			roll += (bankTo - roll) * Math.min(1, dt * 4)
+			camera.position.set(pos.x, pos.y + 1, pos.z)
+			camera.rotation.order = 'YXZ'
+			camera.rotation.set(pitch, yaw, roll)
+			return
+		}
 
 		if (noclip) {
 			// fly where you look, three times run speed
@@ -243,7 +307,10 @@ export function createWalk({ camera, canvas, colliders, onHelp }) {
 	}
 
 	// a point ahead of the walker, to hand the view to the orbit camera
-	function ahead(v) { return v.set(pos.x - Math.sin(yaw) * 40, pos.y, pos.z - Math.cos(yaw) * 40) }
+	function ahead(v) {
+		if (flying) { const d = Math.max(60, pos.y * 1.5); return v.set(pos.x - Math.sin(yaw) * d, 0, pos.z - Math.cos(yaw) * d) }
+		return v.set(pos.x - Math.sin(yaw) * 40, pos.y, pos.z - Math.cos(yaw) * 40)
+	}
 
-	return { enter, exit, update, ahead, get active() { return active }, get locked() { return engaged() }, get noclip() { return noclip }, get speed() { return Math.hypot(vel.x, vel.z) } }
+	return { enter, exit, update, ahead, setFlying, get flying() { return flying }, get altitude() { return pos.y }, get flySpeed() { return flySpeed }, get active() { return active }, get locked() { return engaged() }, get noclip() { return noclip }, get speed() { return flying ? vel.length() : Math.hypot(vel.x, vel.z) } }
 }
