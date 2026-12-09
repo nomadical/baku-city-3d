@@ -29,3 +29,7 @@ node scripts/build_rail.mjs raw/rail.opl data/rail.json
 osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 -o raw/landmarks.osm.pbf --overwrite
 osmium export raw/landmarks.osm.pbf -f geojson -a type,id -o raw/landmarks.geojson --overwrite
 node scripts/build_landmarks.mjs raw/landmarks.geojson data/landmarks.json
+# Piers and breakwaters (platforms under buildings on piers)
+osmium tags-filter raw/baku.osm.pbf wr/man_made=pier,breakwater,groyne -o raw/piers.osm.pbf --overwrite
+osmium export raw/piers.osm.pbf -f geojson -o raw/piers.geojson --overwrite
+node scripts/build_piers.mjs raw/piers.geojson data/piers.json

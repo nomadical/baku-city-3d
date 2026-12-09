@@ -45,7 +45,7 @@ export function buildRoadSurfaces(doc, proj) {
 	return { mesh, material: mat }
 }
 
-const GREEN = [new THREE.Color().setHSL(0.25, 0.38, 0.11), new THREE.Color().setHSL(0.29, 0.40, 0.07), new THREE.Color().setHSL(0.22, 0.15, 0.13)]
+const GREEN = [new THREE.Color().setHSL(0.25, 0.48, 0.14), new THREE.Color().setHSL(0.29, 0.5, 0.10), new THREE.Color().setHSL(0.2, 0.25, 0.16)]
 
 function ringArea(P) { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1] } return Math.abs(a) / 2 }
 function inside(pt, P) {
@@ -117,7 +117,7 @@ export function buildTrees(doc, rings, proj, maxTrees = 70000) {
 		q.setFromAxisAngle(up, rnd() * Math.PI * 2)
 		m.compose(v.set(pts[i][0], 0, pts[i][1]), q, s.set(k, k * (0.85 + rnd() * 0.3), k))
 		mesh.setMatrixAt(i, m)
-		mesh.setColorAt(i, c.setHSL(0.24 + rnd() * 0.08, 0.40 + rnd() * 0.15, 0.10 + rnd() * 0.06))
+		mesh.setColorAt(i, c.setHSL(0.22 + rnd() * 0.1, 0.45 + rnd() * 0.2, 0.11 + rnd() * 0.07))
 	}
 	mesh.castShadow = true
 	mesh.receiveShadow = true

@@ -37,8 +37,19 @@ function pointIn([x, y], ring) {
 }
 const buildings = []
 let tagged = 0
+// The sea, so outlines of things under water (Sabayil Castle's submerged ruins in Baku Bay are mapped
+// as building=yes + tourism=attraction) aren't raised as buildings. Needs data/water.json (build_water).
+const water = fs.existsSync('data/water.json') ? JSON.parse(fs.readFileSync('data/water.json')) : null
+const inSea = r => {
+	if (!water) return false
+	const c = [r.reduce((a, p) => a + p[0], 0) / r.length, r.reduce((a, p) => a + p[1], 0) / r.length]
+	return pointIn(c, water.sea) && !water.islands.some(i => pointIn(c, i))
+}
+let submerged = 0
 function addBuilding(t, r, holes) {
 	if (!closed(r) || r.length < 4) return
+	// a sight in the sea with no levels or height is ruins under water, not a building (piers keep theirs)
+	if ((t.tourism || t.historic || t.ruins) && isNaN(num(t.height)) && isNaN(num(t['building:levels'])) && inSea(r)) { submerged++; return }
 	const [k, defH] = TYPE[t.building] || [0, 9]
 	let h = num(t.height)
 	if (isNaN(h)) {
@@ -82,7 +93,7 @@ for (const e of d.elements) {
 fs.writeFileSync(outB, JSON.stringify({ center: [49.85, 40.375], source: 'OpenStreetMap contributors (ODbL)', buildings }))
 fs.writeFileSync(outG, JSON.stringify({ source: 'OpenStreetMap contributors (ODbL)', parks, trees }))
 const byK = [0, 0, 0, 0, 0, 0]; buildings.forEach(b => byK[b.k]++)
-console.log('buildings', buildings.length, 'with courtyards', buildings.filter(b => b.i).length, 'with height tag', tagged, 'by class', byK, 'tall>100m', buildings.filter(b => b.h > 100).length)
+console.log('buildings', buildings.length, 'submerged skipped', submerged, 'with courtyards', buildings.filter(b => b.i).length, 'with height tag', tagged, 'by class', byK, 'tall>100m', buildings.filter(b => b.h > 100).length)
 console.log('parks', parks.length, 'trees', trees.length)
 console.log('sizes', fs.statSync(outB).size, fs.statSync(outG).size)
 console.log('flame candidates', buildings.filter(b => b.h >= 150 && Math.abs(b.r[0][0] - 49.8264) < 0.002 && Math.abs(b.r[0][1] - 40.36) < 0.0015).map(b => b.h))

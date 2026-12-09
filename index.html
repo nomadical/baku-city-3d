@@ -84,7 +84,7 @@
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=5'
 		import { createCinematic } from './src/cinematic.mjs?v=4'
-		import { buildRoadSurfaces, buildGreen, buildTrees } from './src/groundLayers.mjs?v=3'
+		import { buildRoadSurfaces, buildGreen, buildTrees } from './src/groundLayers.mjs?v=4'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=3'
 		import { buildLandmarks, makeLandmarkFilter } from './src/landmarks.mjs?v=8'
@@ -167,7 +167,7 @@
 		scene.add(ambient)
 
 		const NIGHT_SKY = new THREE.Color(0x03060b)
-		const GROUND_DAY = new THREE.Color(0x5e5546), GROUND_NIGHT = new THREE.Color(0x0a0f15), ROAD_DAY = new THREE.Color(0x1c1e22), FOG_DAY = new THREE.Color(0xaebccb), FOG_NIGHT = new THREE.Color(0x0a1018)
+		const GROUND_DAY = new THREE.Color(0x76674c), GROUND_NIGHT = new THREE.Color(0x0a0f15), ROAD_DAY = new THREE.Color(0x1c1e22), FOG_DAY = new THREE.Color(0xaebccb), FOG_NIGHT = new THREE.Color(0x0a1018)
 		function updateSun(date) {
 			const pos = SunCalc.getPosition(date, LAT0, LON0)
 			const alt = pos.altitude // radians above horizon
@@ -217,8 +217,8 @@
 		}
 
 		// --- load data, build geometry ---
-		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc] = await Promise.all([
-			fetch('./data/buildings.json').then(r => r.json()),
+		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc] = await Promise.all([
+			fetch('./data/buildings.json?v=3').then(r => r.json()),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
 			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
 				.catch(() => fetch('./data/bus_routes_osm.json').then(r => r.ok ? r.json() : { routes: [] }))
@@ -228,28 +228,39 @@
 			fetch('./data/roads.json').then(r => r.json()),
 			fetch('./data/green.json').then(r => r.json()),
 			fetch('./data/landmarks.json?v=2').then(r => r.json()),
-			fetch('./data/rail.json').then(r => r.json())
+			fetch('./data/rail.json').then(r => r.json()),
+			fetch('./data/piers.json').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] }))
 		])
 
 		// buildings: extrude each footprint, vertex-colour by building class (Baku limestone, glass towers,
 		// plaster, industrial grey), separate roof colour, vertical fake-AO; merge into one mesh
+		// Baku palette: honey Absheron limestone dominates; Soviet blocks are painted pastels (ochre,
+		// peach, pale blue, mint) or white plaster; old one-storey houses have red or green tin roofs
 		function wallColour(b, r1, r2) {
 			const c = new THREE.Color()
-			if (b.h >= 45 && (b.k === 0 || b.k === 2)) return c.setHSL(0.57 + r1 * 0.04, 0.14 + r2 * 0.10, 0.24 + r1 * 0.07) // glass/steel towers
+			if (b.h >= 45 && (b.k === 0 || b.k === 2)) return c.setHSL(0.55 + r1 * 0.06, 0.22 + r2 * 0.14, 0.26 + r1 * 0.08) // glass/steel towers
 			switch (b.k) {
-				case 2: return c.setHSL(0.08, 0.08, 0.30 + r1 * 0.08)              // commercial
-				case 3: return c.setHSL(0.58, 0.04, 0.30 + r1 * 0.07)              // industrial
-				case 4: return c.setHSL(0.11, 0.22, 0.40 + r1 * 0.06)              // civic: pale cream stone
-				case 5: return c.setHSL(0.07, 0.12, 0.26 + r1 * 0.08)              // sheds, garages
+				case 2: return r2 < 0.5 ? c.setHSL(0.09, 0.32, 0.36 + r1 * 0.08) : c.setHSL(0.06 + r1 * 0.5, 0.18, 0.36 + r1 * 0.06) // commercial
+				case 3: return c.setHSL(0.58, 0.06, 0.32 + r1 * 0.08)              // industrial
+				case 4: return c.setHSL(0.11, 0.42, 0.46 + r1 * 0.06)              // civic: pale cream stone
+				case 5: return c.setHSL(0.07, 0.22, 0.28 + r1 * 0.08)              // sheds, garages
 				default:
-					return r2 > 0.82 ? c.setHSL(0.6, 0.03, 0.30 + r1 * 0.06)       // grey plaster blocks
-						: c.setHSL(0.095 + r1 * 0.02, 0.24 + r2 * 0.12, 0.27 + r1 * 0.08) // Absheron limestone
+					if (r2 < 0.56) return c.setHSL(0.095 + r1 * 0.025, 0.42 + r1 * 0.16, 0.34 + r1 * 0.1) // Absheron limestone
+					if (r2 < 0.68) return c.setHSL(0.125, 0.5, 0.40 + r1 * 0.06)    // ochre-yellow paint
+					if (r2 < 0.76) return c.setHSL(0.04, 0.45, 0.38 + r1 * 0.06)    // peach / salmon
+					if (r2 < 0.82) return c.setHSL(0.56, 0.3, 0.40 + r1 * 0.06)     // pale blue
+					if (r2 < 0.86) return c.setHSL(0.4, 0.22, 0.38 + r1 * 0.06)     // mint
+					return c.setHSL(0.6, 0.05, 0.44 + r1 * 0.08)                    // white/grey plaster
 			}
 		}
 		function roofColour(b, r1, r2) {
 			const c = new THREE.Color()
-			if (b.h < 8 && r2 < 0.3) return c.setHSL(0.02, 0.35, 0.24)           // painted tin roofs on old houses
-			return c.setHSL(0.08, 0.05, 0.20 + r2 * 0.08)                         // bitumen / concrete flat roofs
+			if (b.h < 8) { // old houses: painted tin
+				if (r1 < 0.4) return c.setHSL(0.015, 0.55, 0.22 + r2 * 0.05)    // red
+				if (r1 < 0.6) return c.setHSL(0.37, 0.4, 0.17 + r2 * 0.05)      // green
+			}
+			if (r1 > 0.85) return c.setHSL(0.08, 0.06, 0.38)                      // light concrete
+			return c.setHSL(0.08, 0.07, 0.20 + r2 * 0.08)                         // bitumen / concrete flat roofs
 		}
 		const uNight = { value: 0 }, uTime = { value: 0 }, uWave = { value: 0.5 } // uWave: sea chop, from the real wind
 		const geos = [], flameTowers = []
@@ -408,6 +419,32 @@
 			const isl = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(islGeos, false), islandMat)
 			isl.position.y = 0.5
 			scene.add(isl)
+		}
+
+		// piers and breakwaters: concrete decks 1.4 m above the water (buildings on piers stand on them)
+		{
+			const geos = []
+			const deck = P => {
+				const shape = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, -z)))
+				return new THREE.ExtrudeGeometry(shape, { depth: 2.4, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, -1, 0)
+			}
+			for (const r of piersDoc.areas) { try { geos.push(deck(r.map(([lon, lat]) => proj(lon, lat)))) } catch (e) {} }
+			for (const { p, w } of piersDoc.lines) {
+				const P = p.map(([lon, lat]) => proj(lon, lat))
+				for (let i = 0; i + 1 < P.length; i++) { // one box per segment
+					const [ax, az] = P[i], [bx, bz] = P[i + 1], L = Math.hypot(bx - ax, bz - az)
+					if (L < 0.5) continue
+					const g = new THREE.BoxGeometry(L + w * 0.5, 2.4, w).translate(0, 0.2, 0)
+					g.rotateY(-Math.atan2(bz - az, bx - ax)).translate((ax + bx) / 2, 0, (az + bz) / 2)
+					geos.push(g.toNonIndexed())
+				}
+			}
+			if (geos.length) {
+				const piers = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(geos.map(g => { g.deleteAttribute('uv'); return g.index ? g.toNonIndexed() : g }), false),
+					new THREE.MeshStandardMaterial({ color: 0x8a8378, roughness: 0.9 }))
+				piers.receiveShadow = true
+				scene.add(piers)
+			}
 		}
 
 		// route network as faint ground lines
