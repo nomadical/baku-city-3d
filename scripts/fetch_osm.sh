@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p raw
-OVERPASS=${OVERPASS:-https://overpass.openstreetmap.fr/api/interpreter}
+OVERPASS=${OVERPASS:-https://overpass.openstreetmap.fr/api/interpreter}  # public mirrors may refuse; set your own
 q() { curl -s --max-time 300 "$OVERPASS" --data-urlencode "data=$1" -o "$2"; echo "wrote $2"; }
 
 q '[out:json][timeout:180];(way["natural"="coastline"](40.15,49.70,40.66,50.30);way["natural"="water"](40.15,49.70,40.66,50.30);relation["natural"="water"](40.15,49.70,40.66,50.30););out body geom;' raw/osm_water.json
@@ -16,3 +16,16 @@ node scripts/build_water.mjs raw/osm_water.json data/water.json
 node scripts/build_metro.mjs raw/osm_metro.json data/metro.json
 node scripts/build_roads.mjs raw/osm_roads.json data/roads.json
 node scripts/build_detail.mjs raw/osm_detail.json data/buildings.json data/green.json
+
+# Buses, railways, landmarks: from the Geofabrik extract (needs osmium-tool)
+curl -sL --max-time 600 https://download.geofabrik.de/asia/azerbaijan-latest.osm.pbf -o raw/azerbaijan.osm.pbf
+osmium extract -b 49.70,40.15,50.30,40.66 raw/azerbaijan.osm.pbf -o raw/baku.osm.pbf --overwrite -s smart
+osmium tags-filter raw/baku.osm.pbf r/route=bus,trolleybus,minibus,share_taxi r/route_master=bus -o raw/bus.osm.pbf --overwrite
+osmium cat raw/bus.osm.pbf -f opl -o raw/bus.opl --overwrite
+node scripts/build_bus_osm.mjs raw/bus.opl data/bus_routes_osm.json
+osmium tags-filter raw/baku.osm.pbf w/railway=rail r/route=train -o raw/rail.osm.pbf --overwrite
+osmium cat raw/rail.osm.pbf -f opl -o raw/rail.opl --overwrite
+node scripts/build_rail.mjs raw/rail.opl data/rail.json
+osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 -o raw/landmarks.osm.pbf --overwrite
+osmium export raw/landmarks.osm.pbf -f geojson -a type,id -o raw/landmarks.geojson --overwrite
+node scripts/build_landmarks.mjs raw/landmarks.geojson data/landmarks.json

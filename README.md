@@ -1,6 +1,6 @@
 # Baku City 3D
 
-A 3D model of Baku that runs on the real clock: sun position, sky, lit windows at night, street lights, the Flame Towers burning on their LED facades, and Baku Metro trains moving on their real tracks.
+A 3D model of Baku that runs on the real clock and the real weather: sun position, sky, clouds and rain, lit windows at night, street lights, the Flame Towers burning on their LED facades, and buses, metro and suburban trains moving on their real routes.
 
 **Live demo:** https://nomadical.github.io/baku-city-3d/
 
@@ -10,7 +10,11 @@ A 3D model of Baku that runs on the real clock: sun position, sky, lit windows a
 
 - **City:** about 19,700 buildings, the road network, parks and trees, the Caspian coastline and Baku Bay, all from OpenStreetMap.
 - **Flame Towers:** lofted from their real footprints, with a procedural fire facade after dark.
+- **Landmarks:** TV Tower, the National Flag Square flagpole (flag follows the real wind), Baku Eye, Crystal Hall's LED facade, the Heydar Aliyev Center, aviation lights on tall roofs. Positions and outlines are OSM; the shapes are hand-modelled approximations.
+- **Buses:** about 160 routes from OpenStreetMap. Positions are simulated, not a live feed.
 - **Metro:** all lines on real OSM track geometry. Trains are simulated from headways, dwell times and service hours (06:00–01:00 Baku time). It is not a live feed.
+- **Railways:** OSM tracks and yards, with Absheron ring suburban trains (Bakı–Sumqayıt via Pirşağı and via Xırdalan). The timetable is assumed (hourly, 06:00–23:00), not data.
+- **Weather:** current conditions from [Open-Meteo](https://open-meteo.com), refreshed every 15 minutes: cloud cover, rain or snow, haze from visibility, wind. Weather is always "now", also in time-lapse.
 - **Time:** live, or a whole day in 60 seconds (`T`), with a scrubber for any time of day. The sun, shadows, sky and traffic follow the clock.
 - **Camera:** free orbit (`1`), a looping drone flight (`2`), or riding a metro train (`3`).
 
@@ -29,7 +33,7 @@ three.js, SunCalc and earcut load from CDNs.
 
 ## Buses
 
-The bus simulation is in `src/busSim.mjs`. Bus route data is **not** included in this repo. To enable buses, put a file at `data/bus_routes.json`:
+The bus simulation is in `src/busSim.mjs`. The page loads `data/bus_routes.json` if it exists (not shipped; bring your own) and otherwise `data/bus_routes_osm.json`, built from OpenStreetMap route relations by `scripts/build_bus_osm.mjs`. Both use this shape:
 
 ```json
 { "routes": [ {
@@ -40,7 +44,9 @@ The bus simulation is in `src/busSim.mjs`. Bus route data is **not** included in
 } ] }
 ```
 
-Buses are interpolated along each route from a fixed timetable, thinned by a daily demand curve. Without the file, everything else runs and the bus counter shows "no data".
+Buses are interpolated along each route from a fixed timetable, thinned by a daily demand curve.
+
+OSM coverage, compared on 2026-12-09 with the official route list (208 routes): 144 routes match by number, with a median geometry agreement of 99%; inside the rendered city OSM covers about 96% of the streets buses use. Most missing routes are suburban 100/500-series lines. Sumqayıt routes reuse Baku numbers and are filtered out.
 
 ## Rebuilding the data
 
@@ -48,11 +54,14 @@ Buses are interpolated along each route from a fixed timetable, thinned by a dai
 scripts/fetch_osm.sh   # downloads OSM extracts into raw/ and rebuilds data/
 ```
 
+Buses, railways and landmarks are built from the Geofabrik Azerbaijan extract with [osmium](https://osmcode.org/osmium-tool/); the commands are at the top of each `scripts/build_*.mjs` and in `fetch_osm.sh`.
+
 Untagged buildings (most of them) get a height estimated from footprint size. Those heights are a heuristic, not data.
 
 ## Credits
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0.
+- Weather data by [Open-Meteo.com](https://open-meteo.com), CC BY 4.0.
 - Built with [three.js](https://threejs.org), [SunCalc](https://github.com/mourner/suncalc) and [earcut](https://github.com/mapbox/earcut).
 - Inspired by real-time city visualizations such as [Mini Tokyo 3D](https://github.com/nagix/mini-tokyo-3d).
 

@@ -39,8 +39,11 @@
 		<div class="sub">3D city, running in real time</div>
 		<div class="row"><span>buses</span><b id="count">—</b></div>
 		<div class="row"><span>metro trains</span><b id="trains">—</b></div>
+		<div class="row"><span>suburban trains</span><b id="rail">—</b></div>
 		<div class="row"><span>clock</span><b id="clock">—</b></div>
 		<div class="row"><span>sun</span><b id="sun">—</b></div>
+		<div class="row"><span>weather</span><b id="weather">—</b></div>
+		<div class="row"><span>wind</span><b id="wind">—</b></div>
 		<div id="time">
 			<button id="live" aria-pressed="true" title="real time">live</button>
 			<button id="lapse" aria-pressed="false" title="T: one day in 60 seconds">24h in 60s</button>
@@ -70,11 +73,13 @@
 		import { buildNetwork, busesAt } from './src/busSim.mjs?v=3'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
-		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=3'
+		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=4'
 		import { createCinematic } from './src/cinematic.mjs?v=3'
 		import { buildRoadSurfaces, buildGreen, buildTrees } from './src/groundLayers.mjs?v=3'
-		import { bakuSeconds } from './src/metroSim.mjs?v=3'
+		import { bakuSeconds } from './src/metroSim.mjs?v=4'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=3'
+		import { buildLandmarks, makeLandmarkFilter } from './src/landmarks.mjs?v=3'
+		import { createWeather } from './src/weather.mjs?v=2'
 		import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 		import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 		import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
@@ -201,14 +206,18 @@
 		}
 
 		// --- load data, build geometry ---
-		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc] = await Promise.all([
+		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc] = await Promise.all([
 			fetch('./data/buildings.json').then(r => r.json()),
-			// bus routes are not shipped (third-party data); drop your own into data/bus_routes.json
-			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : { routes: [] }).catch(() => ({ routes: [] })),
+			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
+			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
+				.catch(() => fetch('./data/bus_routes_osm.json').then(r => r.ok ? r.json() : { routes: [] }))
+				.catch(() => ({ routes: [] })),
 			fetch('./data/water.json').then(r => r.json()),
 			fetch('./data/metro.json').then(r => r.json()),
 			fetch('./data/roads.json').then(r => r.json()),
-			fetch('./data/green.json').then(r => r.json())
+			fetch('./data/green.json').then(r => r.json()),
+			fetch('./data/landmarks.json').then(r => r.json()),
+			fetch('./data/rail.json').then(r => r.json())
 		])
 
 		// buildings: extrude each footprint, vertex-colour by building class (Baku limestone, glass towers,
@@ -234,8 +243,10 @@
 		const uNight = { value: 0 }, uTime = { value: 0 }
 		const geos = [], flameTowers = []
 		let bi = 0
+		const isLandmark = makeLandmarkFilter(landmarksDoc)
 		for (const b of buildingsDoc.buildings) {
 			if (isFlameTower(b)) { flameTowers.push(b); continue } // replaced by lofted flames below
+			if (isLandmark(b)) continue // Crystal Hall, Heydar Aliyev Center: own models
 			const shape = new THREE.Shape()
 			b.r.forEach(([lon, lat], i) => {
 				const [x, z] = proj(lon, lat)
@@ -299,6 +310,18 @@
 		// Flame Towers: real footprints lofted to flame tips, LED fire facade at night
 		const flames = buildFlameTowers(flameTowers, proj, uNight, uTime)
 		scene.add(flames.group)
+
+		// TV Tower, flagpole, Baku Eye, Crystal Hall, Heydar Aliyev Center, aviation lights
+		const landmarks = buildLandmarks(landmarksDoc, buildingsDoc.buildings, proj, uNight, uTime)
+		scene.add(landmarks.group)
+
+		// real weather (Open-Meteo): clouds, rain/snow, haze, wind for the flag
+		const elWeather = document.getElementById('weather'), elWind = document.getElementById('wind')
+		const weather = createWeather({ scene, camera, uTime, onChange: w => {
+			elWeather.textContent = w.text
+			elWind.textContent = w.windText
+			if (w.ok) landmarks.setWind(w.windFrom, w.windSpeed)
+		} })
 
 		// land ground: dusty Absheron by day, near-black at night (colour driven from updateSun)
 		const groundMat = new THREE.MeshStandardMaterial({ color: 0x0a0f15, roughness: 1, envMapIntensity: 0.25 })
@@ -448,6 +471,36 @@
 		}
 		const metroNet = buildMetro(metroDoc)
 
+		// --- railways: OSM tracks as gravel beds with steel lines; Absheron suburban trains on an assumed timetable ---
+		const railGroup = new THREE.Group()
+		scene.add(railGroup)
+		const bedGeos = []
+		const railPos = []
+		for (const t of railDoc.tracks) {
+			if (t.k === 0) bedGeos.push(ribbon(t.p, 7, 0.5))
+			for (let i = 1; i < t.p.length; i++) {
+				const [x1, z1] = proj(t.p[i - 1][0], t.p[i - 1][1]), [x2, z2] = proj(t.p[i][0], t.p[i][1])
+				railPos.push(x1, 0.9, z1, x2, 0.9, z2)
+			}
+		}
+		const bedGeo = BufferGeometryUtils.mergeGeometries(bedGeos, false)
+		// ribbon() emits no normals; a lit material needs them (zero normals shade to NaN and bloom smears it)
+		const bedN = new Float32Array(bedGeo.attributes.position.count * 3)
+		for (let i = 1; i < bedN.length; i += 3) bedN[i] = 1
+		bedGeo.setAttribute('normal', new THREE.BufferAttribute(bedN, 3))
+		const railBed = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ color: 0x3a342d, roughness: 1, side: THREE.DoubleSide }))
+		railBed.receiveShadow = true
+		const railLineGeo = new THREE.BufferGeometry()
+		railLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(railPos, 3))
+		const railLines = new THREE.LineSegments(railLineGeo, new THREE.LineBasicMaterial({ color: 0x8a8f96, transparent: true, opacity: 0.7 }))
+		railGroup.add(railBed, railLines)
+		const railNet = buildMetro({ lines: railDoc.lines })
+		const MAXR = 40
+		const railTrains = new THREE.InstancedMesh(new THREE.BoxGeometry(10, 8, 100), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.6, 1.6) }), MAXR)
+		railTrains.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+		railTrains.count = 0
+		scene.add(railTrains)
+
 		// street lights along the real OSM road network
 		const streets = buildStreetLights(roadsDoc, proj, uNight)
 		scene.add(streets.group)
@@ -505,7 +558,7 @@
 		addEventListener('keydown', e => { if (e.key === 't' || e.key === 'T') elLapse.click() })
 
 		let virtual = Date.now(), last = performance.now(), lastEnv = -1e9
-		const elClock = document.getElementById('clock'), elCount = document.getElementById('count'), elSun = document.getElementById('sun'), elTrains = document.getElementById('trains')
+		const elClock = document.getElementById('clock'), elCount = document.getElementById('count'), elSun = document.getElementById('sun'), elTrains = document.getElementById('trains'), elRail = document.getElementById('rail')
 
 		document.getElementById('loading').remove()
 		document.getElementById('hud').hidden = false
@@ -516,6 +569,7 @@
 			if (!scrubbing) elScrub.value = String(Math.floor(bakuSeconds(date0()) / 60))
 			const date = new Date(virtual)
 			const s = updateSun(date)
+			weather.update({ sun, hemi, fog: scene.fog, night: s.night })
 			if (now - lastEnv > (speed > 1 ? 400 : 15000)) { refreshEnv(); lastEnv = now } // sky changes fast in time-lapse
 
 			const list = busesAt(net, date, { headwayMin: 6, keep: keepTrip })
@@ -550,6 +604,23 @@
 			trains.instanceMatrix.needsUpdate = true
 			if (trains.instanceColor) trains.instanceColor.needsUpdate = true
 			elTrains.textContent = nt
+
+			const rl = trainsAt(railNet, date)
+			const nr = Math.min(rl.length, MAXR)
+			for (let i = 0; i < nr; i++) {
+				const t = rl[i]
+				const [x, z] = proj(t.lon, t.lat)
+				const rad = t.bearing * Math.PI / 180
+				dummy.position.set(x, 5, z)
+				dummy.lookAt(x + Math.sin(rad), 5, z - Math.cos(rad))
+				dummy.updateMatrix()
+				railTrains.setMatrixAt(i, dummy.matrix)
+				railTrains.setColorAt(i, tmpCol.set(t.colour))
+			}
+			railTrains.count = nr
+			railTrains.instanceMatrix.needsUpdate = true
+			if (railTrains.instanceColor) railTrains.instanceColor.needsUpdate = true
+			elRail.textContent = nr
 			buses.instanceMatrix.needsUpdate = true
 			if (buses.instanceColor) buses.instanceColor.needsUpdate = true
 
@@ -557,6 +628,7 @@
 			else cine.update(dtSec, tl)
 			if (cine.mode === 'ride') elRide.textContent = cine.info
 			uTime.value = now / 1000
+			landmarks.update()
 			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
 			composer.render()
 			labelRenderer.render(scene, camera)
@@ -575,7 +647,7 @@
 			composer.setSize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { setSpeed, cine, camera, controls, renderer, bloom, streets, flames, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE }
+		window.__scene = { setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE }
 	</script>
 </body>
 </html>
