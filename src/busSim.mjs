@@ -219,7 +219,9 @@ export function busesForRoute(route, nowSec, headwayMin, keep) {
 				lon: p.lon,
 				lat: p.lat,
 				bearing: p.bearing,
-				progress: frac
+				progress: frac,
+				dist, // metres along `path`; with path, lets a renderer draw the road behind the bus
+				path: dir
 			})
 		}
 	})

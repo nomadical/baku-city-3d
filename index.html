@@ -79,16 +79,18 @@
 		import { Sky } from 'three/addons/objects/Sky.js'
 		import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
-		import { buildNetwork, busesAt } from './src/busSim.mjs?v=3'
+		import { buildNetwork, busesAt } from './src/busSim.mjs?v=4'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
-		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=4'
+		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=5'
 		import { createCinematic } from './src/cinematic.mjs?v=4'
 		import { buildRoadSurfaces, buildGreen, buildTrees } from './src/groundLayers.mjs?v=3'
-		import { bakuSeconds } from './src/metroSim.mjs?v=4'
+		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=3'
 		import { buildLandmarks, makeLandmarkFilter } from './src/landmarks.mjs?v=8'
 		import { createWeather } from './src/weather.mjs?v=2'
+		import { createTrails } from './src/trails.mjs?v=1'
+		import { detailGround, detailGrass, detailRoads, detailSea, FACADE_DAY, buildRoofClutter } from './src/surfaceDetail.mjs?v=2'
 		import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 		import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 		import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
@@ -249,7 +251,7 @@
 			if (b.h < 8 && r2 < 0.3) return c.setHSL(0.02, 0.35, 0.24)           // painted tin roofs on old houses
 			return c.setHSL(0.08, 0.05, 0.20 + r2 * 0.08)                         // bitumen / concrete flat roofs
 		}
-		const uNight = { value: 0 }, uTime = { value: 0 }
+		const uNight = { value: 0 }, uTime = { value: 0 }, uWave = { value: 0.5 } // uWave: sea chop, from the real wind
 		const geos = [], flameTowers = []
 		let bi = 0
 		const isLandmark = makeLandmarkFilter(landmarksDoc)
@@ -282,6 +284,10 @@
 				col[v * 3] = wall.r * ao; col[v * 3 + 1] = wall.g * ao; col[v * 3 + 2] = wall.b * ao
 			}
 			g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+			// per-building facade parameters for the day shader: class, height, random seed
+			const ab = new Float32Array(pos.count * 3)
+			for (let v = 0; v < pos.count; v++) { ab[v * 3] = b.k; ab[v * 3 + 1] = b.h; ab[v * 3 + 2] = r1 }
+			g.setAttribute('aB', new THREE.BufferAttribute(ab, 3))
 			geos.push(g); bi++
 		}
 		const merged = BufferGeometryUtils.mergeGeometries(geos, false)
@@ -294,18 +300,22 @@
 		buildingMat.onBeforeCompile = (sh) => {
 			sh.uniforms.uNight = uNight
 			sh.vertexShader = sh.vertexShader
-				.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;')
-				.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;')
+				.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;\nattribute vec3 aB;\nvarying vec3 vB;')
+				.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;\nvB = aB;')
 				.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvWNrm = normalize(mat3(modelMatrix) * objectNormal);')
 			sh.fragmentShader = sh.fragmentShader
-				.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;\nuniform float uNight;')
+				.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;\nvarying vec3 vB;\nuniform float uNight;')
+				// daytime facades: glass, slabs, shopfronts, curtain walls (after roughness/metalness are known)
+				.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + FACADE_DAY)
 				.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n'
 					+ '{ float fh=3.6, ww=4.2;'
 					+ ' float fy=fract(vWPos.y/fh);'
 					+ ' float row=step(0.30,fy)*step(fy,0.82);'
-					+ ' float cx=fract(vWPos.x/ww), cz=fract(vWPos.z/ww);'
-					+ ' float colm=max(step(0.25,cx)*step(cx,0.80), step(0.25,cz)*step(cz,0.80));'
-					+ ' vec2 cell=floor(vec2(vWPos.x*0.3+vWPos.z*0.7, vWPos.y)/vec2(ww,fh));'
+					// columns run along each wall: horizontal coordinate = position along the wall's tangent
+					+ ' vec2 tg=normalize(vec2(-vWNrm.z, vWNrm.x)+1e-5); float u=dot(vWPos.xz, tg);'
+					+ ' float cx=fract(u/ww);'
+					+ ' float colm=step(0.25,cx)*step(cx,0.80);'
+					+ ' vec2 cell=floor(vec2(u, vWPos.y)/vec2(ww,fh));'
 					+ ' float rr=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);'
 					+ ' float lit=step(0.5,rr);'
 					+ ' float wall=1.0-step(0.6,abs(vWNrm.y));'
@@ -330,7 +340,7 @@
 		const weather = createWeather({ scene, camera, uTime, onChange: w => {
 			elWeather.textContent = w.text
 			elWind.textContent = w.windText
-			if (w.ok) landmarks.setWind(w.windFrom, w.windSpeed)
+			if (w.ok) { landmarks.setWind(w.windFrom, w.windSpeed); uWave.value = Math.min(Math.max(w.windSpeed / 7, 0.2), 1.4) }
 		} })
 
 		// land ground: dusty Absheron by day, near-black at night (colour driven from updateSun)
@@ -347,9 +357,15 @@
 		// ground detail: asphalt road surfaces, parks, trees
 		const roadSurf = buildRoadSurfaces(roadsDoc, proj)
 		scene.add(roadSurf.mesh)
+		detailRoads(roadSurf.mesh.material)
+		detailGround(groundMat)
 		const green = buildGreen(greenDoc, proj)
 		scene.add(green.mesh)
+		detailGrass(green.mesh.material)
 		const trees = buildTrees(greenDoc, green.rings, proj)
+		// rooftop clutter (AC units, stair housings, water tanks); landmark models keep clean roofs
+		const roofs = buildRoofClutter(buildingsDoc.buildings, proj, b => isFlameTower(b) || isLandmark(b))
+		scene.add(roofs.group)
 		scene.add(trees.mesh)
 
 		// --- water: Caspian + Baku Bay + salt lakes, from OSM coastline ---
@@ -371,6 +387,7 @@
 			color: 0x0b2c42, roughness: 0.42, metalness: 0.0,
 			envMapIntensity: 0.5, side: THREE.DoubleSide
 		})
+		detailSea(seaMat, uTime, uWave)
 		const sea = new THREE.Mesh(ringGeo(waterDoc.sea), seaMat)
 		sea.position.y = -0.15
 		sea.renderOrder = -1
@@ -394,10 +411,15 @@
 		}
 
 		// route network as faint ground lines
+		const routeColors = new Map() // called per bus per frame: memoise
 		function routeColor(num) {
+			let c = routeColors.get(num)
+			if (c) return c
 			let h = 0
-			for (const c of String(num)) h = (h * 31 + c.charCodeAt(0)) >>> 0
-			return new THREE.Color().setHSL((h % 360) / 360, 0.75, 0.6)
+			for (const ch of String(num)) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+			c = new THREE.Color().setHSL((h % 360) / 360, 0.75, 0.6)
+			routeColors.set(num, c)
+			return c
 		}
 		const linePos = [], lineCol = []
 		for (const r of routesDoc.routes) {
@@ -520,6 +542,10 @@
 		trains.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
 		trains.count = 0
 		scene.add(trains)
+
+		// long-exposure light trails behind every vehicle, cut from its own route geometry
+		const trails = createTrails(proj)
+		scene.add(trails.mesh)
 
 		const elRide = document.getElementById('ride')
 		const modeButtons = [...document.querySelectorAll('#modes button')]
@@ -689,6 +715,14 @@
 			railTrains.instanceMatrix.needsUpdate = true
 			if (railTrains.instanceColor) railTrains.instanceColor.needsUpdate = true
 			elRail.textContent = nr
+
+			// trails: faint by day, glowing (bloom) at night
+			const glow = 0.3 + 1.2 * uNight.value
+			trails.begin()
+			for (let i = 0; i < nt; i++) trails.add(tl[i], 320, 9, 2.6, tl[i].colour, glow * 1.3)
+			for (let i = 0; i < nr; i++) trails.add(rl[i], 400, 9, 2.4, rl[i].colour, glow * 1.2)
+			for (let i = 0; i < n; i++) trails.add(list[i], 130, 4, 1.4, routeColor(list[i].route), glow)
+			trails.end()
 			buses.instanceMatrix.needsUpdate = true
 			if (buses.instanceColor) buses.instanceColor.needsUpdate = true
 

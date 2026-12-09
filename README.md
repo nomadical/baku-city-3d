@@ -11,6 +11,8 @@ A 3D model of Baku that runs on the real clock and the real weather: sun positio
 - **City:** about 19,700 buildings, the road network, parks and trees, the Caspian coastline and Baku Bay, all from OpenStreetMap.
 - **Flame Towers:** lofted from their real footprints, with a procedural fire facade after dark.
 - **Landmarks:** TV Tower, the National Flag Square flagpole (flag follows the real wind), Baku Eye, Crystal Hall's LED facade, the Heydar Aliyev Center, the Crescent Hotel ring, aviation lights on tall roofs. Positions and outlines are OSM; the shapes are hand-modelled approximations.
+- **Surfaces:** procedural (no texture files) facades with windows, floor slabs, shopfronts and glass curtain walls on towers; rooftop AC units, stair housings and water tanks; textured ground, parks and asphalt; a sea whose chop follows the real wind.
+- **Light trails:** every bus and train leaves a fading streak along its route in its line colour, glowing at night.
 - **Buses:** about 160 routes from OpenStreetMap. Positions are simulated, not a live feed.
 - **Metro:** all lines on real OSM track geometry. Trains are simulated from headways, dwell times and service hours (06:00–01:00 Baku time). It is not a live feed.
 - **Railways:** OSM tracks and yards, with Absheron ring suburban trains (Bakı–Sumqayıt via Pirşağı and via Xırdalan). The timetable is assumed (hourly, 06:00–23:00), not data.

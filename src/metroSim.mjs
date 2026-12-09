@@ -91,7 +91,8 @@ export function trainsAt(net, date) {
 			else d = hop.d1
 			out.push({
 				...pointAt(p, d), colour: p.line.colour, ref: p.line.ref, moving, id: pi + ':' + k,
-				next: tt < hop.t0 ? hop.from : hop.to, dwelling: !moving, terminus: p.terminus
+				next: tt < hop.t0 ? hop.from : hop.to, dwelling: !moving, terminus: p.terminus,
+				dist: d, path: p // metres along the pattern's track, for trails
 			})
 		}
 	})
