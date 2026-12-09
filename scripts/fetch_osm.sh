@@ -14,6 +14,8 @@ q '[out:json][timeout:280];(way["building"](40.33,49.76,40.46,50.02);relation["b
 node scripts/build_water.mjs raw/osm_water.json data/water.json
 node scripts/build_metro.mjs raw/osm_metro.json data/metro.json
 node scripts/build_detail.mjs raw/osm_detail.json data/buildings.json data/green.json
+# temporary structures mapped as buildings (F1 pit garages on Freedom Square); run again after GBA is rebuilt
+node scripts/drop_temporary.mjs data/buildings.json data/buildings_gba.json
 
 # Buses, railways, landmarks: from the Geofabrik extract (needs osmium-tool)
 curl -sL --max-time 600 https://download.geofabrik.de/asia/azerbaijan-latest.osm.pbf -o raw/azerbaijan.osm.pbf

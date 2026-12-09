@@ -259,11 +259,12 @@
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=7'
 		import { buildLandmarks, makeLandmarkFilter } from './src/landmarks.mjs?v=24'
-		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=10'
+		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=12'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=1'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=4'
-		import { buildStreets } from './src/streets.mjs?v=2'
+		import { buildStreets } from './src/streets.mjs?v=3'
+		import { buildSignals } from './src/signals.mjs?v=1'
 		import { BuildingWriter, pitchedRoof } from './src/buildingGeo.mjs?v=1'
 		import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 		import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
@@ -395,21 +396,21 @@
 
 		// --- load data, build geometry ---
 		// GlobalBuildingAtlas houses OSM lacks (optional): fetched alongside, built after the city is on screen
-		const gbaReq = fetch('./data/buildings_gba.json?v=1').then(r => r.ok ? r.json() : null).catch(() => null)
+		const gbaReq = fetch('./data/buildings_gba.json?v=3').then(r => r.ok ? r.json() : null).catch(() => null)
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc] = await Promise.all([
-			fetch('./data/buildings.json?v=4').then(r => r.json()),
+			fetch('./data/buildings.json?v=5').then(r => r.json()),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
 			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
 				.catch(() => fetch('./data/bus_routes_osm.json').then(r => r.ok ? r.json() : { routes: [] }))
 				.catch(() => ({ routes: [] })),
 			fetch('./data/water.json').then(r => r.json()),
 			fetch('./data/metro.json').then(r => r.json()),
-			fetch('./data/roads.json?v=2').then(r => r.json()),
+			fetch('./data/roads.json?v=3').then(r => r.json()),
 			fetch('./data/green.json').then(r => r.json()),
 			fetch('./data/landmarks.json?v=3').then(r => r.json()),
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
-			fetch('./data/city_detail.json?v=5').then(r => r.ok ? r.json() : {}).catch(() => ({}))
+			fetch('./data/city_detail.json?v=6').then(r => r.ok ? r.json() : {}).catch(() => ({}))
 		])
 		let gbaHouses = null // decoded footprints, once built
 
@@ -542,6 +543,9 @@
 		// ground detail: streets with markings, sidewalks, crossings, footpaths and squares; parks, trees
 		const streetSurf = buildStreets(roadsDoc, proj)
 		scene.add(streetSurf.group)
+		// traffic lights at the mapped signal nodes, cycling on the real clock
+		const signals = buildSignals(roadsDoc, proj, uTime)
+		scene.add(signals.group)
 		detailGround(groundMat)
 		const green = buildGreen(greenDoc, proj)
 		scene.add(green.mesh)

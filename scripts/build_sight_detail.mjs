@@ -62,7 +62,7 @@ add('palace-of-happiness', 'gothic', inside(outline(feat('way', 387070885))), { 
 add('nizami-museum', 'arcade', under(at(feat('node', 4452302341))), { col: 0xe9d9a4, fh: 6 })
 add('history-museum', 'classic', under(at(feat('node', 4618962458))), { col: 0xdccb98, fh: 5.5 })
 add('opera', 'classic', under(at(feat('node', 4432864367))), { col: 0xc9a54c, fh: 6, towers: 2, front: 120 })
-add('house-of-government', 'stalinist', inside(outline(feat('way', 152809510))), { col: 0xddcda6, fh: 4.2, front: 150 })
+add('house-of-government', 'stalinist', inside(outline(feat('way', 152809510))), { col: 0xdcc7a0, fh: 3.4, front: 150, h: 34 })
 add('mugham-center', 'modern', inside(outline(feat('way', 152191003))), { col: 0xf1eee6 })
 add('heydar-aliyev-palace', 'fins', inside(outline(feat('way', 211468839))), { col: 0xeee8dc })
 // Old City monuments in Absheron limestone

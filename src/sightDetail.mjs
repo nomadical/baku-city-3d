@@ -204,23 +204,102 @@ function gothicParts(s, P, H, parts) {
 	parts.push(paint(place(roof, f.c[0], H + f.W * 0.35, f.c[1], -Math.atan2(f.u[1], f.u[0])), SLATE))
 }
 
+// House of Government (Rudnev, 1952), measured from a front-on photo: a U opening onto Freedom Square.
+// The OSM outline extrudes to the 34 m main block; on top go the two 53 m wing towers with three tiers
+// of arched loggias, crenellated parapets and corner pinnacles, small turrets where the wings meet the
+// centre, merlons along every roof edge, and the stepped stone podium with its central tribune and stairs.
+const OPENING = 0x2a2520
+function archShape(w, h) {
+	const r = w / 2, sh = new THREE.Shape()
+	sh.moveTo(-r, 0); sh.lineTo(r, 0); sh.lineTo(r, h - r); sh.absarc(0, h - r, r, 0, Math.PI, false); sh.lineTo(-r, 0)
+	const g = new THREE.ShapeGeometry(sh, 8)
+	g.deleteAttribute('uv')
+	return g
+}
 function stalinistParts(s, P, H, parts) {
 	const f = frame(P), fr = front(f, s.front ?? 150)
-	const cx = f.c[0] + fr.n[0] * (fr.depth - 9), cz = f.c[1] + fr.n[1] * (fr.depth - 9)
-	// central tower in three stepped stages to a spire, corner towers on the front wings
-	const ry = -Math.atan2(fr.t[1], fr.t[0])
-	let y = H, w = 22
-	for (const [hh, ww] of [[10, 22], [9, 15], [7, 10]]) {
-		parts.push(paint(place(new THREE.BoxGeometry(ww, hh, ww * 0.75), cx, y + hh / 2, cz, ry), s.col))
-		parts.push(paint(place(new THREE.BoxGeometry(ww + 1, 0.8, ww * 0.75 + 1), cx, y + hh, cz, ry), s.col))
-		y += hh; w = ww
+	const t = fr.t, n = fr.n, W = fr.depth, L = fr.half, ry = -Math.atan2(t[1], t[0])
+	const pos = (l, w) => [f.c[0] + t[0] * l + n[0] * w, f.c[1] + t[1] * l + n[1] * w]
+	const stone = 0xb59c74, podium = 0xa88f68 // parts take full sun on plain faces: darker than the facade colour
+	// box sized along the facade (wl), up (h) and front-to-back (ww), centred at (l, w), from y0
+	const box = (wl, h, ww, l, y0, w, col = stone) => { const [x, z] = pos(l, w); parts.push(paint(place(new THREE.BoxGeometry(wl, h, ww), x, y0 + h / 2, z, ry), col)) }
+	// an arched opening on a face: box centre (cl, cw), face normal (nl, nw) in frame units (one of them
+	// +-1), the face `half` a box size out from the centre, `along` the face, from y0
+	const arch = (cl, cw, nl, nw, half, along, y0, aw, ah) => {
+		const [x, z] = pos(cl + nl * half + Math.abs(nw) * along, cw + nw * half + Math.abs(nl) * along)
+		const nx = t[0] * nl + n[0] * nw, nz = t[1] * nl + n[1] * nw
+		parts.push(paint(place(archShape(aw, ah), x + nx * 0.06, y0, z + nz * 0.06, Math.atan2(nx, nz)), OPENING))
 	}
-	parts.push(paint(place(new THREE.ConeGeometry(w * 0.35, 14, 8), cx, y + 7, cz), s.col))
-	parts.push(paint(place(new THREE.ConeGeometry(0.4, 5, 6), cx, y + 16, cz), GILT))
+	// openings on all four faces of a box (wl x ww) centred at (l, w); `slots(faceWidth)` -> [[along, width, height]]
+	const faces = (l, w, wl, ww, y0, slots) => {
+		for (const sgn of [-1, 1]) {
+			for (const [o, aw, ah] of slots(wl)) arch(l, w, 0, sgn, ww / 2, o, y0, aw, ah)
+			for (const [o, aw, ah] of slots(ww)) arch(l, w, sgn, 0, wl / 2, o, y0, aw, ah)
+		}
+	}
+	const merlons = (l, w, wl, ww, y) => {
+		for (const [a, b, len, alongL] of [[0, ww / 2, wl, true], [0, -ww / 2, wl, true], [wl / 2, 0, ww, false], [-wl / 2, 0, ww, false]]) {
+			const k = Math.max(2, Math.round(len / 1.5))
+			for (let i = 0; i <= k; i++) {
+				const o = -len / 2 + len * i / k
+				box(alongL ? 0.55 : 0.45, 1.1, alongL ? 0.45 : 0.55, l + (alongL ? o : a), y, w + (alongL ? b : o))
+			}
+		}
+	}
+	const pinnacle = (l, w, y, h) => {
+		const [x, z] = pos(l, w)
+		parts.push(paint(place(new THREE.CylinderGeometry(0.45, 0.55, h * 0.45, 8), x, y + h * 0.225, z), stone))
+		parts.push(paint(place(new THREE.ConeGeometry(0.5, h * 0.55, 8), x, y + h * 0.45 + h * 0.275, z), stone))
+	}
+
+	// wing towers
+	const TW = 21, TD = 19.5
 	for (const k of [-1, 1]) {
-		const o = (fr.half - 7) * k
-		tower(parts, cx + fr.t[0] * o, cz + fr.t[1] * o, H, 9, 8, s.col, 'spire', s.col)
+		const l = k * (L - TW / 2), w = W - TD / 2 - 0.5
+		box(TW + 2, 24, TD + 2, l, 0, w)                                                    // arcade storey on the podium
+		faces(l, w, TW + 2, TD + 2, 12.6, fw => [-1, 0, 1].map(i => [i * fw / 3.2, fw / 3.2 - 1.6, 10]))
+		box(TW + 3.4, 0.9, TD + 3.4, l, 24, w)                                               // cornice
+		for (const [y0, h] of [[24.9, 12.1], [37.7, 11.6]]) {
+			box(TW, h, TD, l, y0, w)
+			faces(l, w, TW, TD, y0 + 1, fw => [[0, 4.4, h - 2.6], [-fw * 0.3, 1.5, h * 0.55], [-fw * 0.4, 1.3, h * 0.5], [fw * 0.3, 1.5, h * 0.55], [fw * 0.4, 1.3, h * 0.5]])
+			box(TW + 1.2, 0.7, TD + 1.2, l, y0 + h, w)
+		}
+		box(TW, 1.6, TD, l, 50, w)                                                           // parapet
+		merlons(l, w, TW, TD, 51.6)
+		for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) pinnacle(l + a * (TW / 2 - 0.4), w + b * (TD / 2 - 0.4), 51.6, 6)
 	}
+	// turrets where the wings meet the central block (courtyard side)
+	for (const k of [-1, 1]) {
+		const l = k * (L - TW + 2.5), w = -W + 21
+		box(6.5, 6, 6.5, l, H, w)
+		faces(l, w, 6.5, 6.5, H + 1, fw => [[0, 1.6, 3.6]])
+		box(7.3, 0.6, 7.3, l, H + 6, w)
+		merlons(l, w, 6.5, 6.5, H + 6.6)
+		for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) pinnacle(l + a * 3, w + b * 3, H + 6.6, 3.5)
+	}
+	// merlons along the main block's roof edge
+	for (let i = 0; i < P.length; i++) {
+		const [x1, z1] = P[i], [x2, z2] = P[(i + 1) % P.length], len = Math.hypot(x2 - x1, z2 - z1), k = Math.floor(len / 1.6)
+		const a = Math.atan2(-(z2 - z1), x2 - x1)
+		for (let j = 1; j < k; j++) parts.push(paint(place(new THREE.BoxGeometry(0.55, 1, 0.45), x1 + (x2 - x1) * j / k, H + 0.5, z1 + (z2 - z1) * j / k, a), stone))
+	}
+	// podium: 9.5 m terrace across the front (filling the courtyard), 12 m under the towers, 6.7 m ends
+	const F = W + 8, back = W - TD - 3
+	box(2 * (L - TW - 1), 9.5, F + W - 19, 0, 0, (F - W + 19) / 2, podium)
+	for (const k of [-1, 1]) {
+		box(27, 12, F - back, k * (L - TW / 2 + 1.5), 0, (F + back) / 2, podium)
+		box(16, 6.7, F - back, k * (L + 22), 0, (F + back) / 2, podium)
+		box(27.6, 0.6, F - back + 0.6, k * (L - TW / 2 + 1.5), 12, (F + back) / 2, stone)
+		arch(k * (L - TW - 3), F, 0, 1, 0, 0, 0, 4, 6)                                        // gates in the terrace front
+		arch(k * (L + 22), F, 0, 1, 0, 0, 0, 2.4, 4.2)
+		// stairs up to the terrace either side of the tribune: ten 0.95 m steps
+		for (let i = 0; i < 10; i++) box(16, 0.95 * (i + 1), 1.4, k * 19, 0, F + 14 - i * 1.4 - 0.7, podium)
+	}
+	// tribune (reviewing stand) at the front of the terrace
+	box(18, 13, 8, 0, 0, F + 1, stone)
+	box(10, 4, 6, 0, 13, F + 1, stone)
+	box(19, 0.6, 9, 0, 13, F + 1, stone)
+	arch(0, F + 5, 0, 1, 0, 0, 0, 3, 5)
 }
 
 function pavilion(P, parts) {
