@@ -1,0 +1,415 @@
+// City detail on top of the OSM extrusions: the Old City's fortress walls and towers, a dome and a
+// minaret on each mapped mosque, the Carpet Museum's rolled-carpet vault, and boats in Baku Bay.
+// Positions and outlines are OSM (data/city_detail.json); the forms are generic, hand-modelled.
+import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+
+function pointInRing([x, y], ring) {
+	let inside = false
+	for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+		const [xi, yi] = ring[i], [xj, yj] = ring[j]
+		if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside
+	}
+	return inside
+}
+const centroid = P => P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0])
+const openRing = r => (r.length > 1 && r[0][0] === r.at(-1)[0] && r[0][1] === r.at(-1)[1] ? r.slice(0, -1) : r)
+function edgeDist(x, z, P) {
+	let m = Infinity
+	for (let i = 0; i < P.length; i++) {
+		const [x1, z1] = P[i], [x2, z2] = P[(i + 1) % P.length]
+		const dx = x2 - x1, dz = z2 - z1, L2 = dx * dx + dz * dz || 1
+		const t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / L2))
+		m = Math.min(m, Math.hypot(x - x1 - dx * t, z - z1 - dz * t))
+	}
+	return m
+}
+// give a primitive a flat vertex colour so different parts merge into one mesh
+function paint(g, hex) {
+	const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3)
+	for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3)
+	g.setAttribute('color', new THREE.BufferAttribute(a, 3))
+	return g
+}
+const place = (g, x, y, z, ry = 0) => { g.rotateY(ry); g.translate(x, y, z); return g }
+// merge primitives into one geometry: drop uvs, make all non-indexed so mixed kinds combine
+const merge = parts => mergeGeometries(parts.map(p => { p.deleteAttribute('uv'); return p.index ? p.toNonIndexed() : p }))
+
+// ---------- Old City (İçərişəhər) fortress walls ----------
+// Absheron limestone in large coursed blocks; same colours and grade as the Maiden Tower's stone
+function stoneMaterial(uNight) {
+	const mat = new THREE.MeshStandardMaterial({ color: 0xaa906d, roughness: 0.92, metalness: 0 })
+	mat.onBeforeCompile = sh => {
+		sh.uniforms.uNight = uNight
+		sh.vertexShader = sh.vertexShader
+			.replace('#include <common>', '#include <common>\nvarying vec3 vSP; varying vec3 vSN;')
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSP = position; vSN = normal;')
+		sh.fragmentShader = sh.fragmentShader
+			.replace('#include <common>', `#include <common>
+				uniform float uNight; varying vec3 vSP; varying vec3 vSN;
+				float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }`)
+			.replace('#include <color_fragment>', `#include <color_fragment>
+				{
+					// 0.5 m courses, staggered 1.1 m blocks, each block a slightly different tone
+					float row = floor(vSP.y / 0.5);
+					float u = (abs(vSN.x) > abs(vSN.z) ? vSP.z : vSP.x) / 1.1 + 0.5 * mod(row, 2.0);
+					float joint = max(1.0 - smoothstep(0.0, 0.06, fract(vSP.y / 0.5)), 1.0 - smoothstep(0.0, 0.04, fract(u)));
+					joint *= 1.0 - smoothstep(0.55, 0.9, abs(normalize(vSN).y));
+					float tone = sHash(vec2(row, floor(u)));
+					vec3 stone = mix(vec3(0.2270, 0.1384, 0.0612), vec3(0.4020, 0.2789, 0.1529), 1.0 - joint);
+					stone *= 0.9 + 0.2 * tone;
+					diffuseColor.rgb *= stone / vec3(0.4020, 0.2789, 0.1529) * vec3(0.47, 0.37, 0.26);
+				}`)
+			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+				// floodlit at night, as the Old City walls are
+				totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * diffuseColor.rgb * 0.5 * uNight;`)
+	}
+	return mat
+}
+
+function buildWalls(walls, proj, uNight) {
+	const parts = []
+	const merlonsAlong = (x0, z0, x1, z1, y, ox, oz) => {
+		const L = Math.hypot(x1 - x0, z1 - z0), n = Math.floor(L / 2.4), ang = -Math.atan2(z1 - z0, x1 - x0)
+		for (let k = 0; k < n; k++) {
+			const t = (k + 0.5) / n
+			parts.push(place(new THREE.BoxGeometry(1.3, 1.4, 0.8), x0 + (x1 - x0) * t + ox, y + 0.7, z0 + (z1 - z0) * t + oz, ang))
+		}
+	}
+	// fortress wall (the Old City): 9 m curtain wall with battlements, half-round bastions every ~28 m
+	// projecting outward, a little taller than the wall
+	const WH = 9, T = 3.2, TR = 4.4, TH = 10.5
+	const bastion = (x, z, nx, nz) => {
+		const phi = Math.atan2(nx, nz) // cylinder angle 0 points along +z, x = sin, z = cos
+		parts.push(place(new THREE.CylinderGeometry(TR, TR * 1.12, TH, 14, 1, false, phi - Math.PI / 2, Math.PI), x, TH / 2, z))
+		for (let k = 0; k < 7; k++) {
+			const a = phi - Math.PI / 2 + ((k + 0.5) / 7) * Math.PI
+			parts.push(place(new THREE.BoxGeometry(1.2, 1.3, 0.7), x + Math.sin(a) * (TR - 0.35), TH + 0.65, z + Math.cos(a) * (TR - 0.35), a))
+		}
+	}
+	for (const { k, p } of walls) {
+		const line = p
+		const P = line.map(([lon, lat]) => proj(lon, lat))
+		const closed = line.length > 2 && line[0][0] === line.at(-1)[0] && line[0][1] === line.at(-1)[1]
+		const C = centroid(closed ? P.slice(0, -1) : P)
+		const fortress = k === 'fortress'
+		let since = 28
+		for (let i = 0; i < P.length - 1; i++) {
+			const [x0, z0] = P[i], [x1, z1] = P[i + 1]
+			const L = Math.hypot(x1 - x0, z1 - z0)
+			if (L < 0.5) continue
+			const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, ang = -Math.atan2(z1 - z0, x1 - x0)
+			if (!fortress) {
+				// plain enclosure wall (the Shirvanshahs' Palace): lower, thinner, a flat coping
+				parts.push(place(new THREE.BoxGeometry(L + 0.7, 5.5, 1.4), mx, 2.75, mz, ang))
+				parts.push(place(new THREE.BoxGeometry(L + 1.0, 0.35, 1.8), mx, 5.65, mz, ang))
+				continue
+			}
+			parts.push(place(new THREE.BoxGeometry(L + T * 0.5, WH, T), mx, WH / 2, mz, ang))
+			// battlements and bastions on the outer side (away from the enclosed city)
+			let nx = -(z1 - z0) / L, nz = (x1 - x0) / L
+			if ((mx + nx - C[0]) ** 2 + (mz + nz - C[1]) ** 2 < (mx - C[0]) ** 2 + (mz - C[1]) ** 2) { nx = -nx; nz = -nz }
+			merlonsAlong(x0, z0, x1, z1, WH, nx * (T / 2 - 0.4), nz * (T / 2 - 0.4))
+			let last = -since // position of the latest bastion relative to this segment's start
+			for (let s = last + 28; s < L; s += 28) { const t = s / L; bastion(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, nx, nz); last = s }
+			since = L - last
+		}
+	}
+	if (!parts.length) return null
+	const g = merge(parts)
+	const m = new THREE.Mesh(g, stoneMaterial(uNight))
+	m.castShadow = true; m.receiveShadow = true
+	return m
+}
+
+// ---------- mosques: dome on a drum over the prayer hall, a minaret at the far corner ----------
+function buildMosques(points, buildings, proj, uNight) {
+	// coarse grid over building bounding boxes, to find the building under each mosque point
+	const cell = 0.002, grid = new Map()
+	for (const b of buildings) {
+		let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
+		for (const [lon, lat] of b.r) { x0 = Math.min(x0, lon); x1 = Math.max(x1, lon); y0 = Math.min(y0, lat); y1 = Math.max(y1, lat) }
+		for (let i = Math.floor(x0 / cell); i <= Math.floor(x1 / cell); i++)
+			for (let j = Math.floor(y0 / cell); j <= Math.floor(y1 / cell); j++) {
+				const k = i + ',' + j
+				if (!grid.has(k)) grid.set(k, [])
+				grid.get(k).push(b)
+			}
+	}
+	const DOMES = [0x7f8e98, 0x7f8e98, 0x3f7a5c, 0x3a8a8c, 0xc4a052] // lead grey, green, turquoise, gilt
+	const STONE = 0xd9c9a6
+	const parts = [], used = new Set()
+	points.forEach(([lon, lat], idx) => {
+		const cand = grid.get(Math.floor(lon / cell) + ',' + Math.floor(lat / cell)) || []
+		const b = cand.find(c => pointInRing([lon, lat], c.r))
+		if (!b || used.has(b) || b.h > 40) return
+		used.add(b)
+		const P = openRing(b.r).map(([x, y]) => proj(x, y))
+		const C = centroid(P)
+		const rIn = edgeDist(C[0], C[1], P)
+		if (rIn < 3) return
+		const h = b.h, r = Math.min(Math.max(rIn * 0.75, 3), 14)
+		const domeCol = DOMES[idx % DOMES.length]
+		parts.push(paint(place(new THREE.CylinderGeometry(r, r, r * 0.35, 28), C[0], h + r * 0.175, C[1]), STONE))
+		const dome = new THREE.SphereGeometry(r, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2)
+		dome.scale(1, 1.12, 1)
+		parts.push(paint(place(dome, C[0], h + r * 0.35, C[1]), domeCol))
+		parts.push(paint(place(new THREE.ConeGeometry(0.25, r * 0.4, 6), C[0], h + r * 0.35 + r * 1.12 + r * 0.2, C[1]), 0xc4a052))
+		// minaret at the footprint corner furthest from the centre, pulled 2 m inside
+		const far = P.reduce((m, p) => (Math.hypot(p[0] - C[0], p[1] - C[1]) > Math.hypot(m[0] - C[0], m[1] - C[1]) ? p : m), P[0])
+		const dl = Math.hypot(far[0] - C[0], far[1] - C[1]) || 1
+		const mx = far[0] + (C[0] - far[0]) * 2.5 / dl, mz = far[1] + (C[1] - far[1]) * 2.5 / dl
+		const H = Math.min(Math.max(h + 20, 24), 50)
+		parts.push(paint(place(new THREE.CylinderGeometry(1.35, 1.6, H * 0.78, 12), mx, H * 0.39, mz), STONE))
+		parts.push(paint(place(new THREE.CylinderGeometry(2.2, 1.5, 0.9, 12), mx, H * 0.78, mz), STONE)) // şərəfə balcony
+		parts.push(paint(place(new THREE.CylinderGeometry(1.0, 1.15, H * 0.14, 12), mx, H * 0.78 + H * 0.07, mz), STONE))
+		parts.push(paint(place(new THREE.ConeGeometry(1.25, H * 0.1, 12), mx, H * 0.92 + H * 0.05, mz), domeCol))
+	})
+	if (!parts.length) return null
+	const g = merge(parts)
+	const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 })
+	mat.onBeforeCompile = sh => {
+		sh.uniforms.uNight = uNight
+		sh.fragmentShader = sh.fragmentShader
+			.replace('#include <common>', '#include <common>\nuniform float uNight;')
+			.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.45 * uNight;')
+	}
+	const m = new THREE.Mesh(g, mat)
+	m.castShadow = true; m.receiveShadow = true
+	return m
+}
+
+// ---------- Carpet Museum: a carpet rolled up into a vault, woven pattern on its skin ----------
+// OSM maps the museum as a U wrapped round a second building that shares its edges: the same block.
+// Both go (see makeDetailFilter) and the carpet rolls over the convex hull of the two.
+const sharesEdges = (b, ring) => {
+	const keys = new Set(ring.map(p => p.join()))
+	return openRing(b.r).filter(p => keys.has(p.join())).length >= 3
+}
+function hull(pts) {
+	const P = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1])
+	const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+	const lo = [], hi = []
+	for (const p of P) { while (lo.length > 1 && cross(lo.at(-2), lo.at(-1), p) <= 0) lo.pop(); lo.push(p) }
+	for (const p of P.reverse()) { while (hi.length > 1 && cross(hi.at(-2), hi.at(-1), p) <= 0) hi.pop(); hi.push(p) }
+	return lo.slice(0, -1).concat(hi.slice(0, -1))
+}
+function carpetFootprint(ring, buildings) {
+	if (!ring) return null
+	const pts = [...openRing(ring)]
+	for (const b of buildings) if (sharesEdges(b, ring)) pts.push(...openRing(b.r))
+	return hull(pts)
+}
+function buildCarpetMuseum(ring, proj, uNight) {
+	if (!ring) return null
+	const P = openRing(ring).map(([lon, lat]) => proj(lon, lat))
+	let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+	for (const [x, z] of P) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z) }
+	const step = 1.2, nx = Math.ceil((maxX - minX) / step) + 3, nz = Math.ceil((maxZ - minZ) / step) + 3
+	const pos = new Float32Array(nx * nz * 3), ins = new Uint8Array(nx * nz), D = new Float32Array(nx * nz)
+	let dmax = 0
+	for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+		const x = minX - step + i * step, z = minZ - step + j * step, k = j * nx + i
+		ins[k] = pointInRing([x, z], P) ? 1 : 0
+		D[k] = ins[k] ? edgeDist(x, z, P) : 0
+		dmax = Math.max(dmax, D[k])
+	}
+	const H = Math.min(dmax * 1.05, 20)
+	for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+		const k = j * nx + i, r = Math.min(D[k] / dmax, 1)
+		pos[k * 3] = minX - step + i * step; pos[k * 3 + 2] = minZ - step + j * step
+		pos[k * 3 + 1] = ins[k] ? H * Math.sqrt(1 - (1 - r) * (1 - r)) : 0
+	}
+	const idx = []
+	for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+		const k = j * nx + i
+		if (!(ins[k] || ins[k + 1] || ins[k + nx] || ins[k + nx + 1])) continue
+		idx.push(k, k + nx, k + 1, k + 1, k + nx, k + nx + 1)
+	}
+	const g = new THREE.BufferGeometry()
+	g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+	g.setIndex(idx)
+	g.computeVertexNormals()
+	const mat = new THREE.MeshStandardMaterial({ color: 0xc9a46a, roughness: 0.45, metalness: 0.35, side: THREE.DoubleSide })
+	mat.onBeforeCompile = sh => {
+		sh.uniforms.uNight = uNight
+		sh.vertexShader = sh.vertexShader
+			.replace('#include <common>', '#include <common>\nvarying vec3 vCP;')
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCP = position;')
+		sh.fragmentShader = sh.fragmentShader
+			.replace('#include <common>', '#include <common>\nuniform float uNight; varying vec3 vCP;')
+			.replace('#include <color_fragment>', `#include <color_fragment>
+				// carpet motif: a lattice of stepped medallions with a border every 9 m
+				vec2 q = vec2(vCP.x + vCP.z * 0.3, vCP.y * 1.3 + vCP.z) / 3.2;
+				vec2 f = abs(fract(q) - 0.5);
+				float med = step(f.x + f.y, 0.32) - step(f.x + f.y, 0.18) + step(f.x + f.y, 0.08);
+				float border = step(0.9, fract((vCP.x - vCP.z * 0.6) / 9.0));
+				vec3 ground = vec3(0.78, 0.6, 0.36), motif = vec3(0.42, 0.14, 0.08);
+				diffuseColor.rgb *= mix(vec3(1.0), motif / ground, clamp(med + border, 0.0, 1.0) * 0.85);`)
+			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+				totalEmissiveRadiance += diffuseColor.rgb * 0.6 * uNight;`)
+	}
+	const m = new THREE.Mesh(g, mat)
+	m.castShadow = true; m.receiveShadow = true
+	return m
+}
+
+// ---------- glass pyramids: the İçərişəhər metro entrance, after the Louvre's ----------
+// OSM maps the plaza it stands in (a triangle there), so the pyramid is a square fitted inside that
+// outline: centred on the point farthest from its edges, one side parallel to the longest edge (the
+// street), base 1.6x that clearance, height 0.62x the base (the Louvre's 21.6 m on 35 m).
+function buildPyramids(list, proj, uNight) {
+	const pos = [], uv = []
+	for (const { r, h } of list) {
+		const P = openRing(r).map(([lon, lat]) => proj(lon, lat))
+		const clear = (x, z) => edgeDist(x, z, P)
+		let best = [0, 0], bestD = -1
+		const xs = P.map(p => p[0]), zs = P.map(p => p[1])
+		for (let x = Math.min(...xs); x <= Math.max(...xs); x += 0.5)
+			for (let z = Math.min(...zs); z <= Math.max(...zs); z += 0.5)
+				if (pointInRing([x, z], P)) { const d = clear(x, z); if (d > bestD) { bestD = d; best = [x, z] } }
+		let L = 0, ang = 0
+		P.forEach((p, i) => { const q = P[(i + 1) % P.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l > L) { L = l; ang = Math.atan2(q[1] - p[1], q[0] - p[0]) } })
+		const side = Math.min(1.6 * bestD, 35), H = h || 0.62 * side, hs = side / 2
+		const ux = Math.cos(ang), uz = Math.sin(ang), vx = -uz, vz = ux
+		const Q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [best[0] + (a * ux + b * vx) * hs, best[1] + (a * uz + b * vz) * hs])
+		const slant = Math.hypot(hs, H)
+		for (let i = 0; i < 4; i++) {
+			const a = Q[i], b = Q[(i + 1) % 4]
+			pos.push(a[0], 0, a[1], b[0], 0, b[1], best[0], H, best[1])
+			// u: along the base edge (apex at its middle), v: up the slant, in metres for the lattice
+			uv.push(0, 0, side, 0, side / 2, slant)
+		}
+	}
+	if (!pos.length) return null
+	const g = new THREE.BufferGeometry()
+	g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+	g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+	g.computeVertexNormals()
+	const mat = new THREE.MeshStandardMaterial({ color: 0xa9c3d2, metalness: 0.35, roughness: 0.05, envMapIntensity: 1.5, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false })
+	mat.onBeforeCompile = sh => {
+		sh.uniforms.uNight = uNight
+		sh.vertexShader = sh.vertexShader
+			.replace('#include <common>', '#include <common>\nvarying vec2 vPU;')
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPU = uv;')
+		sh.fragmentShader = sh.fragmentShader
+			.replace('#include <common>', '#include <common>\nuniform float uNight; varying vec2 vPU; float pyrFrame;')
+			.replace('#include <color_fragment>', `#include <color_fragment>
+				// rhombus panes from two diagonal families of mullions, as on the Louvre pyramid
+				float a1 = abs(fract((vPU.x + vPU.y) / 2.8) - 0.5), a2 = abs(fract((vPU.x - vPU.y) / 2.8) - 0.5);
+				pyrFrame = max(step(0.46, a1), step(0.46, a2));
+				diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.22, 0.24), pyrFrame);
+				diffuseColor.a = mix(diffuseColor.a, 1.0, pyrFrame);`)
+			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+				totalEmissiveRadiance += vec3(1.0, 0.86, 0.62) * (1.0 - pyrFrame) * 0.9 * uNight;`)
+	}
+	const m = new THREE.Mesh(g, mat)
+	m.renderOrder = 2
+	return m
+}
+
+// ---------- boats in Baku Bay ----------
+// Sightseeing boats and yachts circling loops checked to lie in open water. Simulated, like the buses:
+// position is a function of the clock, so they are right after load and in time-lapse.
+// Loops found by rasterising data/water.json and keeping ellipses that stay 90 m clear of any shore:
+// [centre lon, lat, semi-axis m, semi-axis m, rotation rad (ccw), boats, speed m/s]
+export const BAY_LOOPS = [
+	[49.858, 40.358, 1600, 650, -0.3, 4, 6.5], // across the bay, Bayil to the port
+	[49.8505, 40.3655, 900, 320, 0.3, 4, 5],   // along the boulevard
+	[49.8565, 40.3565, 650, 320, 0, 3, 7.5],    // mid-bay
+]
+function boatGeometry(L, W, cabin) {
+	const s = new THREE.Shape()
+	s.moveTo(-L / 2, -W / 2); s.lineTo(L * 0.25, -W / 2); s.quadraticCurveTo(L / 2, -W * 0.25, L / 2, 0)
+	s.quadraticCurveTo(L / 2, W * 0.25, L * 0.25, W / 2); s.lineTo(-L / 2, W / 2); s.closePath()
+	const hull = new THREE.ExtrudeGeometry(s, { depth: 1.8, bevelEnabled: false, curveSegments: 6 })
+	hull.rotateX(-Math.PI / 2) // shape y -> -z, extrusion -> +y
+	const parts = [paint(hull, 0xf4f4f2)]
+	const cab = new THREE.BoxGeometry(L * cabin, 2.2, W * 0.7)
+	parts.push(paint(place(cab, -L * 0.08, 1.8 + 1.1, 0), 0x2b3b4a))
+	if (L > 20) parts.push(paint(place(new THREE.BoxGeometry(L * cabin * 0.6, 0.25, W * 0.75), -L * 0.12, 4.15, 0), 0xf4f4f2)) // sun deck
+	const g = merge(parts)
+	return g
+}
+function loopPath(lon, lat, ax, ay, rot, reverse, proj) {
+	const KX = Math.cos(lat * Math.PI / 180) * 111320, KY = 110540
+	const pts = []
+	for (let k = 0; k <= 128; k++) {
+		const a = (k / 128) * Math.PI * 2, x = ax * Math.cos(a), y = ay * Math.sin(a)
+		pts.push([lon + (x * Math.cos(rot) - y * Math.sin(rot)) / KX, lat + (x * Math.sin(rot) + y * Math.cos(rot)) / KY])
+	}
+	if (reverse) pts.reverse()
+	// two laps, so a wake behind the boat never runs off the start of the path
+	const two = pts.concat(pts.slice(1))
+	const cum = [0]
+	const xz = two.map(([a, b]) => proj(a, b))
+	for (let i = 1; i < xz.length; i++) cum.push(cum[i - 1] + Math.hypot(xz[i][0] - xz[i - 1][0], xz[i][1] - xz[i - 1][1]))
+	return { pts: two, cum, xz, lap: cum[128] }
+}
+function buildBoats(loops, proj, uNight) {
+	const types = [{ L: 26, W: 7, cabin: 0.55 }, { L: 13, W: 4, cabin: 0.35 }]
+	const fleet = []
+	loops.forEach(([lon, lat, ax, ay, rot, n, speed], li) => {
+		const path = loopPath(lon, lat, ax, ay, rot, li % 2 === 1, proj)
+		for (let i = 0; i < n; i++) fleet.push({ path, speed: speed * (0.85 + 0.3 * ((i * 7 + li * 3) % 5) / 4), phase: (i / n) * path.lap, type: (i + li) % 3 === 0 ? 0 : 1, dist: 0 })
+	})
+	const meshes = types.map((t, ti) => {
+		const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.1 })
+		mat.onBeforeCompile = sh => {
+			sh.uniforms.uNight = uNight
+			sh.fragmentShader = sh.fragmentShader
+				.replace('#include <common>', '#include <common>\nuniform float uNight;')
+				// cabins lit warm at night (the dark cabin colour marks them)
+				.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += step(diffuseColor.r, 0.3) * vec3(1.0, 0.8, 0.5) * 1.2 * uNight;')
+		}
+		const im = new THREE.InstancedMesh(boatGeometry(t.L, t.W, t.cabin), mat, Math.max(1, fleet.filter(b => b.type === ti).length))
+		im.castShadow = true; im.receiveShadow = true
+		im.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+		return im
+	})
+	const dummy = new THREE.Object3D()
+	function update(tSec) {
+		const k = [0, 0]
+		for (const b of fleet) {
+			const P = b.path, lap = P.lap
+			const d = lap + ((b.phase + b.speed * tSec) % lap + lap) % lap // second lap: the wake has a lap behind it
+			let i = 1
+			while (i < P.cum.length - 1 && P.cum[i] < d) i++
+			const t = (d - P.cum[i - 1]) / (P.cum[i] - P.cum[i - 1] || 1)
+			const [x0, z0] = P.xz[i - 1], [x1, z1] = P.xz[i]
+			const x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t
+			const hx = x1 - x0, hz = z1 - z0
+			dummy.position.set(x, 0.1 + 0.15 * Math.sin(tSec * 1.3 + b.phase), z)
+			dummy.rotation.set(0, Math.atan2(-hz, hx), 0.03 * Math.sin(tSec * 0.9 + b.phase))
+			dummy.updateMatrix()
+			meshes[b.type].setMatrixAt(k[b.type]++, dummy.matrix)
+			b.dist = d
+		}
+		meshes.forEach((m, i) => { m.count = k[i]; m.instanceMatrix.needsUpdate = true })
+	}
+	return { meshes, fleet, update }
+}
+
+export function buildCityDetail(doc, buildings, proj, uNight, loops) {
+	const group = new THREE.Group()
+	const walls = buildWalls(doc.walls || [], proj, uNight)
+	if (walls) group.add(walls)
+	const mosques = buildMosques(doc.mosques || [], buildings, proj, uNight)
+	if (mosques) group.add(mosques)
+	const carpet = buildCarpetMuseum(carpetFootprint(doc.carpet, buildings), proj, uNight)
+	if (carpet) group.add(carpet)
+	const pyramids = buildPyramids(doc.pyramids || [], proj, uNight)
+	if (pyramids) group.add(pyramids)
+	const boats = buildBoats(loops, proj, uNight)
+	boats.meshes.forEach(m => group.add(m))
+	return { group, boats: boats.fleet, update: boats.update }
+}
+
+// is a building replaced by a model here (Carpet Museum, glass pyramids)?
+export function makeDetailFilter(doc) {
+	const rings = [doc.carpet, ...(doc.pyramids || []).map(p => p.r)].filter(Boolean)
+	return b => {
+		if (doc.carpet && sharesEdges(b, doc.carpet)) return true
+		const c = centroid(openRing(b.r)); return rings.some(r => pointInRing(c, r))
+	}
+}

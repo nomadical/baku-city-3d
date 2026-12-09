@@ -33,3 +33,7 @@ node scripts/build_landmarks.mjs raw/landmarks.geojson data/landmarks.json
 osmium tags-filter raw/baku.osm.pbf wr/man_made=pier,breakwater,groyne -o raw/piers.osm.pbf --overwrite
 osmium export raw/piers.osm.pbf -f geojson -o raw/piers.geojson --overwrite
 node scripts/build_piers.mjs raw/piers.geojson data/piers.json
+# Old City walls (its outline traces them), mosques, Carpet Museum
+osmium tags-filter raw/baku.osm.pbf nwr/barrier=city_wall w/wikidata=Q344569 w/roof:shape=pyramidal wr/building=mosque wr/amenity=place_of_worship wr/museum=carpet_museum -o raw/city_detail.osm.pbf --overwrite
+osmium export raw/city_detail.osm.pbf -f geojson -o raw/city_detail.geojson --overwrite
+node scripts/build_city_detail.mjs raw/city_detail.geojson data/city_detail.json
