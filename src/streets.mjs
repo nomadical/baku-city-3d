@@ -15,7 +15,9 @@ const SIDEWALK_W = [4, 4.5, 3.5, 2.5]
 const ROAD_Y = [0.3, 0.28, 0.26, 0.24], MINOR_Y = 0.21, WALK_Y = 0.18, PATH_Y = 0.16, PLAZA_Y = 0.14
 const JUNCTION_PAD = 1.5, CLR_MAX = 2, DC_MAX = 5
 
-const key = ([lon, lat]) => lon + ',' + lat
+export const key = ([lon, lat]) => lon + ',' + lat
+// half width of a carriageway (m)
+export const hwOf = r => r.n ? 2.6 : (r.l || (r.o ? LANES_ONE_WAY : LANES_TWO_WAY)[r.k]) * LANE_W / 2
 
 // faces up (CCW seen from above) so the front face catches the sun; see groundLayers.faceUp
 function faceUp(pos, idx) {
@@ -188,7 +190,6 @@ export function buildStreets(doc, proj) {
 	const roads = doc.roads.filter(r => r.p.length > 1)
 	// junctions: nodes with three or more street arms (an end node is one arm, an inner node two)
 	const arms = new Map(), jhw = new Map()
-	const hwOf = r => r.n ? 2.6 : (r.l || (r.o ? LANES_ONE_WAY : LANES_TWO_WAY)[r.k]) * LANE_W / 2
 	for (const r of roads) {
 		const hw = hwOf(r)
 		r.p.forEach((c, i) => {
