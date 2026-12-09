@@ -20,6 +20,9 @@ A 3D model of Baku that runs on the real clock and the real weather: sun positio
 - **Weather:** current conditions from [Open-Meteo](https://open-meteo.com), refreshed every 15 minutes: cloud cover, rain or snow, haze from visibility, wind. Weather is always "now", also in time-lapse.
 - **Time:** live, or a whole day in 60 seconds (`T`), with a scrubber for any time of day. The sun, shadows, sky and traffic follow the clock.
 - **Camera:** free orbit (`1`), a looping drone flight (`2`), or riding a metro train (`3`). Click any bus or train to follow it; the URL (`#follow=bus/<route>:<direction>:<trip>`) links to that vehicle. If the trip has ended when a link is opened, the camera follows the next one on the same route and direction. `Esc` stops following.
+- **Sightseeing:** pick a landmark from the list (or `5` / `[` `]` to step through them): the camera flies there and circles it. `#sight=<id>` links to a landmark, e.g. `#sight=flame-towers`.
+- **Walk (`4`):** first person on foot with Half-Life's movement (its run speed, acceleration, friction, gravity, jump, air strafing, ducking, view bob and roll). WASD to move, mouse to look, Space to jump, Ctrl or C to duck, Shift to walk slowly, V for noclip. You collide with buildings and the Old City wall and enter the Old City through its gates; `Esc` releases the mouse, `1` goes back to the map. Where the browser won't capture the mouse, drag to look.
+- **Vehicles at street level:** buses and metro trains are drawn oversized so they read from altitude, and shrink to real size (buses) or fade out (underground metro) as the camera gets close.
 
 ![Flame Towers at night](docs/flame-towers.png)
 

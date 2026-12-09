@@ -1,7 +1,9 @@
-// Cinematic camera: a looping drone flight over Baku, a chase cam that rides a metro train, and
-// 'follow' — the same chase cam locked onto any clicked vehicle (bus, metro or suburban train).
-// Any mouse/touch input on the canvas hands control back to the free orbit camera.
+// Cinematic camera: a looping drone flight over Baku, a chase cam that rides a metro train,
+// 'follow' — the same chase cam locked onto any clicked vehicle (bus, metro or suburban train),
+// 'sight' — fly to a landmark and circle it slowly, and 'walk' — first person on foot (walk.mjs).
+// Any mouse/touch input on the canvas hands control back to the free orbit camera, except in walk.
 import * as THREE from 'three'
+import { SIGHTS } from './sights.mjs'
 
 // [camera position, look-at] keyframes in scene metres (x east, z south, y up).
 // Bay -> Flame Towers -> Old City -> boulevard -> White City -> high over the city -> back over the bay.
@@ -18,7 +20,7 @@ const KEYS = [
 ]
 const DRONE_SECONDS = 150
 
-export function createCinematic({ camera, controls, canvas, proj, onChange, onTarget }) {
+export function createCinematic({ camera, controls, canvas, proj, walk, onChange, onTarget, onSight }) {
 	const posCurve = new THREE.CatmullRomCurve3(KEYS.map(k => new THREE.Vector3(...k[0])), true, 'centripetal')
 	const lookCurve = new THREE.CatmullRomCurve3(KEYS.map(k => new THREE.Vector3(...k[1])), true, 'centripetal')
 	let mode = 'free', droneT = 0, rideId = null
@@ -27,10 +29,24 @@ export function createCinematic({ camera, controls, canvas, proj, onChange, onTa
 	const look = new THREE.Vector3(), wantPos = new THREE.Vector3(), wantLook = new THREE.Vector3()
 	let info = ''
 
+	// sightseeing: current stop, orbit angle, and the flight there
+	let sight = null, sightAng = 0, flight = null
+	const focus = new THREE.Vector3(), goal = new THREE.Vector3()
+	const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+
 	function setMode(m) {
 		if (m === mode) return
+		if (mode === 'walk') {
+			walk.ahead(look)
+			walk.exit()
+			// step back up to an overview of where the walk ended
+			camera.position.set(look.x + 60, 45, look.z + 60)
+		}
+		const prev = mode
 		mode = m
 		controls.enabled = m === 'free'
+		if (m === 'walk') walk.enter(camera.position.clone(), (prev === 'free' ? controls.target : look).clone())
+		if (m !== 'sight') sight = null
 		if (m === 'free') {
 			// hand the current view to OrbitControls so there is no jump
 			controls.target.copy(look)
@@ -64,11 +80,45 @@ export function createCinematic({ camera, controls, canvas, proj, onChange, onTa
 		v = list.find(x => group(x) === want) || (target.kind === 'bus' ? list.find(x => x.route === a) : null)
 		return v ? { v, swapped: true } : null
 	}
-	canvas.addEventListener('pointerdown', () => setMode('free'))
-	canvas.addEventListener('wheel', () => setMode('free'), { passive: true })
+	// fly to a sight (index or id) and circle it
+	function visit(which) {
+		const i = typeof which === 'number' ? ((which % SIGHTS.length) + SIGHTS.length) % SIGHTS.length : SIGHTS.findIndex(s => s.id === which)
+		if (i < 0) return
+		if (mode !== 'sight') { look.copy(mode === 'free' ? controls.target : look); setMode('sight') }
+		sight = { ...SIGHTS[i], index: i }
+		const [x, z] = proj(...sight.at)
+		focus.set(x, sight.y, z)
+		// arrive from the side the camera is on, so the flight is short and the turn small
+		sightAng = Math.atan2(camera.position.z - z, camera.position.x - x)
+		const dist = camera.position.distanceTo(focus)
+		flight = { t: 0, dur: Math.min(6, Math.max(2, dist / 900)), from: camera.position.clone(), fromLook: look.clone(), lift: Math.min(dist * 0.25, 700) }
+		info = `${sight.name} · ${sight.note}`
+		onSight?.(sight)
+	}
+	const nextSight = d => visit(sight ? sight.index + d : 0)
+	canvas.addEventListener('pointerdown', () => { if (mode !== 'walk') setMode('free') })
+	canvas.addEventListener('wheel', () => { if (mode !== 'walk') setMode('free') }, { passive: true })
 
 	function update(dt, trains, fleet = {}) {
 		dt = Math.min(dt, 0.1) // no lurch after a stalled frame or a background tab
+		if (mode === 'walk') { walk.update(dt); return }
+		if (mode === 'sight' && sight) {
+			sightAng += dt * Math.PI * 2 / 120 // a slow lap every two minutes
+			goal.set(focus.x + Math.cos(sightAng) * sight.r, focus.y + sight.up, focus.z + Math.sin(sightAng) * sight.r)
+			if (flight) {
+				flight.t += dt / flight.dur
+				const p = ease(Math.min(flight.t, 1))
+				camera.position.lerpVectors(flight.from, goal, p)
+				camera.position.y += Math.sin(Math.PI * p) * flight.lift
+				look.lerpVectors(flight.fromLook, focus, ease(Math.min(flight.t * 1.25, 1)))
+				if (flight.t >= 1) flight = null
+			} else {
+				camera.position.copy(goal)
+				look.copy(focus)
+			}
+			camera.lookAt(look)
+			return
+		}
 		if (mode === 'drone') {
 			droneT = (droneT + dt / DRONE_SECONDS) % 1
 			wantPos.copy(posCurve.getPoint(droneT))
@@ -127,5 +177,5 @@ export function createCinematic({ camera, controls, canvas, proj, onChange, onTa
 	// jump to a point of the flight (0..1); handy for recording a specific shot
 	function seek(t) { droneT = ((t % 1) + 1) % 1; camera.position.copy(posCurve.getPoint(droneT)); look.copy(lookCurve.getPoint(droneT)) }
 
-	return { update, setMode, seek, follow, get mode() { return mode }, get info() { return info }, get target() { return target }, get current() { return mode === 'follow' ? current : null } }
+	return { update, setMode, seek, follow, visit, nextSight, sights: SIGHTS, get sight() { return sight }, get mode() { return mode }, get info() { return info }, get target() { return target }, get current() { return mode === 'follow' ? current : null } }
 }

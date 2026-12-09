@@ -34,12 +34,24 @@
 		#hint { margin-top: 6px; font-size: 12px; color: #8196aa; }
 		#credits { margin-top: 8px; font-size: 12px; line-height: 1.4; color: #8196aa; }
 		#credits a { color: #a9bccd; }
+		#sights { display: flex; gap: 4px; margin-top: 5px; }
+		#sights button, #sights select { font: inherit; font-size: 11px; color: #9fb3c6; background: #0c131c; border: 1px solid #1d2a38; border-radius: 5px; padding: 4px 6px; cursor: pointer; }
+		#sights select { flex: 1; min-width: 0; }
+		#sights select.on { color: #05070b; background: #37c0e8; border-color: #37c0e8; }
+		#cross { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: none; z-index: 2; opacity: .8;
+			background: linear-gradient(#e8f1f8, #e8f1f8) center / 2px 14px no-repeat, linear-gradient(#e8f1f8, #e8f1f8) center / 14px 2px no-repeat; mix-blend-mode: difference; }
+		#walkHelp { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; pointer-events: none; text-align: center;
+			font: 12px/1.7 ui-monospace, Menlo, monospace; color: #d6e2ec; background: rgba(5,7,11,.78); border: 1px solid #1d2a38; border-radius: 8px; padding: 14px 18px; }
+		#walkHelp b { color: #e8b14a; font-weight: 600; }
+		#cross[hidden], #walkHelp[hidden] { display: none; }
 		#loading { position: absolute; inset: 0; display: grid; place-items: center; z-index: 3; color: #5f7488; }
 	</style>
 </head>
 <body>
 	<div id="app"></div>
 	<div id="loading">building Baku…</div>
+	<div id="cross" hidden></div>
+	<div id="walkHelp" hidden><b>click to walk</b><br>mouse look · WASD move · Space jump<br>Ctrl / C duck · Shift walk slowly · V noclip<br>Esc releases the mouse · 1 back to the map</div>
 	<div id="hud" hidden>
 		<h1>Baku</h1>
 		<div class="sub">3D city, running in real time</div>
@@ -59,6 +71,12 @@
 			<button data-mode="free" aria-pressed="true" title="1">free</button>
 			<button data-mode="drone" aria-pressed="false" title="2">drone</button>
 			<button data-mode="ride" aria-pressed="false" title="3">ride metro</button>
+			<button data-mode="walk" aria-pressed="false" title="4: walk the streets">walk</button>
+		</div>
+		<div id="sights">
+			<button id="sightPrev" title="[ previous sight" aria-label="previous sight">‹</button>
+			<select id="sightSel" aria-label="sightseeing" title="5"><option value="">sightseeing…</option></select>
+			<button id="sightNext" title="] next sight" aria-label="next sight">›</button>
 		</div>
 		<div id="ride"></div>
 		<div id="follow" hidden>
@@ -86,12 +104,13 @@
 		import earcut from 'https://esm.sh/earcut@2.2.4'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=5'
-		import { createCinematic } from './src/cinematic.mjs?v=4'
+		import { createCinematic } from './src/cinematic.mjs?v=5'
+		import { createWalk } from './src/walk.mjs?v=3'
 		import { buildRoadSurfaces, buildGreen, buildTrees } from './src/groundLayers.mjs?v=4'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=7'
 		import { buildLandmarks, makeLandmarkFilter } from './src/landmarks.mjs?v=24'
-		import { buildCityDetail, makeDetailFilter, BAY_LOOPS } from './src/cityDetail.mjs?v=6'
+		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=7'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=1'
 		import { detailGround, detailGrass, detailRoads, detailSea, FACADE_DAY, buildRoofClutter } from './src/surfaceDetail.mjs?v=2'
@@ -234,7 +253,7 @@
 			fetch('./data/landmarks.json?v=3').then(r => r.json()),
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
-			fetch('./data/city_detail.json?v=3').then(r => r.ok ? r.json() : {}).catch(() => ({}))
+			fetch('./data/city_detail.json?v=4').then(r => r.ok ? r.json() : {}).catch(() => ({}))
 		])
 
 		// buildings: extrude each footprint, vertex-colour by building class (Baku limestone, glass towers,
@@ -493,6 +512,17 @@
 		const MAX = 6000
 		const busGeo = new THREE.BoxGeometry(9, 7, 22) // long axis = +z (travel), oversized to read from above
 		const busMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.7, 1.7, 1.7) }) // unlit, >1 so they bloom: instance colour shows at full brightness
+		// oversized to read from altitude, real size (12 x 2.55 x 3.2 m, on the road) within ~150 m of the camera
+		busMat.customProgramCacheKey = () => 'busShrink'
+		busMat.onBeforeCompile = sh => {
+			sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+				{
+					vec3 ip = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+					float k = smoothstep(150.0, 600.0, distance(ip, cameraPosition));
+					transformed *= mix(vec3(2.55 / 9.0, 3.2 / 7.0, 12.0 / 22.0), vec3(1.0), k);
+					transformed.y -= (1.0 - k) * 1.1; // centre at 3 m -> 1.9 m: wheels on the road
+				}`)
+		}
 		const buses = new THREE.InstancedMesh(busGeo, busMat, MAX)
 		buses.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
 		buses.count = 0
@@ -617,15 +647,31 @@
 
 		const elRide = document.getElementById('ride')
 		const modeButtons = [...document.querySelectorAll('#modes button')]
+		// walk mode: help card until the mouse is captured, then a crosshair
+		const elCross = document.getElementById('cross'), elWalkHelp = document.getElementById('walkHelp')
+		const walk = createWalk({
+			camera, canvas: renderer.domElement, colliders: walkColliders(detailDoc, buildingsDoc.buildings, proj),
+			onHelp: show => { elWalkHelp.hidden = show !== true; elCross.hidden = show !== false }
+		})
+		const elSightSel = document.getElementById('sightSel'), elUnfollow = document.getElementById('unfollow')
 		const cine = createCinematic({
-			camera, controls, canvas: renderer.domElement, proj,
+			camera, controls, canvas: renderer.domElement, proj, walk,
 			onChange: m => {
 				modeButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === m)))
-				labelRenderer.domElement.style.display = m === 'drone' ? 'none' : '' // clean frames for the flight
+				labelRenderer.domElement.style.display = m === 'drone' || m === 'walk' ? 'none' : '' // clean frames
 				elRide.textContent = ''
-				elFollow.hidden = m !== 'follow'
+				elFollow.hidden = m !== 'follow' && m !== 'sight'
+				elUnfollow.textContent = m === 'sight' ? 'free camera' : 'stop following'
 				marker.visible = false
-				if (m !== 'follow' && location.hash.startsWith('#follow=')) history.replaceState(null, '', location.pathname + location.search)
+				if (m !== 'sight') { elSightSel.value = ''; elSightSel.classList.remove('on') }
+				const keep = { follow: '#follow=', sight: '#sight=' }[m]
+				if (location.hash && !(keep && location.hash.startsWith(keep))) history.replaceState(null, '', location.pathname + location.search)
+			},
+			// a sight was chosen: reflect it in the picker and the URL
+			onSight: s => {
+				elSightSel.value = s.id
+				elSightSel.classList.add('on')
+				history.replaceState(null, '', '#sight=' + s.id)
 			},
 			// the followed trip changed (ended, or a shared link's trip was already gone): keep the URL current
 			onTarget: t => history.replaceState(null, '', '#follow=' + t.kind + '/' + encodeURIComponent(t.id).replace(/%3A/g, ':'))
@@ -662,13 +708,13 @@
 		let down = null
 		renderer.domElement.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() } })
 		renderer.domElement.addEventListener('pointerup', e => {
-			if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || performance.now() - down.t > 400) return
+			if (cine.mode === 'walk' || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || performance.now() - down.t > 400) return
 			const hit = pick(e.clientX, e.clientY)
 			if (hit) followVehicle(hit)
 		})
 		let hoverPending = false
 		renderer.domElement.addEventListener('pointermove', e => {
-			if (hoverPending || e.buttons) return
+			if (hoverPending || e.buttons || cine.mode === 'walk') return
 			hoverPending = true
 			requestAnimationFrame(() => { hoverPending = false; renderer.domElement.style.cursor = pick(e.clientX, e.clientY) ? 'pointer' : '' })
 		})
@@ -677,14 +723,27 @@
 			try { await navigator.clipboard.writeText(location.href); elCopy.textContent = 'copied' } catch { elCopy.textContent = 'copy failed' }
 			setTimeout(() => { elCopy.textContent = 'copy link' }, 1500)
 		})
-		addEventListener('keydown', e => { if (e.key === 'Escape' && cine.mode === 'follow') cine.setMode('free') })
+		addEventListener('keydown', e => { if (e.key === 'Escape' && (cine.mode === 'follow' || cine.mode === 'sight')) cine.setMode('free') })
 		// a shared link: #follow=<bus|metro|rail>/<trip id>; picked up once the first frame has vehicles
 		let pendingFollow = (() => {
 			const m = /^#follow=(bus|metro|rail)\/(.+)$/.exec(location.hash)
 			return m ? { kind: m[1], id: decodeURIComponent(m[2]) } : null
 		})()
 		modeButtons.forEach(b => b.addEventListener('click', () => cine.setMode(b.dataset.mode)))
-		addEventListener('keydown', e => { const m = { 1: 'free', 2: 'drone', 3: 'ride' }[e.key]; if (m) cine.setMode(m) })
+		addEventListener('keydown', e => {
+			if (e.target === elSightSel) return
+			const m = { 1: 'free', 2: 'drone', 3: 'ride', 4: 'walk' }[e.key]
+			if (m) cine.setMode(m)
+			if (cine.mode === 'walk') return
+			if (e.key === '5' || e.key === ']') cine.nextSight(1)
+			if (e.key === '[') cine.nextSight(-1)
+		})
+		// sightseeing picker; a shared link #sight=<id> flies there on load
+		for (const s of cine.sights) elSightSel.add(new Option(s.name, s.id))
+		elSightSel.addEventListener('change', () => { if (elSightSel.value) cine.visit(elSightSel.value); elSightSel.blur() })
+		document.getElementById('sightPrev').addEventListener('click', () => cine.nextSight(-1))
+		document.getElementById('sightNext').addEventListener('click', () => cine.nextSight(1))
+		{ const m = /^#sight=([\w-]+)$/.exec(location.hash); if (m) cine.visit(m[1]) }
 
 		// bus demand over a Baku day (share of peak trips that run); trips are thinned at departure
 		const DEMAND = [0.03, 0, 0, 0, 0, 0.06, 0.35, 0.85, 1, 0.85, 0.65, 0.6, 0.6, 0.62, 0.62, 0.66, 0.78, 0.95, 1, 0.85, 0.62, 0.45, 0.3, 0.12]
@@ -801,7 +860,8 @@
 			if (pendingFollow) { followVehicle(pendingFollow, { jump: true }); pendingFollow = null }
 			if (cine.mode === 'free') controls.update()
 			else cine.update(dtSec, tl, fleet)
-			if (cine.mode === 'ride' || cine.mode === 'follow') elRide.textContent = cine.info
+			if (cine.mode === 'ride' || cine.mode === 'follow' || cine.mode === 'sight') elRide.textContent = cine.info
+			else if (cine.mode === 'walk') elRide.textContent = walk.noclip ? 'noclip' : walk.locked ? `on foot · ${(walk.speed * 3.6).toFixed(0)} km/h` : ''
 			const cur = cine.current
 			if (cur) {
 				const [mx, mz] = proj(cur.lon, cur.lat)
@@ -829,7 +889,7 @@
 			composer.setSize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE }
+		window.__scene = { setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>

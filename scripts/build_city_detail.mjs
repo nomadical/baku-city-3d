@@ -5,7 +5,7 @@
 // Input: GeoJSON from `osmium export` of wikidata=Q344569 (İçərişəhər), barrier=city_wall, building=mosque, amenity=place_of_worship
 // and museum=carpet_museum (see fetch_osm.sh).
 import fs from 'fs'
-const [,, inp, out] = process.argv
+const [,, inp, out, waysInp] = process.argv // waysInp: optional, highways around the Old City (for gates)
 const r6 = v => +v.toFixed(6)
 const BB = { s: 40.25, n: 40.5, w: 49.7, e: 50.1 }
 const inBB = ([lon, lat]) => lat > BB.s && lat < BB.n && lon > BB.w && lon < BB.e
@@ -41,5 +41,31 @@ for (const f of JSON.parse(fs.readFileSync(inp)).features) {
 	seen.add(key)
 	mosques.push(p.map(r6))
 }
-fs.writeFileSync(out, JSON.stringify({ source: 'OpenStreetMap contributors (ODbL)', walls, mosques, carpet, pyramids }))
-console.log('city detail: walls', walls.length, 'mosques', mosques.length, 'carpet museum', !!carpet, 'glass pyramids', pyramids.length)
+// gates: where a street or footpath crosses the fortress wall (OSM has no gate geometry on the wall
+// itself); crossings closer than 12 m along the wall count as one gate
+const gates = []
+if (waysInp) {
+	const cross = (a, b, c, d) => {
+		const cr = (o, p, q) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])
+		const d1 = cr(c, d, a), d2 = cr(c, d, b), d3 = cr(a, b, c), d4 = cr(a, b, d)
+		if ((d1 > 0) === (d2 > 0) || (d3 > 0) === (d4 > 0)) return null
+		const t = d1 / (d1 - d2)
+		return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+	}
+	const M = 111320 * Math.cos(40.37 * Math.PI / 180), N = 110540
+	const near = (p, q) => Math.hypot((p[0] - q[0]) * M, (p[1] - q[1]) * N) < 12
+	const skip = new Set(['motorway', 'trunk', 'primary', 'secondary', 'proposed', 'construction', 'corridor'])
+	for (const w of walls.filter(w => w.k === 'fortress')) {
+		for (const f of JSON.parse(fs.readFileSync(waysInp, 'utf8')).features) {
+			if (f.geometry.type !== 'LineString' || skip.has(f.properties.highway) || f.properties.tunnel || f.properties.bridge) continue
+			const P = f.geometry.coordinates
+			for (let i = 0; i < P.length - 1; i++)
+				for (let j = 0; j < w.p.length - 1; j++) {
+					const x = cross(P[i], P[i + 1], w.p[j], w.p[j + 1])
+					if (x && !gates.some(g => near(g, x))) gates.push(x.map(r6))
+				}
+		}
+	}
+}
+fs.writeFileSync(out, JSON.stringify({ source: 'OpenStreetMap contributors (ODbL)', walls, mosques, carpet, pyramids, gates }))
+console.log('city detail: walls', walls.length, 'mosques', mosques.length, 'carpet museum', !!carpet, 'glass pyramids', pyramids.length, 'gates', gates.length)
