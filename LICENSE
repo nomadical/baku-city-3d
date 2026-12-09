@@ -23,3 +23,9 @@ SOFTWARE.
 The files in data/ are derived from OpenStreetMap and are licensed under the
 Open Database License (ODbL) 1.0: © OpenStreetMap contributors,
 https://www.openstreetmap.org/copyright
+
+Building heights from GlobalBuildingAtlas (Zhu et al. 2025, doi:10.5194/essd-17-6647-2025),
+used in data/buildings.json and data/buildings_gba.json, are licensed under
+CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/): non-commercial use only,
+with attribution. The footprints in data/buildings_gba.json are from Microsoft Global ML
+Building Footprints and OpenStreetMap via GlobalBuildingAtlas, ODbL 1.0.

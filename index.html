@@ -206,7 +206,7 @@
 			<button id="unfollow" title="Esc">stop following</button>
 		</div>
 		<div id="hint">click a bus or train to follow it · <kbd>L</kbd> legend</div>
-		<div id="credits">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · weather <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · Maiden Tower model: <a href="https://github.com/nasraddinzade/maiden-tower-simulator" target="_blank" rel="noopener">Ramin Nəsrəddinzadə</a></div>
+		<div id="credits">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · heights <a href="https://doi.org/10.5194/essd-17-6647-2025" target="_blank" rel="noopener">GlobalBuildingAtlas</a> (CC BY-NC) · weather <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · Maiden Tower model: <a href="https://github.com/nasraddinzade/maiden-tower-simulator" target="_blank" rel="noopener">Ramin Nəsrəddinzadə</a></div>
 	</div>
 
 	<script type="importmap">
@@ -224,9 +224,10 @@
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
 		import { buildNetwork, busesAt } from './src/busSim.mjs?v=4'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
+		import { decodeGba, buildGbaGeometry } from './src/gbaBuildings.mjs?v=1'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=5'
-		import { createCinematic } from './src/cinematic.mjs?v=6'
+		import { createCinematic } from './src/cinematic.mjs?v=7'
 		import { createWalk } from './src/walk.mjs?v=5'
 		import { createNav } from './src/nav.mjs?v=1'
 		import { buildRoadSurfaces, buildGreen, buildTrees } from './src/groundLayers.mjs?v=4'
@@ -363,8 +364,8 @@
 		}
 
 		// --- load data, build geometry ---
-		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc] = await Promise.all([
-			fetch('./data/buildings.json?v=3').then(r => r.json()),
+		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, gbaDoc] = await Promise.all([
+			fetch('./data/buildings.json?v=4').then(r => r.json()),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
 			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
 				.catch(() => fetch('./data/bus_routes_osm.json').then(r => r.ok ? r.json() : { routes: [] }))
@@ -376,8 +377,11 @@
 			fetch('./data/landmarks.json?v=3').then(r => r.json()),
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
-			fetch('./data/city_detail.json?v=4').then(r => r.ok ? r.json() : {}).catch(() => ({}))
+			fetch('./data/city_detail.json?v=4').then(r => r.ok ? r.json() : {}).catch(() => ({})),
+			// GlobalBuildingAtlas footprints OSM lacks (optional)
+			fetch('./data/buildings_gba.json?v=1').then(r => r.ok ? r.json() : null).catch(() => null)
 		])
+		const gbaHouses = gbaDoc ? decodeGba(gbaDoc) : []
 
 		// buildings: extrude each footprint, vertex-colour by building class (Baku limestone, glass towers,
 		// plaster, industrial grey), separate roof colour, vertical fake-AO; merge into one mesh
@@ -484,6 +488,13 @@
 		buildingMesh.castShadow = true
 		buildingMesh.receiveShadow = true
 		scene.add(buildingMesh)
+		// houses OSM lacks (GlobalBuildingAtlas, satellite-derived heights): same material, own lean mesh
+		if (gbaHouses.length) {
+			const gbaMesh = new THREE.Mesh(buildGbaGeometry(gbaHouses, proj, wallColour, roofColour), buildingMat)
+			gbaMesh.castShadow = true
+			gbaMesh.receiveShadow = true
+			scene.add(gbaMesh)
+		}
 
 		// Flame Towers: real footprints lofted to flame tips, LED fire facade at night
 		const flames = buildFlameTowers(flameTowers, proj, uNight, uTime)
@@ -773,7 +784,7 @@
 		// walk mode: help card until the mouse is captured, then a crosshair
 		const elCross = document.getElementById('cross'), elWalkHelp = document.getElementById('walkHelp')
 		const walk = createWalk({
-			camera, canvas: renderer.domElement, colliders: walkColliders(detailDoc, buildingsDoc.buildings, proj),
+			camera, canvas: renderer.domElement, colliders: walkColliders(detailDoc, [...buildingsDoc.buildings, ...gbaHouses.map(b => ({ ...b, r: [...b.r, b.r[0]] }))], proj),
 			onHelp: show => {
 				elWalkHelp.innerHTML = walk.flying
 					? '<b>click to fly</b><br>mouse steer · WASD move · Space/E up · Ctrl/Q down<br>Shift boost · wheel cruise speed · F land<br>Esc releases the mouse · 1 back to the map'
