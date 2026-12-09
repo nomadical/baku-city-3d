@@ -1,15 +1,32 @@
-// Sightseeing stops: where to look (lon, lat, focus height in m), how far out to orbit (r) and how high
-// above the focus (up). Positions are the landmarks' OSM positions.
+// Sightseeing stops, in tour order (west to east through the centre, then out to the Heydar Aliyev
+// Center and the Olympic Stadium): where to look (lon, lat, focus height in m), how far out to orbit (r)
+// and how high above the focus (up). Positions are OSM; orbits are sized to the buildings there.
 export const SIGHTS = [
+	{ id: 'tv-tower', name: 'TV Tower', note: '310 m, 1996', at: [49.823335, 40.351565], y: 150, r: 460, up: 40 },
 	{ id: 'flame-towers', name: 'Flame Towers', note: 'three towers, the tallest 182 m; LED flames at night', at: [49.8264, 40.3600], y: 95, r: 330, up: 40 },
-	{ id: 'maiden-tower', name: 'Maiden Tower', note: 'Old City, UNESCO World Heritage', at: [49.837235, 40.366142], y: 14, r: 70, up: 16 },
-	{ id: 'old-city', name: 'Old City walls', note: 'İçərişəhər, UNESCO World Heritage since 2000', at: [49.8322, 40.3657], y: 6, r: 110, up: 30 },
-	{ id: 'metro-pyramid', name: 'İçərişəhər metro pyramid', note: 'glass pyramid entrance by the Old City walls', at: [49.8314, 40.3661], y: 5, r: 50, up: 14 },
+	{ id: 'martyrs-lane', name: "Martyrs' Lane", note: 'memorial cemetery and eternal flame on the hill above the bay', at: [49.82788, 40.35861], y: 8, r: 110, up: 35 },
+	{ id: 'mugham-center', name: 'International Mugham Center', note: 'on the boulevard, opened 2008', at: [49.83488, 40.36087], y: 7, r: 90, up: 25 },
 	{ id: 'carpet-museum', name: 'Carpet Museum', note: 'Azerbaijan Carpet Museum, a rolled carpet, 2014', at: [49.8355, 40.3599], y: 8, r: 120, up: 30 },
 	{ id: 'baku-eye', name: 'Baku Eye', note: '60 m wheel on the boulevard', at: [49.837545, 40.354686], y: 30, r: 150, up: 25 },
 	{ id: 'flag-square', name: 'National Flag Square', note: '162 m flagpole', at: [49.845112, 40.344379], y: 90, r: 380, up: 40 },
 	{ id: 'crystal-hall', name: 'Crystal Hall', note: 'arena built for Eurovision 2012', at: [49.850367, 40.344189], y: 15, r: 240, up: 60 },
-	{ id: 'tv-tower', name: 'TV Tower', note: '310 m, 1996', at: [49.823335, 40.351565], y: 150, r: 460, up: 40 },
+	{ id: 'philharmonic', name: 'State Philharmonic', note: 'concert hall by the Old City, built 1912', at: [49.83133, 40.36429], y: 5, r: 70, up: 22 },
+	{ id: 'metro-pyramid', name: 'İçərişəhər metro pyramid', note: 'glass pyramid entrance by the Old City walls', at: [49.8314, 40.3661], y: 5, r: 50, up: 14 },
+	{ id: 'old-city', name: 'Old City walls', note: 'İçərişəhər, UNESCO World Heritage since 2000', at: [49.8322, 40.3657], y: 6, r: 110, up: 30 },
+	{ id: 'shirvanshahs-palace', name: "Palace of the Shirvanshahs", note: '15th-century palace in the Old City, UNESCO World Heritage', at: [49.83308, 40.36617], y: 7, r: 85, up: 35 },
+	{ id: 'maiden-tower', name: 'Maiden Tower', note: 'Old City, UNESCO World Heritage', at: [49.837235, 40.366142], y: 14, r: 70, up: 16 },
+	{ id: 'caravanserais', name: 'Multani and Bukhara caravanserais', note: 'medieval inns of the Old City', at: [49.8370, 40.3668], y: 4, r: 60, up: 22 },
+	{ id: 'double-gates', name: 'Double Gates', note: 'Qoşa Qala Qapısı, the main gate of the Old City', at: [49.83629, 40.36876], y: 5, r: 60, up: 12 },
+	{ id: 'palace-of-happiness', name: 'Palace of Happiness', note: "Mukhtarov's mansion, 1912", at: [49.83169, 40.3686], y: 12, r: 90, up: 20 },
+	{ id: 'taza-pir', name: 'Taza Pir Mosque', note: 'completed 1914', at: [49.82864, 40.37213], y: 10, r: 80, up: 25 },
+	{ id: 'fountains-square', name: 'Fountains Square', note: 'the central square, between the Old City and Nizami Street', at: [49.83667, 40.3708], y: 3, r: 120, up: 45 },
+	{ id: 'nizami-museum', name: 'Nizami Museum of Literature', note: 'writers along its facade', at: [49.83635, 40.36989], y: 12, r: 85, up: 15 },
+	{ id: 'history-museum', name: 'National History Museum', note: "in Taghiyev's mansion", at: [49.84007, 40.36935], y: 8, r: 85, up: 22 },
+	{ id: 'opera', name: 'Opera and Ballet Theatre', note: 'opened 1911', at: [49.84535, 40.37474], y: 11, r: 95, up: 22 },
+	{ id: 'heydar-aliyev-palace', name: 'Heydar Aliyev Palace', note: 'concert hall, 1972', at: [49.84144, 40.37777], y: 7, r: 120, up: 30 },
+	{ id: 'house-of-government', name: 'House of Government', note: 'on Freedom Square, 1952', at: [49.8526, 40.37381], y: 16, r: 200, up: 40 },
 	{ id: 'crescent', name: 'Crescent Hotel', note: 'glass horseshoe on the bay', at: [49.85843, 40.371799], y: 60, r: 300, up: 30 },
+	{ id: 'port-baku-towers', name: 'Port Baku Towers', note: 'towers on the bay', at: [49.85994, 40.37578], y: 30, r: 220, up: 35 },
 	{ id: 'heydar-aliyev-center', name: 'Heydar Aliyev Center', note: 'Zaha Hadid Architects, 2012', at: [49.867417, 40.395873], y: 25, r: 280, up: 45 },
+	{ id: 'olympic-stadium', name: 'Baku Olympic Stadium', note: 'built for the 2015 European Games', at: [49.91951, 40.43003], y: 20, r: 380, up: 90 },
 ]
