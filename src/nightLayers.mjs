@@ -109,7 +109,22 @@ const NOISE = `
 function flameAnchor(P, C, groupCentre) {
 	let near = P[0], nd = Infinity
 	for (const p of P) { const d = Math.hypot(p[0] - groupCentre[0], p[1] - groupCentre[1]); if (d < nd) { nd = d; near = p } }
-	return [near[0] + (C[0] - near[0]) * 0.22, near[1] + (C[1] - near[1]) * 0.22]
+	return [near[0] + (C[0] - near[0]) * 0.3, near[1] + (C[1] - near[1]) * 0.3]
+}
+
+// width of a Flame Tower at height t (0..1) relative to its footprint: full width with a slight
+// swell up to half height, then a pointed arch to the tip (from photos of the towers)
+export function flameProfile(t) {
+	const T0 = 0.52
+	if (t <= T0) return 1 + 0.045 * Math.sin((t / T0) * Math.PI * 0.5)
+	const u = (t - T0) / (1 - T0)
+	return Math.max(1.045 * Math.pow(1 - u * u, 0.7), 0.003)
+}
+
+// smooth the footprint polygon into n points (closed centripetal Catmull-Rom)
+function smoothRing(P, n) {
+	const c = new THREE.CatmullRomCurve3(P.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'centripetal')
+	return c.getSpacedPoints(n).slice(0, n).map(v => [v.x, v.z])
 }
 
 // tip of each Flame Tower in world space (for its aviation light), same geometry as buildFlameTowers
@@ -121,22 +136,22 @@ export function flameTips(towers, proj) {
 }
 
 function flameGeometry(ring, H, groupCentre, proj) {
-	const P = ring.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
+	let P = ring.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
 	const C = P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0])
 	// The flame's tip sits above the side facing the other two towers: that face rises almost sheer
 	// and the outer face sweeps in to meet it. Anchor = footprint vertex nearest the group centre,
 	// pulled a little back toward the tower's own centre so the tip isn't a knife edge.
 	const A = flameAnchor(P, C, groupCentre)
+	P = smoothRing(P, 96)
 	// perimeter parameter for the facade pattern
 	const per = [0]
 	for (let j = 1; j <= P.length; j++) { const a = P[j - 1], b = P[j % P.length]; per.push(per[j - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])) }
 	const perim = per[P.length]
-	const LV = 60, n = P.length + 1
+	const LV = 90, n = P.length + 1
 	const pos = [], aT = [], aU = [], idx = []
 	for (let i = 0; i <= LV; i++) {
 		const t = i / LV
-		// bulge out a little through the lower third, then sweep in to the tip
-		const s = Math.max(Math.pow(Math.cos(t * Math.PI / 2), 0.85) * (1 + 0.16 * Math.sin(Math.PI * t * 1.2)), 0.004)
+		const s = flameProfile(t)
 		for (let j = 0; j < n; j++) {
 			const p = P[j % P.length]
 			pos.push(A[0] + (p[0] - A[0]) * s, t * H, A[1] + (p[1] - A[1]) * s)
@@ -171,7 +186,7 @@ export function buildFlameTowers(towers, proj, uNight, uTime) {
 		return P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0])
 	})
 	const G = cents.reduce((a, c) => [a[0] + c[0] / cents.length, a[1] + c[1] / cents.length], [0, 0])
-	const mat = new THREE.MeshStandardMaterial({ color: 0x2a4766, metalness: 0.75, roughness: 0.12, envMapIntensity: 1.1 })
+	const mat = new THREE.MeshStandardMaterial({ color: 0x6f8296, metalness: 0.7, roughness: 0.07, envMapIntensity: 1.25 })
 	mat.onBeforeCompile = sh => {
 		sh.uniforms.uNight = uNight
 		sh.uniforms.uTime = uTime
@@ -182,12 +197,15 @@ export function buildFlameTowers(towers, proj, uNight, uTime) {
 			.replace('#include <common>', '#include <common>\nuniform float uNight; uniform float uTime; varying float vT; varying float vU;\n' + NOISE)
 			.replace('#include <color_fragment>', `#include <color_fragment>
 				{
-					// curtain wall by day: a light spandrel band every floor, fine mullions
+					// reflective curtain wall by day: faint floor lines, fine mullions, and the dark
+					// plant-room band near the top that is visible on all three towers
 					float fl = fract(vT * 44.0);
-					float band = smoothstep(0.80, 0.86, fl) * (1.0 - smoothstep(0.96, 1.0, fl));
-					float mull = step(0.93, fract(vU * 110.0));
-					diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.38, 0.46), band * 0.55);
-					diffuseColor.rgb *= 1.0 + 0.35 * mull;
+					float band = smoothstep(0.86, 0.9, fl) * (1.0 - smoothstep(0.96, 1.0, fl));
+					float mull = step(0.94, fract(vU * 140.0));
+					diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.56, 0.62), band * 0.3);
+					diffuseColor.rgb *= 1.0 + 0.18 * mull;
+					float crown = smoothstep(0.815, 0.82, vT) * (1.0 - smoothstep(0.835, 0.84, vT));
+					diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.04, 0.05, 0.06), crown);
 				}`)
 			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 				{

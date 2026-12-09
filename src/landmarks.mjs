@@ -1,7 +1,7 @@
 // Landmarks: hand-made models placed on real OSM positions/footprints (data/landmarks.json):
 // TV Tower, National Flag Square flagpole + flag, Baku Eye, Crystal Hall LED facade,
 // Heydar Aliyev Center shell, and blinking aviation lights on tall buildings.
-import { isFlameTower, flameTips } from './nightLayers.mjs?v=5'
+import { isFlameTower, flameTips } from './nightLayers.mjs?v=7'
 import * as THREE from 'three'
 
 const DEG = Math.PI / 180
@@ -314,18 +314,26 @@ function crystalHall(spec, proj, uNight, uTime) {
 
 // ---------- Heydar Aliyev Center: one flowing shell over the footprint ----------
 function hacShell(spec, proj, uNight) {
-	// Heydar Aliyev Center (Zaha Hadid). OSM has only the outline, so the roof is modelled from photos:
-	// the shell peaks near the west end (spec.h, 74 m), dips, rises to a lower second wave, and sweeps
-	// down into the plaza at the east end. Along the south front it lifts off the ground over a tall
-	// glazed facade; elsewhere it meets the ground. Shape is an approximation, not survey data.
-	const P = spec.ring.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
-	let a = P[0], b = P[0], best = 0
-	for (const p of P) for (const q of P) { const d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d > best) { best = d; a = p; b = q } }
-	if (b[0] < a[0]) [a, b] = [b, a] // a = west end, b = east end
-	const ax = [(b[0] - a[0]) / best, (b[1] - a[1]) / best]
-	const nrm = [-ax[1], ax[0]] // points south-ish (+z) when ax points east
-	const C = P.reduce((s, p) => [s[0] + p[0] / P.length, s[1] + p[1] / P.length], [0, 0])
-	const closest = (x, z) => { // nearest point on the outline and its distance
+	// Heydar Aliyev Center (Zaha Hadid). OSM has only the outline; the roof is modelled from photos and
+	// aerial imagery: the sharp peak (spec.h, 74 m) stands at the north corner, a ridge runs from it to
+	// the crest of the big glazed arch in the south notch, a lower hump covers the west lobe and a long
+	// low wing runs east. The shell lifts off the ground over glazing in the notch, under the east wing
+	// and on the west lobe's front; on the north sides it rolls down into the landscape. Approximation.
+	const P0 = spec.ring.slice(0, -1).map(([lon, lat]) => proj(lon, lat)) // ground-floor outline (glazing)
+	const C = P0.reduce((s, p) => [s[0] + p[0] / P0.length, s[1] + p[1] / P0.length], [0, 0])
+	const pick = f => P0.reduce((m, p) => (f(p) > f(m) ? p : m), P0[0])
+	const Nc = pick(p => -p[1]), Ec = pick(p => p[0]), Wc = pick(p => -p[0]) // corners of the outline
+	// the notch in the south front: the vertex there that reaches furthest north, and the two
+	// southernmost vertices either side of it, which mark its mouth
+	let ia = -1
+	P0.forEach((p, i) => { if (p[0] > Wc[0] + 70 && p[0] < Ec[0] - 80 && p[1] > C[1] - 10 && (ia < 0 || p[1] < P0[ia][1])) ia = i })
+	const at = i => P0[(i + P0.length) % P0.length]
+	let iL = ia, iR = ia
+	for (let k = 1; k <= 10; k++) { if (at(ia - k)[1] > at(iL)[1]) iL = ia - k; if (at(ia + k)[1] > at(iR)[1]) iR = ia + k }
+	// the shell overhangs the notch: its outline skips the notch and spans the mouth
+	const P = ia < 0 ? P0 : P0.filter((_, i) => { const k = ((i - iL) % P0.length + P0.length) % P0.length; return k === 0 || k >= iR - iL })
+	const A = ia < 0 ? C : P0[ia], ML = at(iL), MR = at(iR)
+	const closest = (x, z) => { // nearest point on the shell outline and its distance
 		let m = Infinity, cx = x, cz = z
 		for (let i = 0; i < P.length; i++) {
 			const [x1, z1] = P[i], [x2, z2] = P[(i + 1) % P.length]
@@ -336,25 +344,49 @@ function hacShell(spec, proj, uNight) {
 		}
 		return [cx, cz, m]
 	}
-	const g2 = (u, c, w) => Math.exp(-(((u - c) / w) ** 2))
-	const crest = u => spec.h * Math.max(g2(u, 0.3, 0.2), 0.66 * g2(u, 0.7, 0.15), 0.5 * g2(u, 0.5, 0.22), 0.12 * (1 - u))
+	const toward = (p, q, d) => { const L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [p[0] + (q[0] - p[0]) * d / L, p[1] + (q[1] - p[1]) * d / L] }
+	const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1])
+	const segT = (p, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1]; return Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz))) }
+	const Hp = toward(Nc, A, 16) // horn
+	const ax = (() => { const L = dist(Wc, Ec); return [(Ec[0] - Wc[0]) / L, (Ec[1] - Wc[1]) / L] })() // seam direction
+	const Cp = toward(A, Nc, 26) // crest over the arch
+	const Wh = toward(Wc, Ec, 55), Eh = toward(Ec, Wc, 60)
+	const g2 = (d, w) => Math.exp(-((d / w) ** 2))
+	const smax = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.max(a, b) + h * h * k * 0.25 }
 	const smooth = (e0, e1, x) => { const t = Math.min(Math.max((x - e0) / (e1 - e0), 0), 1); return t * t * (3 - 2 * t) }
-	// height the shell's edge stands at: lifted over the glazed south front under the two waves
+	const roof = (x, z) => {
+		const p = [x, z]
+		const horn = spec.h * Math.exp(-((dist(p, Hp) / 30) ** 1.15))
+		const t = segT(p, Hp, Cp), q = [Hp[0] + (Cp[0] - Hp[0]) * t, Hp[1] + (Cp[1] - Hp[1]) * t]
+		const ridge = 0.66 * spec.h * g2(dist(p, q), 26) * (t > 0 ? 1 : 0)
+		const west = 26 * g2(dist(p, Wh), 42)
+		const east = 19 * g2(dist(p, Eh), 75)
+		return [horn, ridge, west, east, 12].reduce((m, v) => smax(m, v, 10))
+	}
+	// is an outline point on the south front (below the line from the west to the east corner, plus 12 m)?
+	const southness = (x, z) => {
+		const t = segT([x, z], Wc, Ec), y = Wc[1] + (Ec[1] - Wc[1]) * t
+		return smooth(-14, -4, z - y)
+	}
+	// height of the shell's edge: 0 where it meets the ground, raised over the glazed fronts
 	const lift = (x, z) => {
-		const u = Math.min(Math.max(((x - a[0]) * ax[0] + (z - a[1]) * ax[1]) / best, 0), 1)
-		const side = ((x - C[0]) * nrm[0] + (z - C[1]) * nrm[1]) // >0 south of the axis
-		const south = smooth(-5, 25, side)
-		return crest(u) * (0.5 * south + 0.1 * (1 - south)) * smooth(0.06, 0.2, u) * (1 - smooth(0.8, 0.95, u))
+		const p = [x, z], s = southness(x, z)
+		// the arch: the shell edge rises over the notch mouth and comes down to the ground either side
+		const x0 = ML[0] - 28, x1 = MR[0] + 10, u = Math.min(Math.max((x - x0) / (x1 - x0), 0), 1)
+		const arch = 0.62 * spec.h * Math.pow(Math.sin(Math.PI * u), 0.85) * (1 - 0.25 * u)
+		const wing = 10 * smooth(MR[0] + 5, MR[0] + 30, x) * (1 - smooth(Ec[0] - 40, Ec[0] - 8, x))
+		return s * Math.max(arch, wing)
 	}
 	const heightAt = (x, z, d) => {
-		const u = Math.min(Math.max(((x - a[0]) * ax[0] + (z - a[1]) * ax[1]) / best, 0), 1)
-		const e = lift(x, z)
-		return e + (crest(u) - e) * (1 - Math.exp(-d / 20))
+		const e = lift(x, z), H = Math.max(roof(x, z), e + 2)
+		const w = 9 + 13 * smooth(20, 70, dist([x, z], Hp)) // steep at the horn, rolling elsewhere
+		const r = Math.min(d / w, 1)
+		return e + (H - e) * Math.sqrt(1 - (1 - r) * (1 - r))
 	}
 	let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
 	for (const [x, z] of P) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z) }
 	// grid height field; vertices outside the outline are pulled onto it, so the edge follows OSM exactly
-	const step = 2.5
+	const step = 2
 	const nx = Math.ceil((maxX - minX) / step) + 2, nz = Math.ceil((maxZ - minZ) / step) + 2
 	const pos = new Float32Array(nx * nz * 3), ins = new Uint8Array(nx * nz), near = new Uint8Array(nx * nz)
 	for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
@@ -399,15 +431,19 @@ function hacShell(spec, proj, uNight) {
 	// glazed facade under the lifted edge: a wall along the outline from the ground to the shell edge,
 	// set 3 m inside so the shell overhangs it
 	const gp = [], gv = []
-	for (let i = 0; i < P.length; i++) {
-		const p0 = P[i], p1 = P[(i + 1) % P.length]
+	const wind = Math.sign(P0.reduce((s, p, k) => { const q = P0[(k + 1) % P0.length]; return s + p[0] * q[1] - q[0] * p[1] }, 0)) || 1
+	// glass top: just under the shell above that point (the notch walls sit under the overhang)
+	const shellAt = (x, z) => pointInRing([x, z], P) ? heightAt(x, z, closest(x, z)[2]) - 0.6 : lift(x, z)
+	for (let i = 0; i < P0.length; i++) {
+		const p0 = P0[i], p1 = P0[(i + 1) % P0.length]
 		const L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), n = Math.max(1, Math.ceil(L / 3))
+		const inN = [-(p1[1] - p0[1]) / L * wind, (p1[0] - p0[0]) / L * wind] // inward normal of this edge
 		for (let s = 0; s < n; s++) {
 			const A = [p0[0] + (p1[0] - p0[0]) * s / n, p0[1] + (p1[1] - p0[1]) * s / n]
 			const B = [p0[0] + (p1[0] - p0[0]) * (s + 1) / n, p0[1] + (p1[1] - p0[1]) * (s + 1) / n]
-			const hA = lift(A[0], A[1]), hB = lift(B[0], B[1])
+			const hA = shellAt(A[0], A[1]), hB = shellAt(B[0], B[1])
 			if (hA < 1.5 && hB < 1.5) continue
-			const inA = [A[0] + (C[0] - A[0]) * 0.03, A[1] + (C[1] - A[1]) * 0.03], inB = [B[0] + (C[0] - B[0]) * 0.03, B[1] + (C[1] - B[1]) * 0.03]
+			const inA = [A[0] + inN[0] * 3, A[1] + inN[1] * 3], inB = [B[0] + inN[0] * 3, B[1] + inN[1] * 3]
 			gp.push(inA[0], 0, inA[1], inB[0], 0, inB[1], inA[0], hA, inA[1], inB[0], 0, inB[1], inB[0], hB, inB[1], inA[0], hA, inA[1])
 			const ua = (s / n) * L, ub = ((s + 1) / n) * L
 			gv.push(ua, 0, ub, 0, ua, hA, ub, 0, ub, hB, ua, hA)
@@ -424,8 +460,8 @@ function hacShell(spec, proj, uNight) {
 		sh.fragmentShader = sh.fragmentShader
 			.replace('#include <common>', '#include <common>\nuniform float uNight; varying vec2 vG;')
 			.replace('#include <color_fragment>', `#include <color_fragment>
-				float frame = max(step(0.92, fract(vG.x / 3.0)), step(0.94, fract(vG.y / 4.5)));
-				diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.6, 0.65), frame * 0.35);`)
+				float frame = max(step(0.9, fract(vG.x / 2.0)), step(0.97, fract(vG.y / 6.0)));
+				diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.64, 0.68), frame * 0.45);`)
 			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 				// lit foyer behind the glass at night
 				totalEmissiveRadiance += vec3(1.0, 0.86, 0.62) * 0.55 * uNight * (1.0 - 0.5 * step(0.92, fract(vG.x / 3.0)));`)
@@ -436,37 +472,34 @@ function hacShell(spec, proj, uNight) {
 	return grp
 }
 
-// ---------- Crescent Hotel: an upright ring with an arch opening, standing on its OSM slab ----------
+// ---------- Crescent Hotel: a glass crescent standing on a banded podium ----------
 function crescentTower(spec, proj, uNight) {
 	const P = spec.ring.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
 	// slab axes from the footprint: long side = crescent width, short side = its depth
 	const e1 = [P[1][0] - P[0][0], P[1][1] - P[0][1]], e2 = [P[2][0] - P[1][0], P[2][1] - P[1][1]]
-	const [long, short] = Math.hypot(...e1) >= Math.hypot(...e2) ? [e1, e2] : [e2, e1]
+	let [long, short] = Math.hypot(...e1) >= Math.hypot(...e2) ? [e1, e2] : [e2, e1]
+	if (long[0] < 0) long = [-long[0], -long[1]] // local +x points east
 	const L = Math.hypot(...long), D = Math.hypot(...short)
-	// A closed ring on a podium: a thin band arcs over the top and down the left; the right side is a
-	// straight vertical slab; the arch-shaped opening starts above the podium (after the architect's renders).
-	const R = spec.h / 2, sx = L / 2 / R // stretch sideways to the slab's length
-	// opening, fitted to the renders (units of R, circle centre at (0, 1)): an elliptical arch whose
-	// left side curves down to the podium roof, cut on the right by the slab's straight face
-	const cx = 0, cy = 0.75, rx = 0.6, ry = 0.63, holeBottom = 0.36, slabX = 0.41
-	const N = 96
+	// Seen from the sea (photos): the outline is a tall half-ellipse standing on the podium; the opening
+	// is a narrower ellipse pushed east, so the west leg is thick, a band arcs over the top and the east
+	// leg is a thin sliver. Opening proportions measured from a photo, in fractions of the width.
+	const H = spec.h, POD = 24, W2 = L / 2, HR = H - POD
+	const xi = W2 * 0.51, rxi = W2 * 0.37, ryi = HR * 0.62
+	const N = 120
 	const shape = new THREE.Shape()
-	for (let i = 0; i <= N; i++) { const a = (i / N) * 2 * Math.PI; const x = R * Math.sin(a) * sx, y = R - R * Math.cos(a); i ? shape.lineTo(x, y) : shape.moveTo(x, y) }
-	// angle t from straight up, clockwise: x = cx + rx sin t, y = cy + ry cos t
-	const t0 = -Math.acos((holeBottom - cy) / ry), t1 = Math.asin((slabX - cx) / rx)
+	shape.moveTo(-W2, 0)
+	for (let i = 0; i <= N; i++) { const a = Math.PI - (i / N) * Math.PI; shape.lineTo(W2 * Math.cos(a), POD + HR * Math.sin(a)) }
+	shape.lineTo(W2, 0)
+	shape.lineTo(-W2, 0)
 	const hole = new THREE.Path()
-	for (let i = 0; i <= N; i++) {
-		const t = t0 + ((t1 - t0) * i) / N
-		// mirrored so the slab sits on the east side, as seen from the city (north) in the renders
-		const x = -R * (cx + rx * Math.sin(t)) * sx, y = R * (cy + ry * Math.cos(t))
-		i ? hole.lineTo(x, y) : hole.moveTo(x, y)
-	}
-	hole.lineTo(-R * slabX * sx, R * holeBottom)
+	hole.moveTo(xi - rxi, POD - 4)
+	for (let i = 0; i <= N; i++) { const a = Math.PI - (i / N) * Math.PI; hole.lineTo(xi + rxi * Math.cos(a), POD + ryi * Math.sin(a)) }
+	hole.lineTo(xi + rxi, POD - 4)
 	hole.closePath()
 	shape.holes.push(hole)
 	const g = new THREE.ExtrudeGeometry(shape, { depth: D, bevelEnabled: false, curveSegments: 1 })
 	g.translate(0, 0, -D / 2)
-	const mat = new THREE.MeshStandardMaterial({ color: 0xb4c6d4, metalness: 0.35, roughness: 0.22, envMapIntensity: 1.0 })
+	const mat = new THREE.MeshStandardMaterial({ color: 0x3e5368, metalness: 0.65, roughness: 0.1, envMapIntensity: 1.2 })
 	mat.onBeforeCompile = sh => {
 		sh.uniforms.uNight = uNight
 		sh.vertexShader = sh.vertexShader
@@ -474,9 +507,15 @@ function crescentTower(spec, proj, uNight) {
 			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = position; vLN = objectNormal;')
 		sh.fragmentShader = sh.fragmentShader
 			.replace('#include <common>', '#include <common>\nuniform float uNight; varying vec3 vL; varying vec3 vLN;')
+			.replace('#include <color_fragment>', `#include <color_fragment>
+				{
+					// glass faces: a fine grid of panels; the curved edges are a silver frame
+					float face = step(0.7, abs(vLN.z));
+					float grid = max(step(0.9, fract(vL.x / 1.8)), step(0.88, fract(vL.y / 3.6)));
+					diffuseColor.rgb = mix(vec3(0.72, 0.75, 0.78), diffuseColor.rgb * (1.0 + 0.45 * grid), face);
+				}`)
 			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 				{
-					// floors and window bays on the glass faces; the curved edges stay dark
 					float face = step(0.7, abs(vLN.z));
 					float row = step(0.3, fract(vL.y / 3.6)) * step(fract(vL.y / 3.6), 0.85);
 					float col = step(0.2, fract(vL.x / 3.0));
@@ -490,11 +529,33 @@ function crescentTower(spec, proj, uNight) {
 	const C = P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0])
 	m.position.set(C[0], 0, C[1])
 	m.rotation.y = Math.atan2(-long[1], long[0]) // local x along the slab
-	const tips = [new THREE.Vector3(0, spec.h + 1, 0).add(m.position)]
-	// low curved podium wrapping the base, as in the renders
-	const pod = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 18, 48), new THREE.MeshStandardMaterial({ color: 0xe9ecef, roughness: 0.5 }))
-	pod.scale.set(L * 0.6, 1, D * 2.2)
-	pod.position.y = 9
+	const tips = [new THREE.Vector3(0, H + 1, 0).applyMatrix4(new THREE.Matrix4().makeRotationY(m.rotation.y)).add(m.position)]
+	// podium: a long stadium-shaped block, white floor slabs between dark glass (photos)
+	const PL = L * 1.12, PW = D * 2.1, pr = PW / 2
+	const ps = new THREE.Shape()
+	ps.moveTo(-PL / 2 + pr, -pr)
+	ps.lineTo(PL / 2 - pr, -pr)
+	ps.absarc(PL / 2 - pr, 0, pr, -Math.PI / 2, Math.PI / 2, false)
+	ps.lineTo(-PL / 2 + pr, pr)
+	ps.absarc(-PL / 2 + pr, 0, pr, Math.PI / 2, Math.PI * 1.5, false)
+	const pg = new THREE.ExtrudeGeometry(ps, { depth: POD, bevelEnabled: false, curveSegments: 24 })
+	pg.rotateX(-Math.PI / 2)
+	const pm = new THREE.MeshStandardMaterial({ color: 0x24303c, metalness: 0.5, roughness: 0.15, envMapIntensity: 1.0 })
+	pm.onBeforeCompile = sh => {
+		sh.uniforms.uNight = uNight
+		sh.vertexShader = sh.vertexShader
+			.replace('#include <common>', '#include <common>\nvarying float vY; varying float vNY;')
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvY = position.y; vNY = objectNormal.y;')
+		sh.fragmentShader = sh.fragmentShader
+			.replace('#include <common>', '#include <common>\nuniform float uNight; varying float vY; varying float vNY;')
+			.replace('#include <color_fragment>', `#include <color_fragment>
+				float slab = step(0.78, fract(vY / 4.8)) * step(abs(vNY), 0.5);
+				float roof = step(0.5, vNY);
+				diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.93, 0.92), max(slab, roof * 0.85));`)
+			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+				totalEmissiveRadiance += (1.0 - step(0.78, fract(vY / 4.8))) * step(abs(vNY), 0.5) * vec3(1.0, 0.82, 0.58) * 0.5 * uNight;`)
+	}
+	const pod = new THREE.Mesh(pg, pm)
 	pod.castShadow = true; pod.receiveShadow = true
 	m.add(pod)
 	return { mesh: m, tips }
