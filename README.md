@@ -10,7 +10,7 @@ A 3D model of Baku that runs on the real clock and the real weather: sun positio
 
 - **City:** about 19,700 buildings, the road network, parks and trees, the Caspian coastline and Baku Bay, all from OpenStreetMap.
 - **Flame Towers:** lofted from their real footprints, with a procedural fire facade after dark.
-- **Landmarks:** TV Tower, the National Flag Square flagpole (flag follows the real wind), Baku Eye, Crystal Hall's LED facade, the Heydar Aliyev Center, the Crescent Hotel ring, aviation lights on tall roofs. Positions and outlines are OSM; the shapes are hand-modelled approximations.
+- **Landmarks:** TV Tower, the National Flag Square flagpole (flag follows the real wind), Baku Eye, Crystal Hall's LED facade, the Heydar Aliyev Center, the Crescent Hotel ring, the Maiden Tower (drum, buttress and window slits from the Maiden Tower simulator), aviation lights on tall roofs. The Flame Towers rise sheer on the sides facing each other and sweep in on the outside, with a glass curtain wall by day and the LED fire at night; the Heydar Aliyev Center's roof peaks at the west end, with a second wave and a glazed south front. Positions and outlines are OSM; the shapes are hand-modelled approximations.
 - **Surfaces:** procedural (no texture files) facades with windows, floor slabs, shopfronts and glass curtain walls on towers; rooftop AC units, stair housings and water tanks; textured ground, parks and asphalt; a sea whose chop follows the real wind.
 - **Light trails:** every bus and train leaves a fading streak along its route in its line colour, glowing at night.
 - **Buses:** about 160 routes from OpenStreetMap. Positions are simulated, not a live feed.
@@ -64,6 +64,7 @@ Untagged buildings (most of them) get a height estimated from footprint size. Th
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0.
 - Weather data by [Open-Meteo.com](https://open-meteo.com), CC BY 4.0.
+- Maiden Tower geometry from Ramin Nəsrəddinzadə's [Maiden Tower simulator](https://github.com/nasraddinzade/maiden-tower-simulator) ([live](https://maiden-tower-simulator.vercel.app)): code Apache-2.0, dimensional data CC BY 4.0. Exported with its own `buildShellGeometry()` by `scripts/build_maiden_tower.ts`; placed at a drum centre fitted to the OSM outline.
 - Built with [three.js](https://threejs.org), [SunCalc](https://github.com/mourner/suncalc) and [earcut](https://github.com/mapbox/earcut).
 - Inspired by real-time city visualizations such as [Mini Tokyo 3D](https://github.com/nagix/mini-tokyo-3d).
 

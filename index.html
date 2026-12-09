@@ -32,6 +32,8 @@
 		#follow[hidden] { display: none; }
 		#follow button { flex: 1; font: inherit; font-size: 11px; color: #9fb3c6; background: #0c131c; border: 1px solid #1d2a38; border-radius: 5px; padding: 4px 0; cursor: pointer; }
 		#hint { margin-top: 6px; font-size: 12px; color: #8196aa; }
+		#credits { margin-top: 8px; font-size: 12px; line-height: 1.4; color: #8196aa; }
+		#credits a { color: #a9bccd; }
 		#loading { position: absolute; inset: 0; display: grid; place-items: center; z-index: 3; color: #5f7488; }
 	</style>
 </head>
@@ -64,6 +66,7 @@
 			<button id="unfollow" title="Esc">stop following</button>
 		</div>
 		<div id="hint">click a bus or train to follow it</div>
+		<div id="credits">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · weather <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · Maiden Tower model: <a href="https://github.com/nasraddinzade/maiden-tower-simulator" target="_blank" rel="noopener">Ramin Nəsrəddinzadə</a></div>
 	</div>
 
 	<script type="importmap">
@@ -86,8 +89,8 @@
 		import { createCinematic } from './src/cinematic.mjs?v=4'
 		import { buildRoadSurfaces, buildGreen, buildTrees } from './src/groundLayers.mjs?v=4'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
-		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=3'
-		import { buildLandmarks, makeLandmarkFilter } from './src/landmarks.mjs?v=8'
+		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=5'
+		import { buildLandmarks, makeLandmarkFilter } from './src/landmarks.mjs?v=12'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=1'
 		import { detailGround, detailGrass, detailRoads, detailSea, FACADE_DAY, buildRoofClutter } from './src/surfaceDetail.mjs?v=2'
@@ -227,7 +230,7 @@
 			fetch('./data/metro.json').then(r => r.json()),
 			fetch('./data/roads.json').then(r => r.json()),
 			fetch('./data/green.json').then(r => r.json()),
-			fetch('./data/landmarks.json?v=2').then(r => r.json()),
+			fetch('./data/landmarks.json?v=3').then(r => r.json()),
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] }))
 		])

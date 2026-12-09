@@ -106,10 +106,27 @@ const NOISE = `
 
 // Loft the real OSM footprint up to a flame tip: each level is the footprint scaled toward an anchor
 // pulled slightly toward the trio's centre, so the inner faces stay upright and the outer faces curve in.
+function flameAnchor(P, C, groupCentre) {
+	let near = P[0], nd = Infinity
+	for (const p of P) { const d = Math.hypot(p[0] - groupCentre[0], p[1] - groupCentre[1]); if (d < nd) { nd = d; near = p } }
+	return [near[0] + (C[0] - near[0]) * 0.22, near[1] + (C[1] - near[1]) * 0.22]
+}
+
+// tip of each Flame Tower in world space (for its aviation light), same geometry as buildFlameTowers
+export function flameTips(towers, proj) {
+	const Ps = towers.map(b => b.r.slice(0, -1).map(([lon, lat]) => proj(lon, lat)))
+	const cents = Ps.map(P => P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0]))
+	const G = cents.reduce((a, c) => [a[0] + c[0] / cents.length, a[1] + c[1] / cents.length], [0, 0])
+	return towers.map((b, i) => { const A = flameAnchor(Ps[i], cents[i], G); return new THREE.Vector3(A[0], b.h * 1.05 + 1, A[1]) })
+}
+
 function flameGeometry(ring, H, groupCentre, proj) {
 	const P = ring.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
 	const C = P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0])
-	const A = [C[0] + (groupCentre[0] - C[0]) * 0.3, C[1] + (groupCentre[1] - C[1]) * 0.3]
+	// The flame's tip sits above the side facing the other two towers: that face rises almost sheer
+	// and the outer face sweeps in to meet it. Anchor = footprint vertex nearest the group centre,
+	// pulled a little back toward the tower's own centre so the tip isn't a knife edge.
+	const A = flameAnchor(P, C, groupCentre)
 	// perimeter parameter for the facade pattern
 	const per = [0]
 	for (let j = 1; j <= P.length; j++) { const a = P[j - 1], b = P[j % P.length]; per.push(per[j - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])) }
@@ -118,7 +135,8 @@ function flameGeometry(ring, H, groupCentre, proj) {
 	const pos = [], aT = [], aU = [], idx = []
 	for (let i = 0; i <= LV; i++) {
 		const t = i / LV
-		const s = Math.max(Math.pow(Math.cos(t * Math.PI / 2), 0.7) * (1 + 0.1 * Math.sin(Math.PI * t)), 0.004)
+		// bulge out a little through the lower third, then sweep in to the tip
+		const s = Math.max(Math.pow(Math.cos(t * Math.PI / 2), 0.85) * (1 + 0.16 * Math.sin(Math.PI * t * 1.2)), 0.004)
 		for (let j = 0; j < n; j++) {
 			const p = P[j % P.length]
 			pos.push(A[0] + (p[0] - A[0]) * s, t * H, A[1] + (p[1] - A[1]) * s)
@@ -162,6 +180,15 @@ export function buildFlameTowers(towers, proj, uNight, uTime) {
 			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvT = aT; vU = aU;')
 		sh.fragmentShader = sh.fragmentShader
 			.replace('#include <common>', '#include <common>\nuniform float uNight; uniform float uTime; varying float vT; varying float vU;\n' + NOISE)
+			.replace('#include <color_fragment>', `#include <color_fragment>
+				{
+					// curtain wall by day: a light spandrel band every floor, fine mullions
+					float fl = fract(vT * 44.0);
+					float band = smoothstep(0.80, 0.86, fl) * (1.0 - smoothstep(0.96, 1.0, fl));
+					float mull = step(0.93, fract(vU * 110.0));
+					diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.38, 0.46), band * 0.55);
+					diffuseColor.rgb *= 1.0 + 0.35 * mull;
+				}`)
 			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 				{
 					// rising fire: domain-warped fbm scrolling upward, thinning toward the tip

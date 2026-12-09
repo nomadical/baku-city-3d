@@ -1,6 +1,7 @@
 // Landmarks: hand-made models placed on real OSM positions/footprints (data/landmarks.json):
 // TV Tower, National Flag Square flagpole + flag, Baku Eye, Crystal Hall LED facade,
 // Heydar Aliyev Center shell, and blinking aviation lights on tall buildings.
+import { isFlameTower, flameTips } from './nightLayers.mjs?v=5'
 import * as THREE from 'three'
 
 const DEG = Math.PI / 180
@@ -20,8 +21,55 @@ const ringCentroid = r => {
 
 // buildings whose generic extrusion is replaced by a landmark model
 export function makeLandmarkFilter(doc) {
-	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent].filter(Boolean).map(x => x.ring)
+	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent, doc.maidenTower].filter(Boolean).map(x => x.ring)
 	return b => rings.some(r => pointInRing(ringCentroid(b.r), r))
+}
+
+// ---------- Maiden Tower: geometry from the Maiden Tower simulator ----------
+// Drum, buttress, raised entrance and window slits as built by Ramin Nəsrəddinzadə's
+// maiden-tower-simulator (Apache-2.0 / data CC BY 4.0), packed by scripts/build_maiden_tower.ts.
+// Loaded asynchronously; the mesh joins the group when it arrives.
+function maidenTower(spec, proj, uNight, url) {
+	const holder = new THREE.Group()
+	const [x, z] = proj(spec.at[0], spec.at[1])
+	holder.position.set(x, 0, z)
+	const mat = new THREE.MeshStandardMaterial({ color: 0x9c7c55, roughness: 0.95, metalness: 0 })
+	mat.onBeforeCompile = sh => {
+		sh.uniforms.uNight = uNight
+		sh.vertexShader = sh.vertexShader
+			.replace('#include <common>', '#include <common>\nvarying vec3 vLP;')
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLP = position;')
+		sh.fragmentShader = sh.fragmentShader
+			.replace('#include <common>', '#include <common>\nuniform float uNight; varying vec3 vLP;')
+			.replace('#include <color_fragment>', `#include <color_fragment>
+				{
+					// coursed limestone: 0.35 m courses, staggered joints, stone-to-stone tone variation
+					float course = floor(vLP.y / 0.35);
+					float ang = atan(vLP.z, vLP.x) * 8.25;
+					float stone = floor(ang / 0.7 + fract(course * 0.5) * 0.5 + 0.0);
+					float tone = fract(sin(course * 12.9898 + stone * 78.233) * 43758.5453);
+					float joint = max(step(fract(vLP.y / 0.35), 0.06), step(fract(ang / 0.7 + fract(course * 0.5) * 0.5), 0.04));
+					diffuseColor.rgb *= mix(0.86, 1.08, tone) * (1.0 - 0.28 * joint);
+				}`)
+			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+				// floodlit from the ground at night: warm, fading upward
+				totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * diffuseColor.rgb * (0.55 - 0.3 * clamp(vLP.y / 30.0, 0.0, 1.0)) * uNight;`)
+	}
+	fetch(url).then(r => r.arrayBuffer()).then(buf => {
+		const dv = new DataView(buf)
+		if (String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== 'MTW1') throw new Error('maiden_tower.bin: bad header')
+		const n = dv.getUint32(4, true)
+		const P = new Int16Array(buf, 8, n * 3), N = new Int8Array(buf, 8 + n * 6, n * 3)
+		const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3)
+		for (let i = 0; i < n * 3; i++) { pos[i] = P[i] / 1000; nor[i] = N[i] / 127 }
+		const g = new THREE.BufferGeometry()
+		g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+		g.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
+		const m = new THREE.Mesh(g, mat)
+		m.castShadow = true; m.receiveShadow = true
+		holder.add(m)
+	}).catch(e => console.warn('Maiden Tower model not loaded:', e.message))
+	return holder
 }
 
 // ---------- TV Tower ----------
@@ -219,62 +267,126 @@ function crystalHall(spec, proj, uNight, uTime) {
 
 // ---------- Heydar Aliyev Center: one flowing shell over the footprint ----------
 function hacShell(spec, proj, uNight) {
+	// Heydar Aliyev Center (Zaha Hadid). OSM has only the outline, so the roof is modelled from photos:
+	// the shell peaks near the west end (spec.h, 74 m), dips, rises to a lower second wave, and sweeps
+	// down into the plaza at the east end. Along the south front it lifts off the ground over a tall
+	// glazed facade; elsewhere it meets the ground. Shape is an approximation, not survey data.
 	const P = spec.ring.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
-	// long axis of the footprint: the roof sweeps up toward one end
 	let a = P[0], b = P[0], best = 0
 	for (const p of P) for (const q of P) { const d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d > best) { best = d; a = p; b = q } }
+	if (b[0] < a[0]) [a, b] = [b, a] // a = west end, b = east end
 	const ax = [(b[0] - a[0]) / best, (b[1] - a[1]) / best]
-	let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
-	for (const [x, z] of P) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z) }
-	const distToEdge = (x, z) => {
-		let m = Infinity
+	const nrm = [-ax[1], ax[0]] // points south-ish (+z) when ax points east
+	const C = P.reduce((s, p) => [s[0] + p[0] / P.length, s[1] + p[1] / P.length], [0, 0])
+	const closest = (x, z) => { // nearest point on the outline and its distance
+		let m = Infinity, cx = x, cz = z
 		for (let i = 0; i < P.length; i++) {
 			const [x1, z1] = P[i], [x2, z2] = P[(i + 1) % P.length]
 			const dx = x2 - x1, dz = z2 - z1, L2 = dx * dx + dz * dz || 1
 			const t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / L2))
-			m = Math.min(m, Math.hypot(x - x1 - dx * t, z - z1 - dz * t))
+			const px = x1 + dx * t, pz = z1 + dz * t, d = Math.hypot(x - px, z - pz)
+			if (d < m) { m = d; cx = px; cz = pz }
 		}
-		return m
+		return [cx, cz, m]
 	}
-	// height field on a regular grid: smooth everywhere, edge snaps to the ground
-	const step = 3
-	const nx = Math.ceil((maxX - minX) / step) + 1, nz = Math.ceil((maxZ - minZ) / step) + 1
-	const pos = new Float32Array(nx * nz * 3), ins = new Uint8Array(nx * nz)
+	const g2 = (u, c, w) => Math.exp(-(((u - c) / w) ** 2))
+	const crest = u => spec.h * Math.max(g2(u, 0.3, 0.2), 0.66 * g2(u, 0.7, 0.15), 0.5 * g2(u, 0.5, 0.22), 0.12 * (1 - u))
+	const smooth = (e0, e1, x) => { const t = Math.min(Math.max((x - e0) / (e1 - e0), 0), 1); return t * t * (3 - 2 * t) }
+	// height the shell's edge stands at: lifted over the glazed south front under the two waves
+	const lift = (x, z) => {
+		const u = Math.min(Math.max(((x - a[0]) * ax[0] + (z - a[1]) * ax[1]) / best, 0), 1)
+		const side = ((x - C[0]) * nrm[0] + (z - C[1]) * nrm[1]) // >0 south of the axis
+		const south = smooth(-5, 25, side)
+		return crest(u) * (0.5 * south + 0.1 * (1 - south)) * smooth(0.06, 0.2, u) * (1 - smooth(0.8, 0.95, u))
+	}
+	const heightAt = (x, z, d) => {
+		const u = Math.min(Math.max(((x - a[0]) * ax[0] + (z - a[1]) * ax[1]) / best, 0), 1)
+		const e = lift(x, z)
+		return e + (crest(u) - e) * (1 - Math.exp(-d / 20))
+	}
+	let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+	for (const [x, z] of P) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z) }
+	// grid height field; vertices outside the outline are pulled onto it, so the edge follows OSM exactly
+	const step = 2.5
+	const nx = Math.ceil((maxX - minX) / step) + 2, nz = Math.ceil((maxZ - minZ) / step) + 2
+	const pos = new Float32Array(nx * nz * 3), ins = new Uint8Array(nx * nz), near = new Uint8Array(nx * nz)
 	for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-		const x = minX + i * step, z = minZ + j * step, k = j * nx + i
+		let x = minX - step / 2 + i * step, z = minZ - step / 2 + j * step
+		const k = j * nx + i
 		const inside = pointInRing([x, z], P)
 		ins[k] = inside ? 1 : 0
-		const along = Math.min(Math.max(((x - a[0]) * ax[0] + (z - a[1]) * ax[1]) / best, 0), 1)
-		const rise = inside ? 1 - Math.exp(-distToEdge(x, z) / 22) : 0
-		pos[k * 3] = x; pos[k * 3 + 1] = spec.h * rise * (0.35 + 0.65 * Math.pow(along, 1.4)); pos[k * 3 + 2] = z
+		const [cx, cz, d] = closest(x, z)
+		if (!inside) { x = cx; z = cz }
+		pos[k * 3] = x; pos[k * 3 + 1] = inside ? heightAt(x, z, d) : lift(x, z); pos[k * 3 + 2] = z
 	}
 	const tris = []
 	for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
 		const k = j * nx + i, q = [k, k + 1, k + nx, k + nx + 1]
 		if (!q.some(v => ins[v])) continue
-		// +z is south in this projection: (k, k+nx, k+1) winds counter-clockwise seen from above
 		tris.push(k, k + nx, k + 1, k + 1, k + nx, k + nx + 1)
 	}
 	const g = new THREE.BufferGeometry()
 	g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
 	g.setIndex(tris)
 	g.computeVertexNormals()
-	const mat = new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.28, metalness: 0.0, envMapIntensity: 0.8 })
+	const mat = new THREE.MeshStandardMaterial({ color: 0xf2f2ef, roughness: 0.22, metalness: 0.0, envMapIntensity: 0.9, side: THREE.DoubleSide })
 	mat.onBeforeCompile = sh => {
 		sh.uniforms.uNight = uNight
 		sh.vertexShader = sh.vertexShader
-			.replace('#include <common>', '#include <common>\nvarying float vH;')
-			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvH = position.y;')
+			.replace('#include <common>', '#include <common>\nvarying vec3 vW;')
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position;')
 		sh.fragmentShader = sh.fragmentShader
-			.replace('#include <common>', '#include <common>\nuniform float uNight; varying float vH;')
+			.replace('#include <common>', '#include <common>\nuniform float uNight; varying vec3 vW;')
+			.replace('#include <color_fragment>', `#include <color_fragment>
+				// GFRC panel seams running along the building, a finer cross joint
+				float along = dot(vW.xz, vec2(${ax[0].toFixed(4)}, ${ax[1].toFixed(4)}));
+				float seam = max(step(0.93, fract(vW.y / 2.2 + along * 0.004)), step(0.97, fract(along / 6.0)));
+				diffuseColor.rgb *= 1.0 - 0.12 * seam;`)
 			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-				// floodlit white with faint panel seams following the curve
-				float seam = 1.0 - 0.35 * smoothstep(0.9, 1.0, fract(vH / 3.0));
-				totalEmissiveRadiance += vec3(0.75, 0.8, 0.9) * (0.25 + 0.35 * smoothstep(0.0, ${spec.h.toFixed(1)}, vH)) * seam * uNight;`)
+				// floodlit white at night, brighter up the waves
+				totalEmissiveRadiance += vec3(0.75, 0.8, 0.9) * (0.22 + 0.35 * smoothstep(0.0, ${spec.h.toFixed(1)}, vW.y)) * uNight;`)
 	}
-	const m = new THREE.Mesh(g, mat)
-	m.castShadow = true; m.receiveShadow = true
-	return m
+	const shell = new THREE.Mesh(g, mat)
+	shell.castShadow = true; shell.receiveShadow = true
+
+	// glazed facade under the lifted edge: a wall along the outline from the ground to the shell edge,
+	// set 3 m inside so the shell overhangs it
+	const gp = [], gv = []
+	for (let i = 0; i < P.length; i++) {
+		const p0 = P[i], p1 = P[(i + 1) % P.length]
+		const L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), n = Math.max(1, Math.ceil(L / 3))
+		for (let s = 0; s < n; s++) {
+			const A = [p0[0] + (p1[0] - p0[0]) * s / n, p0[1] + (p1[1] - p0[1]) * s / n]
+			const B = [p0[0] + (p1[0] - p0[0]) * (s + 1) / n, p0[1] + (p1[1] - p0[1]) * (s + 1) / n]
+			const hA = lift(A[0], A[1]), hB = lift(B[0], B[1])
+			if (hA < 1.5 && hB < 1.5) continue
+			const inA = [A[0] + (C[0] - A[0]) * 0.03, A[1] + (C[1] - A[1]) * 0.03], inB = [B[0] + (C[0] - B[0]) * 0.03, B[1] + (C[1] - B[1]) * 0.03]
+			gp.push(inA[0], 0, inA[1], inB[0], 0, inB[1], inA[0], hA, inA[1], inB[0], 0, inB[1], inB[0], hB, inB[1], inA[0], hA, inA[1])
+			const ua = (s / n) * L, ub = ((s + 1) / n) * L
+			gv.push(ua, 0, ub, 0, ua, hA, ub, 0, ub, hB, ua, hA)
+		}
+	}
+	const gg = new THREE.BufferGeometry()
+	gg.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3))
+	gg.setAttribute('uv', new THREE.Float32BufferAttribute(gv, 2))
+	gg.computeVertexNormals()
+	const glassMat = new THREE.MeshStandardMaterial({ color: 0x1c2733, roughness: 0.08, metalness: 0.6, envMapIntensity: 1.2, side: THREE.DoubleSide })
+	glassMat.onBeforeCompile = sh => {
+		sh.uniforms.uNight = uNight
+		sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vG;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvG = uv;')
+		sh.fragmentShader = sh.fragmentShader
+			.replace('#include <common>', '#include <common>\nuniform float uNight; varying vec2 vG;')
+			.replace('#include <color_fragment>', `#include <color_fragment>
+				float frame = max(step(0.92, fract(vG.x / 3.0)), step(0.94, fract(vG.y / 4.5)));
+				diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.6, 0.65), frame * 0.35);`)
+			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+				// lit foyer behind the glass at night
+				totalEmissiveRadiance += vec3(1.0, 0.86, 0.62) * 0.55 * uNight * (1.0 - 0.5 * step(0.92, fract(vG.x / 3.0)));`)
+	}
+	const glass = new THREE.Mesh(gg, glassMat)
+	const grp = new THREE.Group()
+	grp.add(shell, glass)
+	return grp
 }
 
 // ---------- Crescent Hotel: an upright ring with an arch opening, standing on its OSM slab ----------
@@ -365,12 +477,13 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime) {
 	// tolerate a stale cached landmarks.json without this entry
 	const cres = doc.crescent ? crescentTower(doc.crescent, proj, uNight) : { tips: [] }
 	if (cres.mesh) group.add(cres.mesh)
+	if (doc.maidenTower) group.add(maidenTower(doc.maidenTower, proj, uNight, new URL('../data/models/maiden_tower.bin?v=1', import.meta.url)))
 
 	// obstruction lights: TV tower (tip + pod), flagpole, every roof above 75 m
-	const tops = [tv.top, ...tv.extra, fp.top, ...cres.tips]
+	const tops = [tv.top, ...tv.extra, fp.top, ...cres.tips, ...flameTips(buildings.filter(isFlameTower), proj)]
 	const isModel = makeLandmarkFilter(doc)
 	for (const b of buildings) {
-		if (b.h < 75 || isModel(b)) continue
+		if (b.h < 75 || isModel(b) || isFlameTower(b)) continue
 		const [lon, lat] = ringCentroid(b.r)
 		const [x, z] = proj(lon, lat)
 		tops.push(new THREE.Vector3(x, b.h + 1.5, z))

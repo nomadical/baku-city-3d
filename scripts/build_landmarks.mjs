@@ -1,6 +1,6 @@
 // build_landmarks.mjs — the few OSM objects that get hand-made models -> data/landmarks.json
 //
-//   osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 \
+//   osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 \
 //     -o raw/landmarks.osm.pbf --overwrite
 //   osmium export raw/landmarks.osm.pbf -f geojson -a type,id -o raw/landmarks.geojson --overwrite
 //   node scripts/build_landmarks.mjs raw/landmarks.geojson data/landmarks.json
@@ -17,6 +17,25 @@ const outer = f => f.geometry.coordinates[0][0].map(([x, y]) => [r6(x), r6(y)])
 const centroid = ring => {
 	const n = ring.length - 1
 	return ring.slice(0, n).reduce((a, p) => [a[0] + p[0] / n, a[1] + p[1] / n], [0, 0]).map(r6)
+}
+// least-squares circle through the outline's vertices near radius R (algebraic Kasa fit, two passes)
+function fitDrum(ring, R) {
+	const kx = Math.cos(40.37 * Math.PI / 180) * 111320, ky = 110540
+	let [cx, cy] = centroid(ring)
+	for (let pass = 0; pass < 3; pass++) {
+		const pts = ring.slice(0, -1).map(([lon, lat]) => [(lon - cx) * kx, (lat - cy) * ky]).filter(([x, y]) => Math.abs(Math.hypot(x, y) - R) < (pass ? 1.5 : 4))
+		if (pts.length < 4) break
+		// solve x^2+y^2 + D x + E y + F = 0
+		let Sxx = 0, Sxy = 0, Syy = 0, Sx = 0, Sy = 0, Sz = 0, Sxz = 0, Syz = 0, n = pts.length
+		for (const [x, y] of pts) { const z = x * x + y * y; Sxx += x * x; Sxy += x * y; Syy += y * y; Sx += x; Sy += y; Sz += z; Sxz += x * z; Syz += y * z }
+		const A = [[Sxx, Sxy, Sx], [Sxy, Syy, Sy], [Sx, Sy, n]], B = [-Sxz, -Syz, -Sz]
+		const det = m => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+		const d0 = det(A), col = (i) => A.map((row, r) => row.map((v, c) => c === i ? B[r] : v))
+		const D = det(col(0)) / d0, E = det(col(1)) / d0
+		cx += -D / 2 / kx; cy += -E / 2 / ky
+		console.log('maiden drum fit pass', pass, 'points', n, 'radius', Math.sqrt(D * D / 4 + E * E / 4 - det(col(2)) / d0).toFixed(2))
+	}
+	return [r6(cx), r6(cy)]
 }
 const point = f => f.geometry.coordinates.map(r6)
 
@@ -36,6 +55,9 @@ const out = {
 	heydarAliyevCenter: { ring: outer(pick('relation', 19380164)), h: 74 },
 	// Crescent Hotel (Crescent Development): OSM has only a square outline; the tower is an upright
 	// crescent facing the bay. OSM height 166 m.
+	// Maiden Tower: the drum centre fitted to the OSM outline (the buttress vertices are left out),
+	// for the model built from nasraddinzade/maiden-tower-simulator. Drum radius 8.25 m.
+	maidenTower: (() => { const f = pick('way', 299418016, 'MultiPolygon'); const ring = outer(f); return { ring, at: fitDrum(ring, 8.25) } })(),
 	crescent: (() => { const f = pick('way', 901738189, 'MultiPolygon'); return { ring: outer(f), at: centroid(outer(f)), h: +f.properties.height || 166 } })(),
 }
 fs.writeFileSync(outPath, JSON.stringify(out))
