@@ -1,0 +1,187 @@
+// Night layers: street lights from the OSM road network, and the Flame Towers with their LED fire facade.
+import * as THREE from 'three'
+
+// ---------- street lights ----------
+// rank 0 motorway/trunk, 1 primary, 2 secondary/tertiary, 3 residential
+const RANK_GLOW = [1.0, 0.85, 0.6, 0.3]
+const LAMP_SPACING = [26, 30, 34, 46]
+const SODIUM = new THREE.Color(1.0, 0.56, 0.22), LED = new THREE.Color(1.0, 0.86, 0.66)
+
+export function buildStreetLights(doc, proj, uNight) {
+	const group = new THREE.Group()
+	const lp = [], lc = [], pp = [], pc = [], ps = []
+	let seed = 1
+	const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+	for (const r of doc.roads) {
+		const P = r.p.map(([lon, lat]) => proj(lon, lat))
+		const base = r.k <= 1 ? SODIUM : LED
+		const g = RANK_GLOW[r.k]
+		const spacing = LAMP_SPACING[r.k]
+		let carry = rnd() * spacing
+		for (let i = 1; i < P.length; i++) {
+			const [x1, z1] = P[i - 1], [x2, z2] = P[i]
+			lp.push(x1, 0.6, z1, x2, 0.6, z2)
+			lc.push(base.r * g, base.g * g, base.b * g, base.r * g, base.g * g, base.b * g)
+			const L = Math.hypot(x2 - x1, z2 - z1)
+			let d = carry
+			while (d < L) {
+				const t = d / L
+				pp.push(x1 + (x2 - x1) * t, 7, z1 + (z2 - z1) * t)
+				const j = 0.85 + rnd() * 0.3
+				pc.push(base.r * j, base.g * j, base.b * j)
+				ps.push(r.k <= 1 ? 14 : r.k === 2 ? 11 : 8)
+				d += spacing
+			}
+			carry = d - L
+		}
+	}
+	// glowing road surface
+	const lg = new THREE.BufferGeometry()
+	lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3))
+	lg.setAttribute('color', new THREE.Float32BufferAttribute(lc, 3))
+	const roadMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 })
+	const roadLines = new THREE.LineSegments(lg, roadMat)
+	roadLines.renderOrder = 1
+	group.add(roadLines)
+
+	// lamp heads: soft additive sprites, world-sized but never smaller than ~1.6 px so the grid survives at altitude
+	const pg = new THREE.BufferGeometry()
+	pg.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3))
+	pg.setAttribute('color', new THREE.Float32BufferAttribute(pc, 3))
+	pg.setAttribute('size', new THREE.Float32BufferAttribute(ps, 1))
+	const lampMat = new THREE.ShaderMaterial({
+		uniforms: { uNight, uScale: { value: 400 } },
+		vertexShader: `
+			#include <common>
+			#include <logdepthbuf_pars_vertex>
+			attribute float size; attribute vec3 color; varying vec3 vCol; varying float vFade;
+			uniform float uScale;
+			void main() {
+				vCol = color;
+				vec4 mv = modelViewMatrix * vec4(position, 1.0);
+				gl_Position = projectionMatrix * mv;
+				gl_PointSize = max(size * uScale / -mv.z, 1.6);
+				// distant lamps pile up into a solid band at the horizon: thin them out with distance
+				vFade = clamp(1.0 - (-mv.z - 4000.0) / 14000.0, 0.12, 1.0);
+				#include <logdepthbuf_vertex>
+			}`,
+		fragmentShader: `
+			#include <common>
+			#include <logdepthbuf_pars_fragment>
+			uniform float uNight; varying vec3 vCol; varying float vFade;
+			void main() {
+				#include <logdepthbuf_fragment>
+				float d = length(gl_PointCoord - 0.5) * 2.0;
+				float a = smoothstep(1.0, 0.0, d); a *= a;
+				float core = smoothstep(0.35, 0.0, d);
+				gl_FragColor = vec4(vCol * (a * 1.4 + core * 2.2) * uNight * vFade, 1.0);
+			}`,
+		transparent: true, blending: THREE.AdditiveBlending, depthWrite: false
+	})
+	const lamps = new THREE.Points(pg, lampMat)
+	lamps.renderOrder = 2
+	lamps.frustumCulled = false
+	group.add(lamps)
+
+	return {
+		group,
+		count: pp.length / 3,
+		update(night, viewportHeight) {
+			roadMat.opacity = 0.03 + 0.42 * night
+			lampMat.uniforms.uScale.value = viewportHeight / 2
+			lamps.visible = night > 0.01
+		}
+	}
+}
+
+// ---------- Flame Towers ----------
+const NOISE = `
+	float fhash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+	float vnoise(vec2 p) {
+		vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+		return mix(mix(fhash(i), fhash(i + vec2(1, 0)), f.x), mix(fhash(i + vec2(0, 1)), fhash(i + vec2(1, 1)), f.x), f.y);
+	}
+	float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * vnoise(p); p *= 2.03; a *= 0.5; } return v; }
+`
+
+// Loft the real OSM footprint up to a flame tip: each level is the footprint scaled toward an anchor
+// pulled slightly toward the trio's centre, so the inner faces stay upright and the outer faces curve in.
+function flameGeometry(ring, H, groupCentre, proj) {
+	const P = ring.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
+	const C = P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0])
+	const A = [C[0] + (groupCentre[0] - C[0]) * 0.3, C[1] + (groupCentre[1] - C[1]) * 0.3]
+	// perimeter parameter for the facade pattern
+	const per = [0]
+	for (let j = 1; j <= P.length; j++) { const a = P[j - 1], b = P[j % P.length]; per.push(per[j - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])) }
+	const perim = per[P.length]
+	const LV = 60, n = P.length + 1
+	const pos = [], aT = [], aU = [], idx = []
+	for (let i = 0; i <= LV; i++) {
+		const t = i / LV
+		const s = Math.max(Math.pow(Math.cos(t * Math.PI / 2), 0.7) * (1 + 0.1 * Math.sin(Math.PI * t)), 0.004)
+		for (let j = 0; j < n; j++) {
+			const p = P[j % P.length]
+			pos.push(A[0] + (p[0] - A[0]) * s, t * H, A[1] + (p[1] - A[1]) * s)
+			aT.push(t); aU.push(per[j] / perim)
+		}
+		if (i) for (let j = 0; j < n - 1; j++) {
+			const a = (i - 1) * n + j, b = a + 1, c = i * n + j, d = c + 1
+			idx.push(a, c, b, b, c, d)
+		}
+	}
+	const g = new THREE.BufferGeometry()
+	g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+	g.setAttribute('aT', new THREE.Float32BufferAttribute(aT, 1))
+	g.setAttribute('aU', new THREE.Float32BufferAttribute(aU, 1))
+	g.setIndex(idx)
+	g.computeVertexNormals()
+	// orient faces outward whatever the footprint winding
+	const area = P.reduce((s, p, k) => { const q = P[(k + 1) % P.length]; return s + p[0] * q[1] - q[0] * p[1] }, 0)
+	if (area < 0) { const ix = g.index.array; for (let k = 0; k < ix.length; k += 3) { const tmp = ix[k + 1]; ix[k + 1] = ix[k + 2]; ix[k + 2] = tmp } g.computeVertexNormals() }
+	return g
+}
+
+export function isFlameTower(b) {
+	if (b.h < 150) return false
+	const [lon, lat] = b.r[0]
+	return Math.abs(lon - 49.8264) < 0.002 && Math.abs(lat - 40.3600) < 0.0015
+}
+
+export function buildFlameTowers(towers, proj, uNight, uTime) {
+	const cents = towers.map(b => {
+		const P = b.r.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
+		return P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0])
+	})
+	const G = cents.reduce((a, c) => [a[0] + c[0] / cents.length, a[1] + c[1] / cents.length], [0, 0])
+	const mat = new THREE.MeshStandardMaterial({ color: 0x2a4766, metalness: 0.75, roughness: 0.12, envMapIntensity: 1.1 })
+	mat.onBeforeCompile = sh => {
+		sh.uniforms.uNight = uNight
+		sh.uniforms.uTime = uTime
+		sh.vertexShader = sh.vertexShader
+			.replace('#include <common>', '#include <common>\nattribute float aT; attribute float aU; varying float vT; varying float vU;')
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvT = aT; vU = aU;')
+		sh.fragmentShader = sh.fragmentShader
+			.replace('#include <common>', '#include <common>\nuniform float uNight; uniform float uTime; varying float vT; varying float vU;\n' + NOISE)
+			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+				{
+					// rising fire: domain-warped fbm scrolling upward, thinning toward the tip
+					vec2 q = vec2(vU * 14.0, vT * 4.0 - uTime * 1.1);
+					float w = fbm(q * 0.8 + vec2(0.0, -uTime * 0.35));
+					float n = fbm(q + vec2(w * 1.6, 0.0));
+					float flame = smoothstep(0.32, 0.78, n * 1.15 + 0.32 - vT * 0.62);
+					vec3 fc = mix(vec3(0.85, 0.05, 0.0), vec3(1.0, 0.45, 0.04), smoothstep(0.2, 0.8, flame));
+					fc = mix(fc, vec3(1.0, 0.8, 0.35), smoothstep(0.88, 1.0, flame));
+					// LED pixel grid, faded so it does not shimmer at distance
+					float led = step(0.18, fract(vU * 260.0)) * step(0.18, fract(vT * 70.0));
+					float glowBase = 0.06 * (1.0 - vT);
+					totalEmissiveRadiance += (fc * flame * mix(1.0, led, 0.3) + vec3(0.9, 0.2, 0.02) * glowBase) * uNight * 1.6;
+				}`)
+	}
+	const group = new THREE.Group()
+	towers.forEach(b => {
+		const m = new THREE.Mesh(flameGeometry(b.r, b.h * 1.05, G, proj), mat)
+		m.castShadow = true; m.receiveShadow = true
+		group.add(m)
+	})
+	return { group, material: mat }
+}

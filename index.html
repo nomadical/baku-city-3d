@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>Baku — 3D city, real time</title>
+	<style>
+		:root { color-scheme: dark; }
+		html, body { margin: 0; height: 100%; overflow: hidden; background: #05070b; font: 13px/1.4 ui-monospace, Menlo, monospace; color: #cfe3f2; }
+		#app { position: absolute; inset: 0; z-index: 0; }
+		#hud {
+			position: absolute; top: 12px; left: 12px; z-index: 4;
+			background: rgba(5, 7, 11, 0.7); backdrop-filter: blur(8px);
+			border: 1px solid #1d2a38; border-radius: 10px; padding: 11px 14px; width: 210px;
+		}
+		#hud h1 { font-size: 13px; margin: 0 0 2px; font-weight: 600; }
+		#hud .sub { color: #5f7488; font-size: 11px; margin-bottom: 9px; }
+		#hud .row { display: flex; justify-content: space-between; }
+		#hud b { color: #eaf4fb; }
+		#clock { color: #37c0e8; }
+		#sun { color: #e8b14a; }
+		.stn { font: 600 10px/1 ui-monospace, Menlo, monospace; color: #eaf4fb; background: rgba(5,7,11,.72); border: 1px solid var(--c); border-radius: 3px; padding: 2px 5px; white-space: nowrap; transform: translateY(-14px); pointer-events: none; }
+		#modes { display: flex; gap: 4px; margin-top: 9px; }
+		#modes button { flex: 1; font: inherit; font-size: 11px; color: #9fb3c6; background: #0c131c; border: 1px solid #1d2a38; border-radius: 5px; padding: 4px 0; cursor: pointer; }
+		#modes button[aria-pressed="true"] { color: #05070b; background: #37c0e8; border-color: #37c0e8; }
+		#time { display: flex; gap: 4px; align-items: center; margin-top: 7px; }
+		#time button { font: inherit; font-size: 11px; color: #9fb3c6; background: #0c131c; border: 1px solid #1d2a38; border-radius: 5px; padding: 4px 7px; cursor: pointer; }
+		#time button[aria-pressed="true"] { color: #05070b; background: #e8b14a; border-color: #e8b14a; }
+		#scrub { width: 100%; margin-top: 6px; accent-color: #e8b14a; }
+		#ride { margin-top: 7px; font-size: 11px; color: #e8b14a; min-height: 1.4em; }
+		#loading { position: absolute; inset: 0; display: grid; place-items: center; z-index: 3; color: #5f7488; }
+	</style>
+</head>
+<body>
+	<div id="app"></div>
+	<div id="loading">building Baku…</div>
+	<div id="hud" hidden>
+		<h1>Baku</h1>
+		<div class="sub">3D city, running in real time</div>
+		<div class="row"><span>buses</span><b id="count">—</b></div>
+		<div class="row"><span>metro trains</span><b id="trains">—</b></div>
+		<div class="row"><span>clock</span><b id="clock">—</b></div>
+		<div class="row"><span>sun</span><b id="sun">—</b></div>
+		<div id="time">
+			<button id="live" aria-pressed="true" title="real time">live</button>
+			<button id="lapse" aria-pressed="false" title="T: one day in 60 seconds">24h in 60s</button>
+		</div>
+		<input id="scrub" type="range" min="0" max="1439" step="1" aria-label="time of day (Baku)" />
+		<div id="modes">
+			<button data-mode="free" aria-pressed="true" title="1">free</button>
+			<button data-mode="drone" aria-pressed="false" title="2">drone</button>
+			<button data-mode="ride" aria-pressed="false" title="3">ride metro</button>
+		</div>
+		<div id="ride"></div>
+	</div>
+
+	<script type="importmap">
+	{ "imports": {
+		"three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+		"three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+	} }
+	</script>
+
+	<script type="module">
+		import * as THREE from 'three'
+		import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+		import { Sky } from 'three/addons/objects/Sky.js'
+		import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
+		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
+		import { buildNetwork, busesAt } from './src/busSim.mjs?v=3'
+		import earcut from 'https://esm.sh/earcut@2.2.4'
+		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
+		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=3'
+		import { createCinematic } from './src/cinematic.mjs?v=3'
+		import { buildRoadSurfaces, buildGreen, buildTrees } from './src/groundLayers.mjs?v=3'
+		import { bakuSeconds } from './src/metroSim.mjs?v=3'
+		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=3'
+		import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+		import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
+		import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
+		import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+
+		const LON0 = 49.85, LAT0 = 40.375
+		const KX = Math.cos(LAT0 * Math.PI / 180) * 111320, KY = 110540
+		const proj = (lon, lat) => [(lon - LON0) * KX, -(lat - LAT0) * KY] // -> [x, z], north = -z
+		const fract = x => x - Math.floor(x)
+
+		const scene = new THREE.Scene()
+		scene.fog = new THREE.FogExp2(0x0a1018, 0.00009)
+
+		const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 1, 160000)
+		camera.position.set(-1700, 620, 1150)
+
+		const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true })
+		renderer.setSize(innerWidth, innerHeight)
+		renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+		renderer.toneMapping = THREE.ACESFilmicToneMapping
+		renderer.toneMappingExposure = 0.9
+		renderer.shadowMap.enabled = true
+		renderer.shadowMap.type = THREE.PCFSoftShadowMap
+		document.getElementById('app').appendChild(renderer.domElement)
+		// bloom: windows, lamps, trains and the Flame Towers bleed light at night
+		const composer = new EffectComposer(renderer)
+		composer.addPass(new RenderPass(scene, camera))
+		const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.9, 0.55, 0.8)
+		composer.addPass(bloom)
+		composer.addPass(new OutputPass())
+		const labelRenderer = new CSS2DRenderer()
+		labelRenderer.setSize(innerWidth, innerHeight)
+		Object.assign(labelRenderer.domElement.style, { position: 'absolute', inset: '0', pointerEvents: 'none' })
+		document.getElementById('app').appendChild(labelRenderer.domElement)
+
+		const controls = new OrbitControls(camera, renderer.domElement)
+		controls.target.set(-500, 40, 300)
+		controls.maxPolarAngle = Math.PI / 2 - 0.03
+		controls.enableDamping = true
+
+		// --- sky + sun/moon from real time ---
+		const sky = new Sky()
+		sky.scale.setScalar(60000)
+		scene.add(sky)
+		sky.material.uniforms.turbidity.value = 8
+		sky.material.uniforms.rayleigh.value = 2
+		sky.material.uniforms.mieCoefficient.value = 0.005
+		sky.material.uniforms.mieDirectionalG.value = 0.8
+
+		// sky -> environment map so water reflects the real sky/sun
+		const pmrem = new THREE.PMREMGenerator(renderer)
+		pmrem.compileEquirectangularShader()
+		let envRT = null
+		function refreshEnv() {
+			if (envRT) envRT.dispose()
+			envRT = null
+			if (!sky.visible) { scene.environment = null; return } // night: nothing bright to reflect
+			envRT = pmrem.fromScene(sky)
+			scene.environment = envRT.texture
+		}
+
+		const sun = new THREE.DirectionalLight(0xffffff, 2)
+		sun.position.set(-1, 1, 1)
+		sun.castShadow = true
+		sun.shadow.mapSize.set(4096, 4096)
+		sun.shadow.camera.near = 100; sun.shadow.camera.far = 22000
+		sun.shadow.camera.left = -3600; sun.shadow.camera.right = 3600
+		sun.shadow.camera.top = 3600; sun.shadow.camera.bottom = -3600
+		sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.8
+		scene.add(sun)
+		const hemi = new THREE.HemisphereLight(0x9fc2ff, 0x202833, 0.6)
+		scene.add(hemi)
+		const ambient = new THREE.AmbientLight(0x4a5a70, 0.4)
+		scene.add(ambient)
+
+		const NIGHT_SKY = new THREE.Color(0x03060b)
+		const GROUND_DAY = new THREE.Color(0x5e5546), GROUND_NIGHT = new THREE.Color(0x0a0f15), ROAD_DAY = new THREE.Color(0x1c1e22), FOG_DAY = new THREE.Color(0xaebccb), FOG_NIGHT = new THREE.Color(0x0a1018)
+		function updateSun(date) {
+			const pos = SunCalc.getPosition(date, LAT0, LON0)
+			const alt = pos.altitude // radians above horizon
+			const bearingN = pos.azimuth + Math.PI // SunCalc azimuth is from south
+			const sx = Math.sin(bearingN), sz = -Math.cos(bearingN)
+			const dir = new THREE.Vector3(Math.cos(alt) * sx, Math.sin(alt), Math.cos(alt) * sz)
+			sky.material.uniforms.sunPosition.value.copy(dir)
+			sun.position.copy(dir).multiplyScalar(10000)
+
+			const day = Math.max(0, Math.sin(alt))          // 0 at/below horizon, 1 overhead
+			const night = alt < -0.1
+			// key-to-fill ratio ~4:1 by day so cast shadows actually read
+			sun.intensity = night ? 0.3 : 1.2 + Math.min(day * 2.5, 1) * 2.6
+			sun.color.setHSL(0.09 + day * 0.04, 0.6, 0.55 + day * 0.35) // warm low, white high
+			hemi.intensity = night ? 0.5 : 0.22 + day * 0.12
+			ambient.intensity = night ? 0.85 : 0.06
+			// buildings read as lit at night (window glow), subtle by day
+			buildingMat.emissiveIntensity = night ? 0.5 : 0.2
+			uNight.value = Math.min(Math.max(1 - day * 4, 0), 1) // lit windows fade in at dusk
+			// ground layers: daylight colours fade to near-black at night so the lights carry the scene
+			if (typeof groundMat !== 'undefined') {
+				const dim = 1 - 0.82 * uNight.value
+				groundMat.color.lerpColors(GROUND_DAY, GROUND_NIGHT, uNight.value)
+				roadSurf.material.color.copy(ROAD_DAY).multiplyScalar(dim)
+				green.material.color.setScalar(dim)
+			}
+			// haze matches the sky: light by day (no dark band at the horizon), deep blue-black at night
+			scene.fog.color.lerpColors(FOG_DAY, FOG_NIGHT, Math.min(uNight.value * 1.3, 1))
+			// bloom strong at night; by day only very hot pixels (sun glints) bloom
+			bloom.strength = 0.05 + 0.65 * uNight.value
+			bloom.threshold = 1.35 + 2.0 * (1 - uNight.value)
+			bloom.radius = 0.25
+			sun.castShadow = !night                              // no upward shadows when sun is down
+			// the Sky shader stays bright long after sunset and bloom smears it over the city: hand over to a dark night sky
+			const deep = alt < -0.2
+			if (sky.visible === deep) { sky.visible = !deep; refreshEnv() }
+			scene.background = deep ? NIGHT_SKY : null
+			renderer.toneMappingExposure = night ? 0.85 : 0.78
+			// water: deep teal at night, brighter by day; reflects the env map either way
+			if (typeof seaMat !== 'undefined') {
+				seaMat.color.setHSL(0.56, 0.6, night ? 0.08 : 0.11 + day * 0.05)
+				seaMat.envMapIntensity = night ? 0.55 : 0.35 + day * 0.15
+				// with no sky to reflect at night the bay would vanish into the land: faint moonlit blue keeps the coastline
+				seaMat.emissive.setRGB(0.012, 0.035, 0.065).multiplyScalar(uNight.value)
+			}
+			return { alt, day, night }
+		}
+
+		// --- load data, build geometry ---
+		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc] = await Promise.all([
+			fetch('./data/buildings.json').then(r => r.json()),
+			// bus routes are not shipped (third-party data); drop your own into data/bus_routes.json
+			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : { routes: [] }).catch(() => ({ routes: [] })),
+			fetch('./data/water.json').then(r => r.json()),
+			fetch('./data/metro.json').then(r => r.json()),
+			fetch('./data/roads.json').then(r => r.json()),
+			fetch('./data/green.json').then(r => r.json())
+		])
+
+		// buildings: extrude each footprint, vertex-colour by building class (Baku limestone, glass towers,
+		// plaster, industrial grey), separate roof colour, vertical fake-AO; merge into one mesh
+		function wallColour(b, r1, r2) {
+			const c = new THREE.Color()
+			if (b.h >= 45 && (b.k === 0 || b.k === 2)) return c.setHSL(0.57 + r1 * 0.04, 0.14 + r2 * 0.10, 0.24 + r1 * 0.07) // glass/steel towers
+			switch (b.k) {
+				case 2: return c.setHSL(0.08, 0.08, 0.30 + r1 * 0.08)              // commercial
+				case 3: return c.setHSL(0.58, 0.04, 0.30 + r1 * 0.07)              // industrial
+				case 4: return c.setHSL(0.11, 0.22, 0.40 + r1 * 0.06)              // civic: pale cream stone
+				case 5: return c.setHSL(0.07, 0.12, 0.26 + r1 * 0.08)              // sheds, garages
+				default:
+					return r2 > 0.82 ? c.setHSL(0.6, 0.03, 0.30 + r1 * 0.06)       // grey plaster blocks
+						: c.setHSL(0.095 + r1 * 0.02, 0.24 + r2 * 0.12, 0.27 + r1 * 0.08) // Absheron limestone
+			}
+		}
+		function roofColour(b, r1, r2) {
+			const c = new THREE.Color()
+			if (b.h < 8 && r2 < 0.3) return c.setHSL(0.02, 0.35, 0.24)           // painted tin roofs on old houses
+			return c.setHSL(0.08, 0.05, 0.20 + r2 * 0.08)                         // bitumen / concrete flat roofs
+		}
+		const uNight = { value: 0 }, uTime = { value: 0 }
+		const geos = [], flameTowers = []
+		let bi = 0
+		for (const b of buildingsDoc.buildings) {
+			if (isFlameTower(b)) { flameTowers.push(b); continue } // replaced by lofted flames below
+			const shape = new THREE.Shape()
+			b.r.forEach(([lon, lat], i) => {
+				const [x, z] = proj(lon, lat)
+				// rotateX(-PI/2) below maps shape-y to world -z, so pre-negate to land on +z like water/routes
+				i ? shape.lineTo(x, -z) : shape.moveTo(x, -z)
+			})
+			const mh = b.mh || 0
+			let g
+			try {
+				g = new THREE.ExtrudeGeometry(shape, { depth: b.h - mh, bevelEnabled: false })
+			} catch (e) { continue }
+			g.rotateX(-Math.PI / 2) // footprint to ground, height -> +y
+			if (mh) g.translate(0, mh, 0) // building:part / canopy starting above ground
+			const r1 = fract(Math.sin((bi + 1) * 12.9898) * 43758.5453)
+			const r2 = fract(Math.sin((bi + 1) * 78.2330) * 24634.6345)
+			const wall = wallColour(b, r1, r2), roof = roofColour(b, r1, r2)
+			const pos = g.attributes.position, nrm = g.attributes.normal
+			const col = new Float32Array(pos.count * 3)
+			for (let v = 0; v < pos.count; v++) {
+				if (nrm.getY(v) > 0.5) { col[v * 3] = roof.r; col[v * 3 + 1] = roof.g; col[v * 3 + 2] = roof.b; continue }
+				const t = Math.min(Math.max(pos.getY(v) / Math.max(b.h, 1), 0), 1)
+				const ao = 0.55 + 0.45 * Math.sqrt(t) // darker at street level
+				col[v * 3] = wall.r * ao; col[v * 3 + 1] = wall.g * ao; col[v * 3 + 2] = wall.b * ao
+			}
+			g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+			geos.push(g); bi++
+		}
+		const merged = BufferGeometryUtils.mergeGeometries(geos, false)
+		const buildingMat = new THREE.MeshStandardMaterial({
+			color: 0xffffff, vertexColors: true, roughness: 0.86, metalness: 0.05,
+			emissive: 0x0b1018, emissiveIntensity: 0.3, flatShading: true,
+			envMapIntensity: 0.35 // the bright day sky as ambient flattens everything; keep sun + shadows doing the work
+		})
+		// procedural lit windows at night (world-space floor/column grid, random on/off), no windows on roofs
+		buildingMat.onBeforeCompile = (sh) => {
+			sh.uniforms.uNight = uNight
+			sh.vertexShader = sh.vertexShader
+				.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;')
+				.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;')
+				.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvWNrm = normalize(mat3(modelMatrix) * objectNormal);')
+			sh.fragmentShader = sh.fragmentShader
+				.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;\nuniform float uNight;')
+				.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n'
+					+ '{ float fh=3.6, ww=4.2;'
+					+ ' float fy=fract(vWPos.y/fh);'
+					+ ' float row=step(0.30,fy)*step(fy,0.82);'
+					+ ' float cx=fract(vWPos.x/ww), cz=fract(vWPos.z/ww);'
+					+ ' float colm=max(step(0.25,cx)*step(cx,0.80), step(0.25,cz)*step(cz,0.80));'
+					+ ' vec2 cell=floor(vec2(vWPos.x*0.3+vWPos.z*0.7, vWPos.y)/vec2(ww,fh));'
+					+ ' float rr=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);'
+					+ ' float lit=step(0.5,rr);'
+					+ ' float wall=1.0-step(0.6,abs(vWNrm.y));'
+					+ ' float win=row*colm*lit*wall;'
+					+ ' totalEmissiveRadiance += win*vec3(1.0,0.74,0.42)*uNight*(0.7+1.1*rr); }')
+		}
+		const buildingMesh = new THREE.Mesh(merged, buildingMat)
+		buildingMesh.castShadow = true
+		buildingMesh.receiveShadow = true
+		scene.add(buildingMesh)
+
+		// Flame Towers: real footprints lofted to flame tips, LED fire facade at night
+		const flames = buildFlameTowers(flameTowers, proj, uNight, uTime)
+		scene.add(flames.group)
+
+		// land ground: dusty Absheron by day, near-black at night (colour driven from updateSun)
+		const groundMat = new THREE.MeshStandardMaterial({ color: 0x0a0f15, roughness: 1, envMapIntensity: 0.25 })
+		const ground = new THREE.Mesh(
+			new THREE.PlaneGeometry(300000, 300000),
+			groundMat
+		)
+		ground.rotation.x = -Math.PI / 2
+		ground.position.y = -0.5
+		ground.receiveShadow = true
+		scene.add(ground)
+
+		// ground detail: asphalt road surfaces, parks, trees
+		const roadSurf = buildRoadSurfaces(roadsDoc, proj)
+		scene.add(roadSurf.mesh)
+		const green = buildGreen(greenDoc, proj)
+		scene.add(green.mesh)
+		const trees = buildTrees(greenDoc, green.rings, proj)
+		scene.add(trees.mesh)
+
+		// --- water: Caspian + Baku Bay + salt lakes, from OSM coastline ---
+		// triangulate a lon/lat ring into a flat horizontal mesh (earcut: robust on the concave bay)
+		function ringGeo(ring) {
+			const pts = []
+			for (const [lon, lat] of ring) { const [x, z] = proj(lon, lat); pts.push(x, z) }
+			const tris = earcut(pts)
+			const n = pts.length / 2
+			const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3)
+			for (let i = 0; i < n; i++) { pos[i*3] = pts[i*2]; pos[i*3+2] = pts[i*2+1]; nor[i*3+1] = 1 }
+			const g = new THREE.BufferGeometry()
+			g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+			g.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
+			g.setIndex(tris)
+			return g
+		}
+		const seaMat = new THREE.MeshStandardMaterial({
+			color: 0x0b2c42, roughness: 0.42, metalness: 0.0,
+			envMapIntensity: 0.5, side: THREE.DoubleSide
+		})
+		const sea = new THREE.Mesh(ringGeo(waterDoc.sea), seaMat)
+		sea.position.y = -0.15
+		sea.renderOrder = -1
+		scene.add(sea)
+
+		// salt lakes share the water material, sit just above land
+		const lakeGeos = (waterDoc.lakes || []).map(r => { try { return ringGeo(r) } catch (e) { return null } }).filter(Boolean)
+		if (lakeGeos.length) {
+			const lakes = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(lakeGeos, false), seaMat)
+			lakes.position.y = 0.3
+			scene.add(lakes)
+		}
+
+		// islands punch dark land back into the bay
+		const islandMat = new THREE.MeshStandardMaterial({ color: 0x0c1119, roughness: 1, side: THREE.DoubleSide })
+		const islGeos = (waterDoc.islands || []).map(r => { try { return ringGeo(r) } catch (e) { return null } }).filter(Boolean)
+		if (islGeos.length) {
+			const isl = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(islGeos, false), islandMat)
+			isl.position.y = 0.5
+			scene.add(isl)
+		}
+
+		// route network as faint ground lines
+		function routeColor(num) {
+			let h = 0
+			for (const c of String(num)) h = (h * 31 + c.charCodeAt(0)) >>> 0
+			return new THREE.Color().setHSL((h % 360) / 360, 0.75, 0.6)
+		}
+		const linePos = [], lineCol = []
+		for (const r of routesDoc.routes) {
+			const col = routeColor(r.number)
+			for (const d of r.directions || []) {
+				const g = d.geometry || []
+				for (let i = 1; i < g.length; i++) {
+					const [x1, z1] = proj(g[i - 1][0], g[i - 1][1])
+					const [x2, z2] = proj(g[i][0], g[i][1])
+					if (!isFinite(x1) || !isFinite(x2)) continue
+					linePos.push(x1, 0.3, z1, x2, 0.3, z2)
+					lineCol.push(col.r, col.g, col.b, col.r, col.g, col.b)
+				}
+			}
+		}
+		const lineGeo = new THREE.BufferGeometry()
+		lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3))
+		lineGeo.setAttribute('color', new THREE.Float32BufferAttribute(lineCol, 3))
+		const lines = new THREE.LineSegments(lineGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.12, depthWrite: false }))
+		scene.add(lines)
+
+		// buses as instanced glowing boxes
+		const net = buildNetwork(routesDoc)
+		const hasBuses = routesDoc.routes.length > 0
+		const MAX = 6000
+		const busGeo = new THREE.BoxGeometry(9, 7, 22) // long axis = +z (travel), oversized to read from above
+		const busMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.7, 1.7, 1.7) }) // unlit, >1 so they bloom: instance colour shows at full brightness
+		const buses = new THREE.InstancedMesh(busGeo, busMat, MAX)
+		buses.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+		buses.count = 0
+		scene.add(buses)
+		const dummy = new THREE.Object3D()
+		const tmpCol = new THREE.Color()
+
+		// --- metro: real OSM track geometry as glowing ribbons, stations, simulated trains ---
+		function ribbon(path, width, y) {
+			const P = path.map(([lon, lat]) => proj(lon, lat))
+			const pos = [], idx = []
+			for (let i = 0; i < P.length; i++) {
+				const a = P[Math.max(i - 1, 0)], b = P[Math.min(i + 1, P.length - 1)]
+				let dx = b[0] - a[0], dz = b[1] - a[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l
+				const nx = -dz * width / 2, nz = dx * width / 2
+				pos.push(P[i][0] + nx, y, P[i][1] + nz, P[i][0] - nx, y, P[i][1] - nz)
+				if (i) { const k = i * 2; idx.push(k - 2, k - 1, k, k - 1, k + 1, k) }
+			}
+			const g = new THREE.BufferGeometry()
+			g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+			g.setIndex(idx)
+			return g
+		}
+		const metroGroup = new THREE.Group()
+		scene.add(metroGroup)
+		const seenStations = new Map()
+		for (const line of metroDoc.lines) {
+			const col = new THREE.Color(line.colour)
+			const glow = new THREE.Mesh(ribbon(line.path, 46, 1.2), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, fog: false }))
+			const core = new THREE.Mesh(ribbon(line.path, 10, 1.4), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, fog: false }))
+			glow.renderOrder = 1; core.renderOrder = 2
+			// 1px line on top so the network still reads from altitude when ribbons go sub-pixel
+			const lp = line.path.map(([lon, lat]) => { const [x, z] = proj(lon, lat); return new THREE.Vector3(x, 2, z) })
+			const thin = new THREE.Line(new THREE.BufferGeometry().setFromPoints(lp), new THREE.LineBasicMaterial({ color: col, fog: false }))
+			metroGroup.add(glow, core, thin)
+			for (const st of line.stops) {
+				const key = st.name + '|' + line.ref[0]
+				if (seenStations.has(key)) continue
+				seenStations.set(key, true)
+				const [x, z] = proj(st.lon, st.lat)
+				const ring = new THREE.Mesh(new THREE.RingGeometry(16, 26, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }))
+				ring.rotation.x = -Math.PI / 2
+				ring.position.set(x, 1.8, z)
+				ring.renderOrder = 3
+				metroGroup.add(ring)
+				const el = document.createElement('div')
+				el.className = 'stn'
+				el.style.setProperty('--c', line.colour)
+				el.textContent = st.name
+				const lbl = new CSS2DObject(el)
+				lbl.position.set(x, 30, z)
+				metroGroup.add(lbl)
+			}
+		}
+		const metroNet = buildMetro(metroDoc)
+
+		// street lights along the real OSM road network
+		const streets = buildStreetLights(roadsDoc, proj, uNight)
+		scene.add(streets.group)
+		const MAXT = 400
+		const trainGeo = new THREE.BoxGeometry(12, 9, 117) // 6 cars x 19.5 m, widened to read from above
+		const trains = new THREE.InstancedMesh(trainGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(2, 2, 2), fog: false }), MAXT)
+		trains.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+		trains.count = 0
+		scene.add(trains)
+
+		const elRide = document.getElementById('ride')
+		const modeButtons = [...document.querySelectorAll('#modes button')]
+		const cine = createCinematic({
+			camera, controls, canvas: renderer.domElement, proj,
+			onChange: m => {
+				modeButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === m)))
+				labelRenderer.domElement.style.display = m === 'drone' ? 'none' : '' // clean frames for the flight
+				elRide.textContent = ''
+			}
+		})
+		modeButtons.forEach(b => b.addEventListener('click', () => cine.setMode(b.dataset.mode)))
+		addEventListener('keydown', e => { const m = { 1: 'free', 2: 'drone', 3: 'ride' }[e.key]; if (m) cine.setMode(m) })
+
+		// bus demand over a Baku day (share of peak trips that run); trips are thinned at departure
+		const DEMAND = [0.03, 0, 0, 0, 0, 0.06, 0.35, 0.85, 1, 0.85, 0.65, 0.6, 0.6, 0.62, 0.62, 0.66, 0.78, 0.95, 1, 0.85, 0.62, 0.45, 0.3, 0.12]
+		function keepTrip(route, depSec, k) {
+			const hr = bakuSeconds(new Date(depSec * 1000)) / 3600
+			const h0 = Math.floor(hr), f = hr - h0
+			const want = DEMAND[h0] * (1 - f) + DEMAND[(h0 + 1) % 24] * f
+			let hsh = 2166136261
+			for (const ch of route.number + ':' + k) hsh = Math.imul(hsh ^ ch.charCodeAt(0), 16777619)
+			return ((hsh >>> 0) / 4294967296) < want
+		}
+
+		// time control: live, or a whole day in 60 s; the scrubber jumps to a time of day in Baku
+		const LAPSE = 1440
+		let speed = 1, scrubbing = false
+		const elLive = document.getElementById('live'), elLapse = document.getElementById('lapse'), elScrub = document.getElementById('scrub')
+		function setSpeed(v) {
+			speed = v
+			elLive.setAttribute('aria-pressed', String(v === 1 && Math.abs(virtual - Date.now()) < 5000))
+			elLapse.setAttribute('aria-pressed', String(v === LAPSE))
+			lastEnv = -1e9
+		}
+		elLive.addEventListener('click', () => { virtual = Date.now(); setSpeed(1) })
+		elLapse.addEventListener('click', () => setSpeed(speed === LAPSE ? 1 : LAPSE))
+		elScrub.addEventListener('input', () => {
+			scrubbing = true
+			const base = virtual - bakuSeconds(new Date(virtual)) * 1000
+			virtual = base + Number(elScrub.value) * 60000
+			setSpeed(speed)
+			lastEnv = -1e9
+		})
+		elScrub.addEventListener('change', () => { scrubbing = false })
+		addEventListener('keydown', e => { if (e.key === 't' || e.key === 'T') elLapse.click() })
+
+		let virtual = Date.now(), last = performance.now(), lastEnv = -1e9
+		const elClock = document.getElementById('clock'), elCount = document.getElementById('count'), elSun = document.getElementById('sun'), elTrains = document.getElementById('trains')
+
+		document.getElementById('loading').remove()
+		document.getElementById('hud').hidden = false
+
+		function tick(now) {
+			const dtSec = (now - last) / 1000
+			virtual += (now - last) * speed; last = now
+			if (!scrubbing) elScrub.value = String(Math.floor(bakuSeconds(date0()) / 60))
+			const date = new Date(virtual)
+			const s = updateSun(date)
+			if (now - lastEnv > (speed > 1 ? 400 : 15000)) { refreshEnv(); lastEnv = now } // sky changes fast in time-lapse
+
+			const list = busesAt(net, date, { headwayMin: 6, keep: keepTrip })
+			const n = Math.min(list.length, MAX)
+			for (let i = 0; i < n; i++) {
+				const b = list[i]
+				const [x, z] = proj(b.lon, b.lat)
+				const rad = b.bearing * Math.PI / 180
+				const dir = new THREE.Vector3(Math.sin(rad), 0, -Math.cos(rad))
+				dummy.position.set(x, 3, z)
+				dummy.lookAt(x + dir.x, 3, z + dir.z)
+				dummy.updateMatrix()
+				buses.setMatrixAt(i, dummy.matrix)
+				const c = routeColor(b.route)
+				buses.setColorAt(i, tmpCol.copy(c))
+			}
+			buses.count = n
+
+			const tl = trainsAt(metroNet, date)
+			const nt = Math.min(tl.length, MAXT)
+			for (let i = 0; i < nt; i++) {
+				const t = tl[i]
+				const [x, z] = proj(t.lon, t.lat)
+				const rad = t.bearing * Math.PI / 180
+				dummy.position.set(x, 6, z)
+				dummy.lookAt(x + Math.sin(rad), 6, z - Math.cos(rad))
+				dummy.updateMatrix()
+				trains.setMatrixAt(i, dummy.matrix)
+				trains.setColorAt(i, tmpCol.set(t.colour))
+			}
+			trains.count = nt
+			trains.instanceMatrix.needsUpdate = true
+			if (trains.instanceColor) trains.instanceColor.needsUpdate = true
+			elTrains.textContent = nt
+			buses.instanceMatrix.needsUpdate = true
+			if (buses.instanceColor) buses.instanceColor.needsUpdate = true
+
+			if (cine.mode === 'free') controls.update()
+			else cine.update(dtSec, tl)
+			if (cine.mode === 'ride') elRide.textContent = cine.info
+			uTime.value = now / 1000
+			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
+			composer.render()
+			labelRenderer.render(scene, camera)
+			elClock.textContent = date.toLocaleTimeString('en-GB', { timeZone: 'Asia/Baku' })
+			elCount.textContent = hasBuses ? n.toLocaleString() : 'no data'
+			elSun.textContent = (s.alt * 180 / Math.PI).toFixed(0) + '° ' + (s.night ? 'night' : s.day > 0.4 ? 'day' : 'dusk')
+			requestAnimationFrame(tick)
+		}
+		requestAnimationFrame(tick)
+
+		addEventListener('resize', () => {
+			camera.aspect = innerWidth / innerHeight
+			camera.updateProjectionMatrix()
+			renderer.setSize(innerWidth, innerHeight)
+			labelRenderer.setSize(innerWidth, innerHeight)
+			composer.setSize(innerWidth, innerHeight)
+		})
+		function date0() { return new Date(virtual) }
+		window.__scene = { setSpeed, cine, camera, controls, renderer, bloom, streets, flames, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE }
+	</script>
+</body>
+</html>
