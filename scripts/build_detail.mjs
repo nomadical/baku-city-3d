@@ -90,8 +90,8 @@ for (const e of d.elements) {
 		const inners = e.members.filter(m => m.role === 'inner' && m.geometry).map(m => ring(m.geometry)).filter(closed)
 		for (const o of outers) addBuilding(t, o, inners.filter(r => pointIn(r[0], o)), e.id)
 	}
-	else if (e.type === 'way' && (t.leisure || t.landuse) && e.geometry) { const r = ring(e.geometry); if (closed(r)) parks.push({ k: t.landuse === 'forest' ? 1 : t.landuse === 'cemetery' ? 2 : 0, r }) }
-	else if (e.type === 'relation' && t.leisure) for (const m of e.members) { if (m.role === 'outer' && m.geometry) { const r = ring(m.geometry); if (closed(r)) parks.push({ k: 0, r }) } }
+	else if (e.type === 'way' && (t.leisure || t.landuse) && e.geometry) { const r = ring(e.geometry); if (closed(r)) parks.push({ k: t.landuse === 'forest' ? 1 : t.landuse === 'cemetery' ? 2 : 0, r, park: t.leisure === 'park' || t.leisure === 'garden', grass: t.landuse === 'grass' }) }
+	else if (e.type === 'relation' && t.leisure) for (const m of e.members) { if (m.role === 'outer' && m.geometry) { const r = ring(m.geometry); if (closed(r)) parks.push({ k: 0, r, park: t.leisure === 'park' || t.leisure === 'garden' }) } }
 	else if (e.type === 'node' && t.natural === 'tree') trees.push([r6(e.lon), r6(e.lat)])
 	else if (e.type === 'way' && t.natural === 'tree_row' && e.geometry) {
 		// one tree every ~8 m along the row
@@ -103,6 +103,20 @@ for (const e of d.elements) {
 		}
 	}
 }
+// Parks (leisure=park/garden, 1 ha or more). A park whose lawns are mapped one by one (15+
+// landuse=grass inside, as on the Seaside Boulevard) is paved between them: k 3, drawn as paving
+// under the lawns. GBA footprints inside any of these parks are dropped: there they are mostly
+// fountain basins, tents and tree crowns read as buildings, and the real pavilions are in OSM.
+const areaM2 = r => { let a = 0; for (let i = 1; i < r.length; i++) a += r[i - 1][0] * r[i][1] - r[i][0] * r[i - 1][1]; return Math.abs(a) / 2 * 84800 * 110540 }
+const centroid = r => [r.reduce((a, p) => a + p[0], 0) / r.length, r.reduce((a, p) => a + p[1], 0) / r.length]
+const bigParks = parks.filter(p => p.park && areaM2(p.r) >= 10000)
+let paved = 0
+for (const p of bigParks) {
+	const lawns = parks.filter(g => g.grass && pointIn(centroid(g.r), p.r))
+	if (lawns.length >= 15 && lawns.reduce((a, g) => a + areaM2(g.r), 0) < 0.75 * areaM2(p.r)) { p.k = 3; paved++ }
+}
+const inBigPark = c => bigParks.some(p => pointIn(c, p.r))
+for (const p of parks) { delete p.park; delete p.grass }
 const GBA_SRC = 'GlobalBuildingAtlas, Zhu et al. 2025, doi:10.5194/essd-17-6647-2025 (CC BY-NC 4.0; footprints Microsoft/OSM, ODbL)'
 fs.writeFileSync(outB, JSON.stringify({ center: [49.85, 40.375], source: 'OpenStreetMap contributors (ODbL)' + (gba ? '; heights of untagged buildings: ' + GBA_SRC : ''), buildings }))
 if (gba) {
@@ -118,7 +132,7 @@ if (gba) {
 	const near = r => { const s = new Set(); for (const p of r) for (const i of grid.get(key(...p)) || []) s.add(i); return s }
 	const [cx, cy] = [49.85, 40.375], Q = 1e6
 	const extra = []
-	let low = 0, overlap = 0, sea = 0
+	let low = 0, overlap = 0, sea = 0, inPark = 0
 	for (const g of gba) {
 		if (g.s === 'osm' && osmIds.has(g.id)) continue
 		if (g.h < 1) { low++; continue } // walls, rubble, false detections
@@ -126,6 +140,7 @@ if (gba) {
 		const cand = near(r)
 		if ([...cand].some(i => pointIn(g.c, osmRings[i]) || r.some(p => pointIn(p, osmRings[i])) || pointIn(osmRings[i][0], r))) { overlap++; continue }
 		if (inSea(r)) { sea++; continue }
+		if (inBigPark(g.c)) { inPark++; continue }
 		// [height dm, x0, y0, dx, dy, ...] in 1e-6 deg relative to the centre; open ring
 		const o = [Math.round(Math.max(g.h, 2.5) * 10)]
 		let px = Math.round((r[0][0] - cx) * Q), py = Math.round((r[0][1] - cy) * Q)
@@ -134,11 +149,11 @@ if (gba) {
 		extra.push(o)
 	}
 	fs.writeFileSync(outX, JSON.stringify({ center: [cx, cy], q: 1 / Q, source: GBA_SRC, buildings: extra }))
-	console.log('GBA: heights for', fromGba, 'untagged OSM buildings; extra footprints', extra.length, 'dropped low', low, 'overlapping OSM', overlap, 'in sea', sea, 'size', fs.statSync(outX).size)
+	console.log('GBA: heights for', fromGba, 'untagged OSM buildings; extra footprints', extra.length, 'dropped low', low, 'overlapping OSM', overlap, 'in sea', sea, 'in parks', inPark, 'size', fs.statSync(outX).size)
 }
 fs.writeFileSync(outG, JSON.stringify({ source: 'OpenStreetMap contributors (ODbL)', parks, trees }))
 const byK = [0, 0, 0, 0, 0, 0]; buildings.forEach(b => byK[b.k]++)
 console.log('buildings', buildings.length, 'submerged skipped', submerged, 'with courtyards', buildings.filter(b => b.i).length, 'with height tag', tagged, 'by class', byK, 'tall>100m', buildings.filter(b => b.h > 100).length)
-console.log('parks', parks.length, 'trees', trees.length)
+console.log('parks', parks.length, 'paved between lawns', paved, 'trees', trees.length)
 console.log('sizes', fs.statSync(outB).size, fs.statSync(outG).size)
 console.log('flame candidates', buildings.filter(b => b.h >= 150 && Math.abs(b.r[0][0] - 49.8264) < 0.002 && Math.abs(b.r[0][1] - 40.36) < 0.0015).map(b => b.h))

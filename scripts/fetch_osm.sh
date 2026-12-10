@@ -28,6 +28,10 @@ osmium extract -b 49.76,40.33,50.02,40.46 raw/baku.osm.pbf -o raw/city.osm.pbf -
 osmium tags-filter raw/city.osm.pbf w/highway n/highway=crossing,traffic_signals -o raw/highways.osm.pbf --overwrite
 osmium export raw/highways.osm.pbf -f geojsonseq -a type,id -o raw/highways.geojsonseq --overwrite
 node scripts/build_roads.mjs raw/highways.geojsonseq data/roads.json
+# fountains (basins and points)
+osmium tags-filter raw/city.osm.pbf nwr/amenity=fountain -o raw/fountains.osm.pbf --overwrite
+osmium export raw/fountains.osm.pbf -f geojson -a type,id -o raw/fountains.geojson --overwrite
+node scripts/build_fountains.mjs raw/fountains.geojson data/fountains.json
 osmium tags-filter raw/baku.osm.pbf w/railway=rail r/route=train -o raw/rail.osm.pbf --overwrite
 osmium cat raw/rail.osm.pbf -f opl -o raw/rail.opl --overwrite
 node scripts/build_rail.mjs raw/rail.opl data/rail.json

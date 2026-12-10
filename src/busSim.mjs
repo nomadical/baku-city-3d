@@ -203,7 +203,7 @@ function baseArrival(s, ei) {
 function trip(network, dir, dep, key) {
 	let s = network.memo.get(key)
 	if (!s) {
-		s = { dir, dep, key, ts: [0], ds: [0], t: 0, pos: 0, ei: 0, arr: new Float64Array(dir.plan.events.length).fill(NaN), busy: false }
+		s = { dir, dep, key, ts: [0], ds: [0], ks: [0], t: 0, pos: 0, rest: true, ei: 0, arr: new Float64Array(dir.plan.events.length).fill(NaN), busy: false }
 		network.memo.set(key, s)
 	}
 	return s
@@ -224,36 +224,60 @@ function arrivalAt(network, s, ei) {
 // build trip `s` up to and including the line arrival of event `upto` (all events if omitted)
 function advance(network, s, upto = Infinity) {
 	const { v, dwell, events, cycle, green } = s.dir.plan
+	const D = brakeDist(v)
 	s.busy = true
 	while (s.ei < events.length) {
 		const e = events[s.ei]
 		if (e.phase == null) {
 			if (s.ei > upto) break
-			s.t += (e.d - s.pos) / v; s.pos = e.d
-			s.ts.push(s.t, s.t + dwell); s.ds.push(s.pos, s.pos)
-			s.t += dwell
+			moveTo(s, e.d, v, D)
+			const wait = Math.max(2, dwell - 2 * D / v) // braking and pulling away come out of the dwell
+			s.ts.push(s.t + wait); s.ds.push(s.pos); s.ks.push(0)
+			s.t += wait
 			s.ei++
 			continue
 		}
-		if (Number.isNaN(s.arr[s.ei])) s.arr[s.ei] = s.dep + s.t + (e.d - s.pos) / v
+		if (Number.isNaN(s.arr[s.ei])) s.arr[s.ei] = s.dep + s.t + timeTo(s, e.d - s.pos, v, D)
 		if (s.ei >= upto && upto !== Infinity) break
 		const line = s.arr[s.ei]
 		const c = mod(line + e.phase, cycle)
-		if (c >= green) { // red or amber: queue
+		if (c >= green) { // red or amber: brake to the back of the queue
 			const redStart = line - (c - green)
 			const ahead = queuedAhead(network, e.ap, redStart, line, s)
-			const stopAt = Math.max(s.pos, e.d - ahead * QUEUE_GAP)
-			s.t += (stopAt - s.pos) / v; s.pos = stopAt
+			moveTo(s, Math.max(s.pos, e.d - ahead * QUEUE_GAP), v, D)
 			const go = Math.max(s.t, redStart + cycle - green + ahead * LAUNCH - s.dep)
-			s.ts.push(s.t, go); s.ds.push(s.pos, s.pos)
+			s.ts.push(go); s.ds.push(s.pos); s.ks.push(0)
 			s.t = go
 		}
 		s.ei++
 	}
-	if (s.ei >= events.length && s.ds[s.ds.length - 1] !== s.dir.total) {
-		s.ts.push(s.t + (s.dir.total - s.pos) / v); s.ds.push(s.dir.total)
-	}
+	if (s.ei >= events.length && s.ds[s.ds.length - 1] !== s.dir.total) moveTo(s, s.dir.total, v, D)
 	s.busy = false
+}
+
+// braking distance at a gentle 1.2 m/s² (also used to pull away)
+const brakeDist = v => Math.min(90, Math.max(8, v * v / 2.4))
+
+// time to cover `L` m from where trip `s` is, driving through (pulling away first if at rest)
+function timeTo(s, L, v, D) {
+	if (!s.rest) return L / v
+	return L >= D ? (L + D) / v : (2 * D / v) * Math.sqrt(L / D)
+}
+
+// drive trip `s` to `target` and stop there: pull away if at rest, cruise, brake. Segment kinds:
+// 0 constant speed, 1 braking (ends at rest), 2 pulling away (starts from rest).
+function moveTo(s, target, v, D) {
+	const L = target - s.pos
+	if (L <= 0) { s.rest = true; return }
+	// a short hop from rest never reaches cruising speed: peak where braking has to begin
+	const vp = s.rest && L < 2 * D ? v * Math.sqrt(L / (2 * D)) : v
+	const a = s.rest ? Math.min(D, L / 2) : 0, b = s.rest ? a : Math.min(D, L)
+	const seg = (len, dt, k) => { if (len <= 0) return; s.pos += len; s.t += dt; s.ts.push(s.t); s.ds.push(s.pos); s.ks.push(k) }
+	seg(a, 2 * a / vp, 2)
+	seg(L - a - b, (L - a - b) / v, 0)
+	seg(b, 2 * b / vp, 1)
+	s.pos = target
+	s.rest = true
 }
 
 // trips on approach `ap` that reach its stop line in [t0, line of `self`), ties broken by key
@@ -269,7 +293,10 @@ function queuedAhead(network, ap, t0, t1, self) {
 			if (key === self.key) continue
 			const dep = k * h + ph
 			if (network.ctx.keep && !network.ctx.keep(route, dep, k)) continue
-			const arr = arrivalAt(network, trip(network, dir, dep, key), ei)
+			const other = trip(network, dir, dep, key)
+			// lights alone (less 10 s for braking moved out of dwells) never beat the queued arrival: skip trips that cannot be ahead
+			if (Number.isNaN(other.arr[ei]) && dep + baseArrival(other, ei) - 10 >= t1) continue
+			const arr = arrivalAt(network, other, ei)
 			if (arr >= t0 && (arr < t1 || (arr === t1 && key < self.key))) n++
 		}
 	}
@@ -282,12 +309,15 @@ function timeline(network, dir, dep, key) {
 	return s
 }
 
-function distanceOnTimeline({ ts, ds }, elapsed) {
+function distanceOnTimeline({ ts, ds, ks }, elapsed) {
 	if (elapsed >= ts[ts.length - 1]) return ds[ds.length - 1]
 	let lo = 1, hi = ts.length - 1
 	while (lo < hi) { const mid = (lo + hi) >> 1; if (ts[mid] < elapsed) lo = mid + 1; else hi = mid }
 	const dt = ts[lo] - ts[lo - 1]
-	return dt > 0 ? ds[lo - 1] + (ds[lo] - ds[lo - 1]) * (elapsed - ts[lo - 1]) / dt : ds[lo]
+	if (dt <= 0) return ds[lo]
+	const u = Math.max(0, (elapsed - ts[lo - 1]) / dt)
+	const f = ks[lo] === 1 ? 1 - (1 - u) * (1 - u) : ks[lo] === 2 ? u * u : u
+	return ds[lo - 1] + (ds[lo] - ds[lo - 1]) * f
 }
 
 // Make buses obey traffic lights. `nodes`: Map of signal node key "lon,lat" -> [{ d: [dx, dz]
@@ -336,8 +366,7 @@ export function attachSignals(network, nodes, proj, { cycle = 60, green = 27, bu
 						if (d > 0 && d < dir.total - 1) sigs.push({ d, phase: best.phase, ap: best.id })
 					}
 		}
-		if (!sigs.length) return
-		lights += sigs.length
+		lights += sigs.length // no lights still gets a plan: braking and pulling away at the stops
 		const stops = dir.stopDists || []
 		let dwell = dwellSec
 		let moving = route.durSec - stops.length * dwell - sigs.length * expWait
@@ -434,6 +463,25 @@ export function busesAt(network, date = new Date(), opts = {}) {
 			for (const [k, m] of network.memo) if (Math.abs(m.dep - nowSec) > 4 * 3600) network.memo.delete(k)
 			if (network.memo.size > 40000) network.memo.clear()
 		}
+		// build new trips oldest first: the ones ahead at each light are then already known, which
+		// keeps the chains of trips waiting on trips short (and the queue order consistent)
+		const todo = []
+		for (const route of network.routes) {
+			const h = network.ctx.headway(route) * 60
+			route.dirs.forEach((dir, di) => {
+				if (!dir.plan) return
+				const ph = (route.phase + di / route.dirs.length) * h
+				for (let k = Math.ceil((nowSec - ph - route.durSec * 1.2) / h); k <= Math.floor((nowSec - ph) / h); k++) {
+					const key = `${route.number}:${dir.direction}:${k}`, m = network.memo.get(key)
+					if (m && m.ei >= dir.plan.events.length) continue
+					const dep = k * h + ph
+					if (opts.keep && !opts.keep(route, dep, k)) continue
+					todo.push({ dir, dep, key })
+				}
+			})
+		}
+		todo.sort((a, b) => a.dep - b.dep)
+		for (const t of todo) timeline(network, t.dir, t.dep, t.key)
 	}
 	const all = []
 	for (const r of network.routes) {

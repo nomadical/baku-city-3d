@@ -61,6 +61,7 @@ function inside(pt, P) {
 export function buildGreen(doc, proj) {
 	const geos = [], rings = []
 	for (const p of doc.parks) {
+		if (p.k === 3) continue // paved between mapped lawns: drawn as paving (streets), the lawns on top
 		const P = p.r.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
 		if (P.length < 3) continue
 		const tris = earcut(P.flat())

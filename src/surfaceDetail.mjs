@@ -133,19 +133,68 @@ export const FACADE_DAY = `
 			roughnessFactor = mix(roughnessFactor, 0.12, g);
 			metalnessFactor = mix(metalnessFactor, 0.55, g);
 		} else {
-			// punched windows; houses get fewer, industry almost none
+			float near = 1.0 - smoothstep(90.0, 420.0, length(vViewPosition)); // fine detail fades with distance
 			vec2 cell = floor(vec2(u, vWPos.y) / vec2(ww, fh));
 			float rr = fract(sin(dot(cell, vec2(41.3, 17.9))) * 9731.17);
+			float rc = fract(sin(dot(vec2(cell.x, seed * 97.0), vec2(12.7, 61.1))) * 4375.85); // per column
+			// --- wall: plaster grain, limestone coursing on older low/mid-rise, rain streaks, grime at the foot
+			float stoneB = step(seed, 0.4) * step(bh, 32.0) * (1.0 - house);
+			float grain = sdNoise(vec2(u, vWPos.y) * 1.7 + seed * 17.0);
+			diffuseColor.rgb *= mix(1.0, 0.94 + 0.1 * grain, wallF * near);
+			float course = smoothstep(0.42, 0.5, abs(fract(vWPos.y / 0.62) - 0.5));
+			float joint = smoothstep(0.45, 0.5, abs(fract(u / 1.24 + 0.5 * floor(vWPos.y / 0.62)) - 0.5));
+			diffuseColor.rgb *= 1.0 - 0.1 * max(course, joint) * stoneB * wallF * near;
+			diffuseColor.rgb *= mix(1.0, 0.88 + 0.16 * sdFbm(vec2(u / 9.0, vWPos.y / 14.0) + seed * 7.0), wallF); // weathering
+			diffuseColor.rgb *= 1.0 - 0.18 * wallF * (1.0 - smoothstep(0.4, 2.2, vWPos.y)); // splash grime
+			// --- punched windows; houses get fewer, industry almost none
 			float keep = house > 0.5 ? step(0.45, rr) : (k > 2.5 && k < 3.5 ? step(0.9, rr) : 1.0);
-			float win = row * colm * wallF * keep;
-			// shopfront band at street level on taller blocks
-			float shop = step(vWPos.y, 4.2) * step(0.6, vWPos.y) * step(12.0, bh) * wallF * colm;
-			float g = max(win, shop);
-			diffuseColor.rgb = mix(diffuseColor.rgb, glass + vec3(0.05) * rr, g * 0.9);
-			diffuseColor.rgb *= 1.0 + 0.25 * frame * row * wallF * keep; // window frames catch the light
-			roughnessFactor = mix(roughnessFactor, 0.2, g);
-			// faint balcony/AC clutter: darker specks under some windows
-			diffuseColor.rgb *= 1.0 - 0.25 * step(0.82, rr) * step(0.18, fy) * step(fy, 0.3) * colm * wallF * (1.0 - house);
+			float shopZone = step(12.0, bh) * step(vWPos.y, 4.2);
+			float win = row * colm * wallF * keep * (1.0 - shopZone);
+			// position inside the opening, 0..1 both ways
+			vec2 w = vec2((cx - 0.25) / 0.55, (fy - 0.30) / 0.52);
+			// streaks of grime below each sill
+			float under = colm * step(fy, 0.30) * smoothstep(0.0, 0.3, fy) * wallF * keep * (1.0 - shopZone);
+			diffuseColor.rgb *= 1.0 - 0.12 * under * smoothstep(0.3, 0.7, sdNoise(vec2(u * 3.0, vWPos.y * 0.6)));
+			// stone sill below the opening, its shadow under it
+			float sillX = step(0.22, cx) * step(cx, 0.83);
+			float sill = sillX * step(0.265, fy) * step(fy, 0.30) * wallF * keep * (1.0 - shopZone);
+			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.75, 0.68), sill * 0.8);
+			diffuseColor.rgb *= 1.0 - 0.25 * sillX * step(0.245, fy) * step(fy, 0.265) * wallF * keep * (1.0 - shopZone);
+			// glass: dark, the sky reflected towards the top, varied per window; some have curtains
+			vec3 g = glass + vec3(0.05) * rr + vec3(0.06, 0.08, 0.1) * smoothstep(0.3, 1.0, w.y) * near;
+			g = mix(g, vec3(0.42, 0.36, 0.3), step(0.72, rr) * step(w.y, 0.75) * 0.6); // curtains
+			// frame: white PVC on most, dark timber on some; mullion and transom; fake reveal depth
+			float fw = 0.05;
+			float frame = max(max(step(w.x, fw), step(1.0 - fw, w.x)), max(step(w.y, fw), step(1.0 - fw, w.y)));
+			float mull = step(abs(w.x - 0.5), 0.025) + step(abs(w.y - 0.7), 0.02) * step(0.3, rc);
+			vec3 frameC = rc > 0.25 ? vec3(0.86, 0.86, 0.83) : vec3(0.28, 0.2, 0.14);
+			vec3 pane = mix(g, frameC, clamp(frame + mull, 0.0, 1.0) * near);
+			float reveal = (step(1.0 - fw - 0.08, w.y) + step(w.x, fw + 0.05)) * (1.0 - frame);
+			pane *= 1.0 - 0.35 * clamp(reveal, 0.0, 1.0) * near;
+			diffuseColor.rgb = mix(diffuseColor.rgb, pane, win);
+			roughnessFactor = mix(roughnessFactor, 0.15, win * (1.0 - frame));
+			metalnessFactor = mix(metalnessFactor, 0.3, win * (1.0 - frame));
+			// balconies on mid-rise housing: a slab and railing under the window in some columns
+			float balc = step(0.55, rc) * step(10.0, bh) * step(bh, 50.0) * step(k, 1.5) * step(fh, vWPos.y) * (1.0 - house);
+			float bx = step(0.12, cx) * step(cx, 0.93);
+			float rail = bx * step(0.02, fy) * step(fy, 0.3) * wallF * balc;
+			float bars = step(0.6, fract(u / 0.14));
+			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.2, 0.21), rail * mix(0.55, 0.85, bars * near));
+			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.6, 0.56), bx * step(fy, 0.02) * wallF * balc); // slab edge
+			// AC units: boxes beside some windows
+			float ac = step(0.86, rr) * step(0.82, cx) * step(cx, 0.95) * step(0.32, fy) * step(fy, 0.48) * wallF * (1.0 - house);
+			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.83, 0.8), ac);
+			// shopfronts at street level on taller blocks: big glass, metal frames, a sign band, doors
+			float shop = shopZone * step(0.6, vWPos.y) * wallF;
+			float sx = fract(u / ww);
+			float sGlass = shop * step(0.08, sx) * step(sx, 0.92) * step(vWPos.y, 3.4);
+			float sign_ = shop * step(3.45, vWPos.y);
+			vec3 signC = 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + floor(u / (ww * 3.0)) * 0.37 + seed));
+			float smull = step(abs(fract(u / 1.4) - 0.5), 0.03) * sGlass;
+			diffuseColor.rgb = mix(diffuseColor.rgb, glass + vec3(0.05, 0.045, 0.04) * rr, sGlass * 0.92);
+			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22), smull * near);
+			diffuseColor.rgb = mix(diffuseColor.rgb, mix(signC, vec3(0.32, 0.3, 0.28), 0.55) * 0.8, sign_ * step(0.5, rc)); // muted signage
+			roughnessFactor = mix(roughnessFactor, 0.12, sGlass);
 		}
 	}
 `

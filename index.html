@@ -247,7 +247,7 @@
 		import { Sky } from 'three/addons/objects/Sky.js'
 		import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
-		import { buildNetwork, busesAt, attachSignals } from './src/busSim.mjs?v=7'
+		import { buildNetwork, busesAt, attachSignals } from './src/busSim.mjs?v=8'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
 		import { decodeGba, buildGbaGeometry, gbaColliders } from './src/gbaBuildings.mjs?v=3'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
@@ -255,16 +255,17 @@
 		import { createCinematic } from './src/cinematic.mjs?v=8'
 		import { createWalk } from './src/walk.mjs?v=6'
 		import { createNav } from './src/nav.mjs?v=1'
-		import { buildGreen, buildTrees } from './src/groundLayers.mjs?v=4'
+		import { buildGreen, buildTrees } from './src/groundLayers.mjs?v=5'
+		import { buildFountains } from './src/fountains.mjs?v=2'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=7'
 		import { buildLandmarks, makeLandmarkFilter } from './src/landmarks.mjs?v=24'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=12'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=1'
-		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=4'
-		import { buildStreets } from './src/streets.mjs?v=3'
-		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=2'
+		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=6'
+		import { buildStreets } from './src/streets.mjs?v=6'
+		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=5'
 		import { BuildingWriter, pitchedRoof } from './src/buildingGeo.mjs?v=1'
 		import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 		import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
@@ -274,6 +275,51 @@
 		const LON0 = 49.85, LAT0 = 40.375
 		const KX = Math.cos(LAT0 * Math.PI / 180) * 111320, KY = 110540
 		const proj = (lon, lat) => [(lon - LON0) * KX, -(lat - LAT0) * KY] // -> [x, z], north = -z
+		// the promenade between a seaside park's mapped edge and the coastline (up to 40 m of bare
+		// ground otherwise): one quad per coastline segment, from the coast to the nearest park edge
+		function shoreStrip(ring, sea, gap = 40) {
+			const P = ring.map(([lon, lat]) => proj(lon, lat)), out = []
+			let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
+			for (const [x, z] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z) }
+			const inRing = ([x, z]) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > z) !== (P[j][1] > z) && x < (P[j][0] - P[i][0]) * (z - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c }
+			const nearest = ([x, z]) => {
+				let best = null, bd = Infinity
+				for (let i = 1; i < P.length; i++) {
+					const [ax, az] = P[i - 1], [bx, bz] = P[i], dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)))
+					const d = Math.hypot(ax + dx * t - x, az + dz * t - z)
+					if (d < bd) { bd = d; best = [ax + dx * t, az + dz * t]; best.seg = i }
+				}
+				return bd <= gap ? best : null
+			}
+			const unproj = ([x, z]) => [x / KX + LON0, -z / KY + LAT0]
+			let prev = null, last = null
+			const pts = []
+			for (const c of sea) { // densified to 5 m near the park, so the quads follow the coast
+				const p = proj(c[0], c[1])
+				if (last && p[0] > x0 - gap && p[0] < x1 + gap && p[1] > z0 - gap && p[1] < z1 + gap) {
+					const n = Math.min(200, Math.floor(Math.hypot(p[0] - last[0], p[1] - last[1]) / 5))
+					for (let k = 1; k < n; k++) pts.push([last[0] + (p[0] - last[0]) * k / n, last[1] + (p[1] - last[1]) * k / n])
+				}
+				pts.push(p); last = p
+			}
+			for (const p of pts) {
+				const near = p[0] > x0 - gap && p[0] < x1 + gap && p[1] > z0 - gap && p[1] < z1 + gap && !inRing(p) ? nearest(p) : null
+				const cur = near && { p, q: near }
+				if (cur && prev) {
+					// two triangles (a twisted quad would leave holes), and where the nearest edge point
+					// jumps across a notch in the park outline, the notch itself
+					out.push([prev.p, cur.p, cur.q, prev.p].map(unproj), [prev.p, cur.q, prev.q, prev.p].map(unproj))
+					const n = P.length - 1, a = prev.q.seg % n, b = cur.q.seg % n // segment i ends at vertex i
+					if (a !== b) {
+						const fwd = (b - a + n) % n, step = fwd <= n / 2 ? 1 : -1, path = [prev.q]
+						for (let i = a, k = 0; i !== b && k < 40; i = (i + step + n) % n, k++) path.push(P[step > 0 ? i : (i - 1 + n) % n])
+						if (path.length < 40) out.push([...path, cur.q, prev.q].map(unproj))
+					}
+				}
+				prev = cur
+			}
+			return out
+		}
 		const fract = x => x - Math.floor(x)
 
 		const scene = new THREE.Scene()
@@ -396,7 +442,7 @@
 
 		// --- load data, build geometry ---
 		// GlobalBuildingAtlas houses OSM lacks (optional): fetched alongside, built after the city is on screen
-		const gbaReq = fetch('./data/buildings_gba.json?v=3').then(r => r.ok ? r.json() : null).catch(() => null)
+		const gbaReq = fetch('./data/buildings_gba.json?v=4').then(r => r.ok ? r.json() : null).catch(() => null)
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc] = await Promise.all([
 			fetch('./data/buildings.json?v=5').then(r => r.json()),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
@@ -406,7 +452,7 @@
 			fetch('./data/water.json').then(r => r.json()),
 			fetch('./data/metro.json').then(r => r.json()),
 			fetch('./data/roads.json?v=3').then(r => r.json()),
-			fetch('./data/green.json').then(r => r.json()),
+			fetch('./data/green.json?v=2').then(r => r.json()),
 			fetch('./data/landmarks.json?v=3').then(r => r.json()),
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
@@ -502,6 +548,10 @@
 					+ ' float lit=step(0.5,rr);'
 					+ ' float wall=(1.0-step(0.6,abs(vWNrm.y)))*step(-0.5,vB.x);'
 					+ ' float win=row*colm*lit*wall;'
+					// frames and the mullion stay dark against the light (same opening as the day shader)
+					+ ' vec2 wo=vec2((cx-0.25)/0.55,(fy-0.30)/0.52);'
+					+ ' float fr=max(max(step(wo.x,0.05),step(0.95,wo.x)),max(step(wo.y,0.05),step(0.95,wo.y)))+step(abs(wo.x-0.5),0.025);'
+					+ ' win*=1.0-0.85*clamp(fr,0.0,1.0)*(1.0-step(12.0,vB.y)*step(vWPos.y,4.2));'
 					+ ' totalEmissiveRadiance += win*vec3(1.0,0.74,0.42)*uNight*(0.7+1.1*rr); }')
 		}
 		const buildingMesh = new THREE.Mesh(merged, buildingMat)
@@ -541,6 +591,11 @@
 		scene.add(ground)
 
 		// ground detail: streets with markings, sidewalks, crossings, footpaths and squares; parks, trees
+		// parks paved between their mapped lawns (the Seaside Boulevard): paving under the lawns
+		for (const p of greenDoc.parks) if (p.k === 3) {
+			roadsDoc.plazas.push({ r: p.r, y: 0.06 })
+			for (const q of shoreStrip(p.r, waterDoc.sea)) roadsDoc.plazas.push({ r: q, y: 0.06 })
+		}
 		const streetSurf = buildStreets(roadsDoc, proj)
 		scene.add(streetSurf.group)
 		// traffic lights at the mapped signal nodes, cycling on the real clock
@@ -552,6 +607,10 @@
 		scene.add(green.mesh)
 		detailGrass(green.mesh.material)
 		const trees = buildTrees(greenDoc, green.rings, proj)
+		// fountains from OSM (Fountains Square has its own, modelled from photos)
+		const fountains = buildFountains(await fetch('./data/fountains.json').then(r => r.ok ? r.json() : {}).catch(() => ({})), proj,
+			{ exclude: (detailDoc.sights || []).filter(s => s.style === 'fountains').map(s => s.ring) })
+		scene.add(fountains.group)
 		// rooftop clutter (AC units, stair housings, water tanks); landmark models keep clean roofs
 		const roofs = buildRoofClutter(buildingsDoc.buildings, proj, b => isFlameTower(b) || isLandmark(b) || b.pitch)
 		scene.add(roofs.group)
@@ -1102,6 +1161,7 @@
 			uSig.value = speed === 1 ? (virtual / 1000) % SIG_CYCLE : (uSig.value + dtSec) % SIG_CYCLE
 			trainFade.value = cine.mode === 'ride' || (cine.mode === 'follow' && cine.target && cine.target.kind === 'metro') ? 0 : 1
 			landmarks.update()
+			fountains.update(uNight.value)
 			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
 			composer.render()
 			labelRenderer.render(scene, camera)

@@ -6,7 +6,7 @@
 // linear interpolation between vertices is exact.
 import * as THREE from 'three'
 import earcut from 'https://esm.sh/earcut@2.2.4'
-import { NOISE } from './surfaceDetail.mjs?v=4'
+import { NOISE } from './surfaceDetail.mjs?v=6'
 
 const LANE_W = 3.4
 const LANES_TWO_WAY = [6, 4, 4, 2], LANES_ONE_WAY = [3, 2, 2, 1]
@@ -239,7 +239,7 @@ export function buildStreets(doc, proj) {
 	for (const pl of doc.plazas || []) {
 		const P = pl.r.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
 		if (P.length < 3) continue
-		pave.poly(P, (pl.i || []).map(h => h.slice(0, -1).map(([lon, lat]) => proj(lon, lat))), PLAZA_Y, () => ({ aPv: [0, 1, 2] }))
+		pave.poly(P, (pl.i || []).map(h => h.slice(0, -1).map(([lon, lat]) => proj(lon, lat))), pl.y ?? PLAZA_Y, () => ({ aPv: [0, 1, 2] })) // y: parks paved under their lawns
 	}
 
 	const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x2c2e32, roughness: 0.93, envMapIntensity: 0.3 })
