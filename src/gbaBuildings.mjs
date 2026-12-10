@@ -4,11 +4,12 @@
 // indexed walls (4 vertices per edge) and an earcut roof, uploaded once and dropped from the CPU.
 import * as THREE from 'three'
 import earcut from 'https://esm.sh/earcut@2.2.4'
-import { orientedBox } from './buildingGeo.mjs?v=3'
+import { orientedBox } from './buildingGeo.mjs?v=6'
 
 // [h dm, x0, y0, dx, dy, ...] (1e-6 deg from centre) -> projected footprints:
-// { n, h: heights, start: first vertex of each house (n + 1 entries), xz: [x, z, x, z, ...] }
-export function decodeGba(doc, proj) {
+// { n, h: heights, start: first vertex of each house (n + 1 entries), xz: [x, z, x, z, ...],
+//   base: ground height each house stands on (the lowest under its footprint; ground(x, z) from terrain.mjs) }
+export function decodeGba(doc, proj, ground = () => 0) {
 	const [cx, cy] = doc.center, q = doc.q, B = doc.buildings, n = B.length
 	let nv = 0
 	for (const a of B) nv += (a.length - 1) / 2
@@ -25,7 +26,14 @@ export function decodeGba(doc, proj) {
 		}
 	}
 	start[n] = v
-	return { n, h, start, xz }
+	const base = new Float32Array(n)
+	for (let b = 0; b < n; b++) {
+		let m = Infinity, cx = 0, cz = 0
+		const k = start[b + 1] - start[b]
+		for (let i = start[b]; i < start[b + 1]; i++) { m = Math.min(m, ground(xz[i * 2], xz[i * 2 + 1])); cx += xz[i * 2] / k; cz += xz[i * 2 + 1] / k }
+		base[b] = Math.min(m, ground(cx, cz))
+	}
+	return { n, h, start, xz, base }
 }
 
 // walk/fly colliders for the houses, in the shape walkColliders produces; built on demand (walk mode)
@@ -34,7 +42,7 @@ export function gbaColliders(g) {
 	for (let b = 0; b < g.n; b++) {
 		const P = []
 		for (let v = g.start[b]; v < g.start[b + 1]; v++) P.push([g.xz[v * 2], g.xz[v * 2 + 1]])
-		out[b] = { P, holes: [], bottom: 0, top: g.h[b] }
+		out[b] = { P, holes: [], bottom: g.base[b], top: g.base[b] + g.h[b] }
 	}
 	return out
 }
@@ -45,7 +53,8 @@ export function buildGbaGeometry(g, wallColour, roofColour, tinColour = null) {
 	const { n: N, h: H, start, xz } = g
 	const nIn = start[N] // footprint vertices
 	const nv = nIn * 5 + (tinColour ? N * 14 : 0), ni = nIn * 6 + Math.max(0, nIn - 2 * N) * 3 + (tinColour ? N * 18 : 0)
-	const pos = new Float32Array(nv * 3), nrm = new Int8Array(nv * 3), col = new Uint8Array(nv * 3), ab = new Float32Array(nv * 3)
+	const pos = new Float32Array(nv * 3), nrm = new Int8Array(nv * 3), col = new Uint8Array(nv * 3), ab = new Float32Array(nv * 3), tb = new Float32Array(nv)
+	let curBase = 0
 	const idx = new Uint32Array(ni)
 	let v = 0, t = 0
 	const put = (x, y, z, nx, nz, c, h, r1, ny = nx === 0 && nz === 0 ? 1 : 0) => {
@@ -53,6 +62,7 @@ export function buildGbaGeometry(g, wallColour, roofColour, tinColour = null) {
 		nrm[v * 3] = Math.round(nx * 127); nrm[v * 3 + 1] = Math.round(ny * 127); nrm[v * 3 + 2] = Math.round(nz * 127)
 		col[v * 3] = c[0]; col[v * 3 + 1] = c[1]; col[v * 3 + 2] = c[2]
 		ab[v * 3] = 1; ab[v * 3 + 1] = h; ab[v * 3 + 2] = r1 // class 1 (residential), height, seed
+		tb[v] = curBase
 		return v++
 	}
 	// emit triangle a, b, c facing (nx, ny, nz): swap two corners if its winding points the other way
@@ -94,6 +104,7 @@ export function buildGbaGeometry(g, wallColour, roofColour, tinColour = null) {
 	const b = { h: 0, k: 1 }
 	for (let bi = 0; bi < N; bi++) {
 		const s0 = start[bi], n = start[bi + 1] - s0, h = H[bi]
+		curBase = g.base ? g.base[bi] : 0
 		const X = i => xz[(s0 + i) * 2], Z = i => xz[(s0 + i) * 2 + 1]
 		let A = 0 // signed area in the x/z plane: sign tells which side of each edge is outside
 		for (let i = 0; i < n; i++) { const j = (i + 1) % n; A += X(i) * Z(j) - X(j) * Z(i) }
@@ -134,6 +145,7 @@ export function buildGbaGeometry(g, wallColour, roofColour, tinColour = null) {
 	geo.setAttribute('normal', new THREE.BufferAttribute(nrm.subarray(0, v * 3), 3, true))
 	geo.setAttribute('color', new THREE.BufferAttribute(col.subarray(0, v * 3), 3, true))
 	geo.setAttribute('aB', new THREE.BufferAttribute(ab.subarray(0, v * 3), 3))
+	geo.setAttribute('aTBase', new THREE.BufferAttribute(tb.subarray(0, v), 1))
 	geo.setIndex(new THREE.BufferAttribute(idx.subarray(0, t), 1))
 	geo.computeBoundingSphere()
 	// ~4.5M vertices: drop the CPU copies once they are on the GPU (nothing raycasts or edits this mesh)

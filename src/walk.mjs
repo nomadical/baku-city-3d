@@ -36,7 +36,8 @@ function ringDist(x, z, P) {
 	return m
 }
 
-export function createWalk({ camera, canvas, colliders: getColliders, onHelp, onMode }) {
+// ground(x, z): terrain height (terrain.mjs); collider bottoms/tops are in the same world heights
+export function createWalk({ camera, canvas, colliders: getColliders, onHelp, onMode, ground = () => 0 }) {
 	// spatial grid of collider indices, built the first time walk or fly starts: getColliders() may be
 	// expensive (every building in the city) and most visits never leave the map
 	let colliders = null, grid = null
@@ -67,9 +68,9 @@ export function createWalk({ camera, canvas, colliders: getColliders, onHelp, on
 		const inside = inRing(x, z, c.P) && !c.holes.some(h => inRing(x, z, h) && ringDist(x, z, h) >= r)
 		return inside || ringDist(x, z, c.P) < r
 	}
-	// highest top under the walker's footprint that is at or below `maxY` (roofs, kerbs), else 0
+	// highest top under the walker's footprint that is at or below `maxY` (roofs, kerbs), else the ground
 	function floorAt(x, z, maxY) {
-		let f = 0
+		let f = ground(x, z)
 		for (const i of near(x, z)) {
 			const c = colliders[i]
 			if (c.top <= maxY + 1e-3 && c.top > f && overlaps(c, x, z, HL.radius * 0.5)) f = c.top
@@ -102,7 +103,7 @@ export function createWalk({ camera, canvas, colliders: getColliders, onHelp, on
 		if (fly) {
 			// take off from where the camera is, looking where it looked
 			const d = new THREE.Vector3().subVectors(lookTo, from)
-			pos.set(from.x, Math.max(from.y - 1, 2), from.z)
+			pos.set(from.x, Math.max(from.y - 1, ground(from.x, from.z) + 2), from.z)
 			vel.set(0, 0, 0)
 			yaw = Math.atan2(-d.x, -d.z); lastYaw = yaw
 			pitch = Math.max(-0.5, Math.min(0.5, Math.atan2(d.y, Math.hypot(d.x, d.z)))) // start near level, even from a top-down map
@@ -116,14 +117,14 @@ export function createWalk({ camera, canvas, colliders: getColliders, onHelp, on
 		outer: for (let r = 0; r < 200; r += 2)
 			for (let a = 0; a < Math.PI * 2; a += r ? 2 / r : 7) {
 				const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r
-				if (!blocked(px, pz, 0, HL.hull)) { x = px; z = pz; break outer }
+				if (!blocked(px, pz, ground(px, pz), HL.hull)) { x = px; z = pz; break outer }
 			}
-		pos.set(x, 0, z)
+		pos.set(x, ground(x, z), z)
 		vel.set(0, 0, 0)
 		const d = new THREE.Vector3().subVectors(lookTo, from)
 		yaw = Math.atan2(-d.x, -d.z)
 		// facing a wall? turn to the most open direction, the nearest to the view on a tie
-		const free = ang => { let r = 0; while (r < 40 && !blocked(x - Math.sin(ang) * (r + 1), z - Math.cos(ang) * (r + 1), 0, HL.hull)) r += 1; return r }
+		const free = ang => { let r = 0; while (r < 40 && !blocked(x - Math.sin(ang) * (r + 1), z - Math.cos(ang) * (r + 1), pos.y, HL.hull)) r += 1; return r }
 		if (free(yaw) < 15) {
 			let best = yaw, bestR = -1
 			for (let k = 0; k < 24; k++) {
@@ -203,7 +204,7 @@ export function createWalk({ camera, canvas, colliders: getColliders, onHelp, on
 		if (flying) {
 			// faster the higher you fly, so crossing the city from altitude doesn't take minutes
 			const boost = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 4 : 1
-			const max = flySpeed * Math.min(12, Math.max(1, pos.y / 80)) * boost
+			const max = flySpeed * Math.min(12, Math.max(1, (pos.y - ground(pos.x, pos.z)) / 80)) * boost
 			const up = (keys.has('Space') || keys.has('KeyE') ? 1 : 0) - (keys.has('ControlLeft') || keys.has('ControlRight') || keys.has('KeyC') || keys.has('KeyQ') ? 1 : 0)
 			const cp = Math.cos(pitch), spn = Math.sin(pitch)
 			let wx = fx * cp * fwd + rx * side, wy = spn * fwd + up, wz = fz * cp * fwd + rz * side
@@ -214,14 +215,14 @@ export function createWalk({ camera, canvas, colliders: getColliders, onHelp, on
 			const steps = Math.max(1, Math.ceil(vel.length() * dt / 1.5))
 			for (let s = 0; s < steps; s++) {
 				const dx = vel.x * dt / steps, dz = vel.z * dt / steps
-				const ny = Math.max(0.5, pos.y + vel.y * dt / steps)
+				const ny = Math.max(ground(pos.x, pos.z) + 0.5, pos.y + vel.y * dt / steps)
 				if (!blocked(pos.x + dx, pos.z + dz, ny, 2)) { pos.x += dx; pos.z += dz; pos.y = ny }
 				else if (!blocked(pos.x, pos.z, ny, 2)) { pos.y = ny; vel.x *= 0.5; vel.z *= 0.5 } // slide up/down the face
 				else if (!blocked(pos.x + dx, pos.z, pos.y, 2)) { pos.x += dx; vel.z = 0 }
 				else if (!blocked(pos.x, pos.z + dz, pos.y, 2)) { pos.z += dz; vel.x = 0 }
 				else vel.set(0, 0, 0)
 			}
-			if (pos.y <= 0.5) vel.y = Math.max(vel.y, 0)
+			if (pos.y <= ground(pos.x, pos.z) + 0.5) vel.y = Math.max(vel.y, 0)
 			// bank into turns
 			let dy = yaw - lastYaw; lastYaw = yaw
 			dy = Math.atan2(Math.sin(dy), Math.cos(dy))
@@ -241,7 +242,7 @@ export function createWalk({ camera, canvas, colliders: getColliders, onHelp, on
 			const up = (keys.has('Space') ? 1 : 0) - (keys.has('ControlLeft') || keys.has('ControlRight') || keys.has('KeyC') ? 1 : 0)
 			pos.x += (fx * cp * fwd + rx * side) * sp * dt
 			pos.z += (fz * cp * fwd + rz * side) * sp * dt
-			pos.y = Math.max(0, pos.y + (sp2 * fwd + up) * sp * dt)
+			pos.y = Math.max(ground(pos.x, pos.z), pos.y + (sp2 * fwd + up) * sp * dt)
 			onGround = false
 		} else {
 			// duck: Ctrl or C; can't stand up under something
@@ -315,11 +316,11 @@ export function createWalk({ camera, canvas, colliders: getColliders, onHelp, on
 
 	// a point ahead of the walker, to hand the view to the orbit camera
 	function ahead(v) {
-		if (flying) { const d = Math.max(60, pos.y * 1.5); return v.set(pos.x - Math.sin(yaw) * d, 0, pos.z - Math.cos(yaw) * d) }
+		if (flying) { const d = Math.max(60, (pos.y - ground(pos.x, pos.z)) * 1.5), x = pos.x - Math.sin(yaw) * d, z = pos.z - Math.cos(yaw) * d; return v.set(x, ground(x, z), z) }
 		return v.set(pos.x - Math.sin(yaw) * 40, pos.y, pos.z - Math.cos(yaw) * 40)
 	}
 
 	// colliders changed (houses that load late): rebuild the grid now if walking, else on the next enter
 	function resetColliders() { grid = null; if (active) ensureGrid() }
-	return { enter, exit, update, ahead, resetColliders, setFlying, get flying() { return flying }, get altitude() { return pos.y }, get flySpeed() { return flySpeed }, get active() { return active }, get locked() { return engaged() }, get noclip() { return noclip }, get speed() { return flying ? vel.length() : Math.hypot(vel.x, vel.z) } }
+	return { enter, exit, update, ahead, resetColliders, setFlying, get flying() { return flying }, get altitude() { return pos.y - ground(pos.x, pos.z) }, get flySpeed() { return flySpeed }, get active() { return active }, get locked() { return engaged() }, get noclip() { return noclip }, get speed() { return flying ? vel.length() : Math.hypot(vel.x, vel.z) } }
 }

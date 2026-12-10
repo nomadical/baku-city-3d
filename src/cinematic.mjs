@@ -20,9 +20,11 @@ const KEYS = [
 ]
 const DRONE_SECONDS = 150
 
-export function createCinematic({ camera, controls, canvas, proj, walk, onChange, onTarget, onSight }) {
-	const posCurve = new THREE.CatmullRomCurve3(KEYS.map(k => new THREE.Vector3(...k[0])), true, 'centripetal')
-	const lookCurve = new THREE.CatmullRomCurve3(KEYS.map(k => new THREE.Vector3(...k[1])), true, 'centripetal')
+// ground(x, z): terrain height (terrain.mjs); every height above is relative to it
+export function createCinematic({ camera, controls, canvas, proj, walk, onChange, onTarget, onSight, ground = () => 0 }) {
+	const lift = ([x, y, z]) => new THREE.Vector3(x, y + ground(x, z), z)
+	const posCurve = new THREE.CatmullRomCurve3(KEYS.map(k => lift(k[0])), true, 'centripetal')
+	const lookCurve = new THREE.CatmullRomCurve3(KEYS.map(k => lift(k[1])), true, 'centripetal')
 	let mode = 'free', droneT = 0, rideId = null
 	// follow target: { kind: 'bus' | 'metro' | 'rail', id }; snap = jump there on the next frame
 	let target = null, snap = false
@@ -44,7 +46,7 @@ export function createCinematic({ camera, controls, canvas, proj, walk, onChange
 			walk.ahead(look)
 			walk.exit()
 			// from the street, step back up to an overview; from the air, stay put
-			if (!flew) camera.position.set(look.x + 60, 45, look.z + 60)
+			if (!flew) camera.position.set(look.x + 60, 45 + ground(look.x + 60, look.z + 60), look.z + 60)
 		}
 		const prev = mode
 		mode = m
@@ -91,7 +93,7 @@ export function createCinematic({ camera, controls, canvas, proj, walk, onChange
 		if (mode !== 'sight') { look.copy(mode === 'free' ? controls.target : look); setMode('sight') }
 		sight = { ...SIGHTS[i], index: i }
 		const [x, z] = proj(...sight.at)
-		focus.set(x, sight.y, z)
+		focus.set(x, sight.y + ground(x, z), z)
 		// arrive from the side the camera is on, so the flight is short and the turn small
 		sightAng = Math.atan2(camera.position.z - z, camera.position.x - x)
 		const dist = camera.position.distanceTo(focus)
@@ -143,8 +145,9 @@ export function createCinematic({ camera, controls, canvas, proj, walk, onChange
 			const [x, z] = proj(t.lon, t.lat)
 			const rad = t.bearing * Math.PI / 180
 			const dx = Math.sin(rad), dz = -Math.cos(rad)
-			wantPos.set(x - dx * 230, 120, z - dz * 230)
-			wantLook.set(x + dx * 260, 20, z + dz * 260)
+			const g = ground(x, z)
+			wantPos.set(x - dx * 230, 120 + g, z - dz * 230)
+			wantLook.set(x + dx * 260, 20 + g, z + dz * 260)
 			const k = 1 - Math.exp(-dt * 1.8)
 			camera.position.lerp(wantPos, k)
 			look.lerp(wantLook, 1 - Math.exp(-dt * 1.2))
@@ -160,8 +163,9 @@ export function createCinematic({ camera, controls, canvas, proj, walk, onChange
 			const dx = Math.sin(rad), dz = -Math.cos(rad)
 			// buses are small and on streets: a lower, closer chase than trains
 			const [back, up, ahead] = target.kind === 'bus' ? [110, 55, 160] : [230, 120, 260]
-			wantPos.set(x - dx * back, up, z - dz * back)
-			wantLook.set(x + dx * ahead, 10, z + dz * ahead)
+			const g = ground(x, z)
+			wantPos.set(x - dx * back, up + g, z - dz * back)
+			wantLook.set(x + dx * ahead, 10 + g, z + dz * ahead)
 			if (snap) { camera.position.copy(wantPos); look.copy(wantLook); snap = false }
 			camera.position.lerp(wantPos, 1 - Math.exp(-dt * 1.8))
 			look.lerp(wantLook, 1 - Math.exp(-dt * 1.2))

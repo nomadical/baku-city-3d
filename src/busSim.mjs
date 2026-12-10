@@ -409,6 +409,15 @@ function positionAlong(dir, frac) {
 	return { lon: a[0] + (b[0] - a[0]) * t, lat: a[1] + (b[1] - a[1]) * t, bearing: bearing(a, b) }
 }
 
+// keep(route, dep, k) for trip k of one direction, memoised: it is asked for every live trip every frame
+function kept(keep, route, dir, headway, dep, k) {
+	if (!keep) return true
+	if (dir._keepH !== headway || dir._keep.size > 4000) { dir._keep = new Map(); dir._keepH = headway }
+	let v = dir._keep.get(k)
+	if (v === undefined) dir._keep.set(k, v = !!keep(route, dep, k))
+	return v
+}
+
 // Active buses on one route at epoch seconds `nowSec`.
 // Buses depart every `headway` seconds; a bus lives for the route's durSec.
 // keep(route, departureSec, k): optional filter applied per trip at departure, so thinning the
@@ -426,7 +435,7 @@ export function busesForRoute(route, nowSec, headwayMin, keep) {
 		for (let k = kMin; k <= kMax; k++) {
 			const elapsed = nowSec - (k * headway + phase)
 			if (elapsed < 0 || elapsed >= life) continue
-			if (keep && !keep(route, k * headway + phase, k)) continue
+			if (!kept(keep, route, dir, headway, k * headway + phase, k)) continue
 			const dep = k * headway + phase, key = `${route.number}:${dir.direction}:${k}`
 			const dist = dir.plan
 				? distanceOnTimeline(timeline(route.network, dir, dep, key), elapsed)
@@ -464,9 +473,10 @@ export function busesAt(network, date = new Date(), opts = {}) {
 			if (network.memo.size > 40000) network.memo.clear()
 		}
 		// build new trips oldest first: the ones ahead at each light are then already known, which
-		// keeps the chains of trips waiting on trips short (and the queue order consistent)
-		const todo = []
-		for (const route of network.routes) {
+		// keeps the chains of trips waiting on trips short (and the queue order consistent). Once per
+		// virtual second is enough: a trip departing in between is built on first sight by busesForRoute.
+		const todo = [], sec = Math.floor(nowSec)
+		if (network.scanAt !== sec) for (const route of network.routes) {
 			const h = network.ctx.headway(route) * 60
 			route.dirs.forEach((dir, di) => {
 				if (!dir.plan) return
@@ -475,11 +485,12 @@ export function busesAt(network, date = new Date(), opts = {}) {
 					const key = `${route.number}:${dir.direction}:${k}`, m = network.memo.get(key)
 					if (m && m.ei >= dir.plan.events.length) continue
 					const dep = k * h + ph
-					if (opts.keep && !opts.keep(route, dep, k)) continue
+					if (!kept(opts.keep, route, dir, h, dep, k)) continue
 					todo.push({ dir, dep, key })
 				}
 			})
 		}
+		network.scanAt = sec
 		todo.sort((a, b) => a.dep - b.dep)
 		for (const t of todo) timeline(network, t.dir, t.dep, t.key)
 	}

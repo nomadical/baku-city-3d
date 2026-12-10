@@ -39,13 +39,14 @@ export function orientedBox(P) {
 }
 
 export class BuildingWriter {
-	constructor() { this.pos = []; this.nrm = []; this.col = []; this.ab = [] }
+	// base: ground height the next shells stand on (aTBase, added in the vertex shader; see terrain.mjs)
+	constructor() { this.pos = []; this.nrm = []; this.col = []; this.ab = []; this.tb = []; this.base = 0 }
 	// one triangle; flipped if needed so its front face looks along n
 	tri(a, b, c, n, ca, cb, cc, ab) {
 		const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]
 		const fx = uy * vz - uz * vy, fy = uz * vx - ux * vz, fz = ux * vy - uy * vx
 		if (fx * n[0] + fy * n[1] + fz * n[2] < 0) { [b, c] = [c, b]; [cb, cc] = [cc, cb] }
-		for (const [p, cl] of [[a, ca], [b, cb], [c, cc]]) { this.pos.push(p[0], p[1], p[2]); this.nrm.push(n[0], n[1], n[2]); this.col.push(cl.r, cl.g, cl.b); this.ab.push(ab[0], ab[1], ab[2]) }
+		for (const [p, cl] of [[a, ca], [b, cb], [c, cc]]) { this.pos.push(p[0], p[1], p[2]); this.nrm.push(n[0], n[1], n[2]); this.col.push(cl.r, cl.g, cl.b); this.ab.push(ab[0], ab[1], ab[2]); this.tb.push(this.base) }
 	}
 	quad(a, b, c, d, n, ca, cb, cc, cd, ab) { this.tri(a, b, c, n, ca, cb, cc, ab); this.tri(a, c, d, n, ca, cc, cd, ab) }
 	// facade colour darkened towards the street (fake AO), as the old extruder did
@@ -128,12 +129,31 @@ export class BuildingWriter {
 		this.quad(c0, c1, c2, c3, [0, -1, 0], sc, sc, sc, sc, ab)
 	}
 
+	// one terrace band of a balcony tower (Port Baku Residences): a glazed core (facade class 7) set back
+	// behind a stone slab on every floor with a glass balustrade (class -2) along the slab's edge; P is
+	// the balcony outline (convex, open ring), y0..y1 on the FH grid. The band's roof is the terrace above.
+	terraceBand(P, y0, y1, stone, rail, terrace, H, seed, depth = 1.8) {
+		const o = signedArea(P) > 0 ? 1 : -1
+		const core = insetRing(P, depth), ab = [7, H, seed], abIn = [-1, H, seed], abG = [-2, H, seed]
+		this.walls(core, o, y0, y1, stone, H, ab)
+		const under = new THREE.Color(stone.r * 0.8, stone.g * 0.8, stone.b * 0.8)
+		for (let y = y0 + FH; y < y1 + 0.01; y += FH) {
+			const top = Math.min(y, y1), last = top >= y1 - 0.01
+			this.cap(P, last ? [] : [core], top, last ? terrace : stone, abIn)
+			this.cap(P, [core], top - 0.45, under, abIn, false)
+			this.walls(P, o, top - 0.45, top, stone, 0, abIn)
+			this.walls(P, o, top, top + 1.1, rail, 0, abG)
+			this.walls(P, o, top, top + 1.1, rail, 0, abG, true)
+		}
+	}
+
 	geometry() {
 		const g = new THREE.BufferGeometry()
 		g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3))
 		g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3))
 		g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3))
 		g.setAttribute('aB', new THREE.Float32BufferAttribute(this.ab, 3))
+		g.setAttribute('aTBase', new THREE.Float32BufferAttribute(this.tb, 1))
 		return g
 	}
 }
@@ -148,6 +168,22 @@ export function pitchedRoof(P, holes, h, mh, k, r, distCentre) {
 	if (!box || box.hs < 2.5 || box.hl > 70) return null
 	if (Math.abs(signedArea(P)) / box.area < 0.86) return null
 	return { kind: r < p * 0.55 ? 'hip' : 'gable', box, rise: Math.min(box.hs * 0.55, 4.5) }
+}
+
+// a convex ring moved inwards by d on every side (mitred corners)
+export function insetRing(P, d) {
+	const o = signedArea(P) > 0 ? 1 : -1, n = P.length
+	const L = P.map((p, i) => {
+		const q = P[(i + 1) % n]; let dx = q[0] - p[0], dz = q[1] - p[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l
+		const nx = dz * o, nz = -dx * o // outward normal, as in walls()
+		return { p: [p[0] - nx * d, p[1] - nz * d], t: [dx, dz] }
+	})
+	return P.map((_, i) => {
+		const a = L[(i + n - 1) % n], b = L[i], den = a.t[0] * b.t[1] - a.t[1] * b.t[0]
+		if (Math.abs(den) < 1e-6) return b.p
+		const s = ((b.p[0] - a.p[0]) * b.t[1] - (b.p[1] - a.p[1]) * b.t[0]) / den
+		return [a.p[0] + a.t[0] * s, a.p[1] + a.t[1] * s]
+	})
 }
 
 export function inside([x, z], P) {

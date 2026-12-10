@@ -93,11 +93,13 @@ export function buildBalconies(slots, uNight) {
 			// a hint of light behind the glazing at night, under the lit windows' level
 			glassMat.emissiveIntensity = uNight.value * 0.18
 			const reach = MAX_DIST + Math.max(cam.y, 0) * 0.5
+			let changed = false // did a tile start or stop casting shadows (the cached shadow map is stale)?
 			for (const tl of list) {
 				const dx = tl.centre.x - cam.x, dz = tl.centre.z - cam.z
 				const d2 = dx * dx + dz * dz, vis = d2 < reach * reach, shade = d2 < SHADOW_DIST * SHADOW_DIST
-				for (const ms of tl.meshes) { ms.visible = vis; ms.castShadow = shade }
+				for (const ms of tl.meshes) { if (ms.castShadow !== shade) changed = true; ms.visible = vis; ms.castShadow = shade }
 			}
+			return changed
 		},
 	}
 }

@@ -3,6 +3,7 @@
 // Heydar Aliyev Center shell, and blinking aviation lights on tall buildings.
 import { isFlameTower, flameTips } from './nightLayers.mjs?v=7'
 import * as THREE from 'three'
+import { terrainMode } from './terrain.mjs?v=3'
 
 const DEG = Math.PI / 180
 
@@ -29,10 +30,11 @@ export function makeLandmarkFilter(doc) {
 }
 
 // ---------- Port Baku Residences: three slabs stepping up in terraces ----------
-// Returns stacked parts [{ P, mh, h }] (projected open rings) for the city's building writer, so the
-// slabs get the ordinary facade, windows and night lights: the whole comb as a podium, then per prong
-// one band per terrace, each a little shorter towards the avenue, up to the full height at the back.
-const FLOOR = 3.2
+// Returns stacked parts [{ P, mh, h }] (projected open rings) for the city's building writer: first the
+// whole comb as a podium, then per prong one band per terrace, each a little shorter towards the
+// avenue, up to the full height at the back. Bands are drawn by BuildingWriter.terraceBand (a glazed
+// core behind a stone balcony slab on every floor), so all heights sit on the facade's 3.6 m floor grid.
+const FLOOR = 3.6
 export function terracedResidence(spec, proj) {
 	const V = spec.ring.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
 	const sub = (a, b) => [a[0] - b[0], a[1] - b[1]], dot = (a, b) => a[0] * b[0] + a[1] * b[1]
@@ -40,16 +42,18 @@ export function terracedResidence(spec, proj) {
 	const cross = (a, b) => a[0] * b[1] - a[1] * b[0]
 	const B0 = V[spec.back[0]], Bd = sub(V[spec.back[1]], B0)
 	const toBack = (p, d) => cross(sub(B0, p), Bd) / cross(d, Bd) // distance along unit d from p to the rear edge
-	const parts = [{ P: V, mh: 0, h: spec.podium }]
+	const grid = y => Math.round(y / FLOOR) * FLOOR
+	const podium = grid(spec.podium)
+	const parts = [{ P: V, mh: 0, h: podium }]
 	spec.prongs.forEach(([ia, ib, ja, jb], i) => {
 		const a = V[ia], b = V[ib], da = unit(sub(V[ja], a)), db = unit(sub(V[jb], b))
 		const u = unit([da[0] + db[0], da[1] + db[1]]), ca = dot(da, u), cb = dot(db, u)
 		const L = Math.min(toBack(a, da) * ca, toBack(b, db) * cb) // along the prong's axis
 		const at = d => [[a[0] + da[0] * d / ca, a[1] + da[1] * d / ca], [b[0] + db[0] * d / cb, b[1] + db[1] * d / cb]]
 		const [a1, b1] = [[a[0] + da[0] * toBack(a, da), a[1] + da[1] * toBack(a, da)], [b[0] + db[0] * toBack(b, db), b[1] + db[1] * toBack(b, db)]]
-		const H = spec.heights[i], h0 = spec.podium + 4 * FLOOR, step = 3 * FLOOR
+		const H = grid(spec.heights[i]), h0 = podium + 4 * FLOOR, step = 3 * FLOOR
 		const n = Math.ceil((H - h0) / step), zone = L * 0.55
-		let base = spec.podium
+		let base = podium
 		for (let k = 0; k <= n; k++) {
 			const d = zone * k / n, h = k === n ? H : h0 + k * step
 			const [pa, pb] = at(d)
@@ -149,6 +153,7 @@ function maidenTower(spec, proj, uNight, url) {
 			m.castShadow = p.kind !== 'glass'; m.receiveShadow = true
 			holder.add(m)
 		}
+		terrainMode(holder, 'off') // the holder is lifted onto the ground as a whole (index.html)
 	}).catch(e => console.warn('Maiden Tower model not loaded:', e.message))
 	holder.userData.uGrade = uGrade
 	return holder
@@ -836,7 +841,8 @@ function aviationLights(points, uNight) {
 	} }
 }
 
-export function buildLandmarks(doc, buildings, proj, uNight, uTime) {
+// baseAt(x, z): ground height under a point (a building's base where one stands), for the aviation lights
+export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () => 0) {
 	const group = new THREE.Group()
 	const tv = tvTower(doc.tvTower.at, doc.tvTower.h, proj, uNight, uTime)
 	group.add(tv.mesh)
@@ -864,8 +870,9 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime) {
 		const [x, z] = proj(lon, lat)
 		tops.push(new THREE.Vector3(x, b.h + 1.5, z))
 	}
+	for (const t of tops) t.y += baseAt(t.x, t.z)
 	const av = aviationLights(tops, uNight)
 	group.add(av.obj)
 
-	return { group, setWind: fp.setWind, update() { fp.update(); eye.update(); av.update(uTime.value) } }
+	return { group, lights: av.obj, setWind: fp.setWind, update() { fp.update(); eye.update(); av.update(uTime.value) } }
 }

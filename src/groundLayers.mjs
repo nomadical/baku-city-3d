@@ -124,3 +124,11 @@ export function buildTrees(doc, rings, proj, maxTrees = 70000) {
 	mesh.receiveShadow = true
 	return { mesh, count }
 }
+
+// the trees' far geometry: canopy as an octahedron (8 faces, no trunk), for trees a few pixels tall
+export function treeLodGeometry() {
+	const g = new THREE.OctahedronGeometry(1, 0)
+	g.scale(3.2, 3.8, 3.2); g.translate(0, 6, 0)
+	g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3))
+	return g
+}

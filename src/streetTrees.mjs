@@ -5,6 +5,7 @@
 // bridges and the trees OSM already has.
 import * as THREE from 'three'
 import { hwOf } from './streets.mjs?v=9'
+import { lodOf, updateLod } from './tiles.mjs?v=2'
 
 const CELL = 24
 const hash = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v) }
@@ -123,11 +124,12 @@ export function streetTreeSpots(roadsDoc, footprints, osmTrees, proj, { centre, 
 }
 
 // instanced street trees sharing the park trees' geometry and material, in 500 m tiles: tiles beyond
-// FAR are hidden (a tree there is under a pixel), only those within SHADOW cast shadows.
+// FAR are hidden (a tree there is under a pixel), those beyond LOD draw lodGeometry (a few pixels tall),
+// only those within SHADOW cast shadows.
 // hideNear(footprints) drops the trees a late-loaded set of buildings (the GlobalBuildingAtlas houses)
 // turns out to stand on.
-const TILE = 500, FAR = 2600, SHADOW = 900
-export function buildStreetTrees(spots, geometry, material) {
+const TILE = 500, FAR = 2600, SHADOW = 900, LOD = 1200
+export function buildStreetTrees(spots, geometry, material, lodGeometry = null) {
 	const group = new THREE.Group(), tiles = new Map()
 	spots.forEach((sp, i) => {
 		const k = Math.floor(sp[0] / TILE) + ',' + Math.floor(sp[1] / TILE)
@@ -148,19 +150,14 @@ export function buildStreetTrees(spots, geometry, material) {
 		})
 		mesh.castShadow = true; mesh.receiveShadow = true
 		mesh.computeBoundingSphere()
-		group.add(mesh)
-		list.push({ mesh, x: (tx + 0.5) * TILE, z: (tz + 0.5) * TILE })
+		const lod = lodGeometry ? lodOf(mesh, lodGeometry) : null
+		group.add(mesh); if (lod) group.add(lod)
+		list.push({ near: mesh, lod, x: (tx + 0.5) * TILE, z: (tz + 0.5) * TILE })
 	}
 	return {
 		mesh: group, count: spots.length,
-		update(cam) {
-			const far = FAR + Math.max(cam.y, 0)
-			for (const t of list) {
-				const d2 = (t.x - cam.x) ** 2 + (t.z - cam.z) ** 2
-				t.mesh.visible = d2 < far * far
-				t.mesh.castShadow = d2 < SHADOW * SHADOW
-			}
-		},
+		// true when the set of shadow casters changed (the cached shadow map is stale)
+		update: cam => updateLod(list, cam, LOD, FAR, SHADOW),
 		hideNear(footprints) {
 			const blocked = footprintTest(footprints, 1.5), zero = new THREE.Matrix4().makeScale(0, 0, 0)
 			let n = 0

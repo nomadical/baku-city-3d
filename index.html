@@ -37,8 +37,15 @@
 		#follow button { flex: 1; font: inherit; font-size: 11px; color: #9fb3c6; background: #0c131c; border: 1px solid #1d2a38; border-radius: 5px; padding: 4px 0; cursor: pointer; }
 		#hint { margin-top: 6px; font-size: 12px; color: #8196aa; }
 		#hint kbd { font: inherit; color: #eaf4fb; background: #0c131c; border: 1px solid #2a3a4c; border-radius: 4px; padding: 0 4px; }
-		#credits { margin-top: 8px; font-size: 12px; line-height: 1.4; color: #8196aa; }
-		#credits a { color: #a9bccd; }
+		/* credits: behind the (i) button under the legend's, on hover or tap */
+		#credits { position: absolute; right: 50px; bottom: 0; width: 270px; z-index: 5; margin: 0; padding: 10px 12px; font-size: 12px; line-height: 1.5; color: #9fb3c6;
+			background: rgba(5, 7, 11, 0.9); backdrop-filter: blur(8px); border: 1px solid #1d2a38; border-radius: 8px;
+			visibility: hidden; opacity: 0; transition: opacity .15s, visibility 0s .3s; }
+		#credits::after { content: ''; position: absolute; top: 0; bottom: 0; right: -14px; width: 14px; } /* hover bridge to the button */
+		#credits h2 { font-size: 12px; margin: 0 0 4px; font-weight: 600; color: #eaf4fb; }
+		#credits ul { margin: 0; padding: 0; list-style: none; }
+		#credits a { color: #cfe3f2; }
+		#nav:has(#navInfo:hover) #credits, #credits:hover, #credits.open { visibility: visible; opacity: 1; transition: opacity .15s, visibility 0s; }
 		#sights { display: flex; gap: 4px; margin-top: 5px; }
 		#sights button, #sights select { font: inherit; font-size: 11px; color: #9fb3c6; background: #0c131c; border: 1px solid #1d2a38; border-radius: 5px; padding: 4px 6px; cursor: pointer; }
 		#sights select { flex: 1; min-width: 0; }
@@ -91,10 +98,9 @@
 			#sights button, #sights select { padding: 8px 8px; }
 			#legend { top: 8px; right: 8px; bottom: 8px; left: 8px; width: auto; }
 			.legend-open #nav, .legend-open #scale { right: 14px; }
-			/* attribution leaves the panel for the bottom-left corner, as on web maps */
-			#credits.corner { position: absolute; left: 8px; bottom: 8px; z-index: 4; margin: 0; max-width: calc(100% - 150px); padding: 4px 8px; background: rgba(5, 7, 11, 0.7); border-radius: 6px; }
+			#credits { width: min(270px, calc(100vw - 80px)); }
 		}
-		@media (max-height: 500px) { #credits.corner { max-width: calc(100% - 420px); min-width: 200px; } }
+		@media (max-height: 500px) { #credits { right: 0; bottom: 50px; } #credits::after { display: none; } }
 		@media (max-height: 500px) {
 			#nav { flex-direction: row; align-items: flex-end; bottom: 36px; right: 10px; }
 			#nav .grp { flex-direction: row; }
@@ -123,6 +129,17 @@
 			<button id="navHome" title="reset view (H)" aria-label="reset view">⌂</button>
 			<button id="navFull" title="fullscreen (F)" aria-label="fullscreen" aria-pressed="false">⛶</button>
 			<button id="navLegend" title="legend and controls (L)" aria-label="legend and controls" aria-pressed="false">?</button>
+			<button id="navInfo" class="small" aria-label="credits and data sources" aria-controls="credits" aria-expanded="false">ⓘ</button>
+		</div>
+		<div id="credits" role="region" aria-label="credits">
+			<h2>Credits</h2>
+			<ul>
+				<li>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL)</li>
+				<li>Building heights: <a href="https://doi.org/10.5194/essd-17-6647-2025" target="_blank" rel="noopener">GlobalBuildingAtlas</a> (CC BY-NC 4.0)</li>
+				<li>Terrain: SRTM (NASA) via <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Terrain Tiles</a> on AWS Open Data</li>
+				<li>Weather: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0)</li>
+				<li>Maiden Tower model: <a href="https://github.com/nasraddinzade/maiden-tower-simulator" target="_blank" rel="noopener">Ramin Nəsrəddinzadə</a></li>
+			</ul>
 		</div>
 	</div>
 	<div id="scale" hidden><span id="scaleBar"></span><span id="scaleTxt"></span></div>
@@ -231,7 +248,6 @@
 		</div>
 		<div id="hint">click a bus or train to follow it · <kbd>L</kbd> legend</div>
 		</div>
-		<div id="credits">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · heights <a href="https://doi.org/10.5194/essd-17-6647-2025" target="_blank" rel="noopener">GlobalBuildingAtlas</a> (CC BY-NC) · weather <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · Maiden Tower model: <a href="https://github.com/nasraddinzade/maiden-tower-simulator" target="_blank" rel="noopener">Ramin Nəsrəddinzadə</a></div>
 	</div>
 
 	<script type="importmap">
@@ -247,29 +263,31 @@
 		import { Sky } from 'three/addons/objects/Sky.js'
 		import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
-		import { buildNetwork, busesAt, attachSignals } from './src/busSim.mjs?v=8'
+		import { buildNetwork, busesAt, attachSignals } from './src/busSim.mjs?v=9'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
-		import { decodeGba, buildGbaGeometry, gbaColliders } from './src/gbaBuildings.mjs?v=5'
+		import { decodeGba, buildGbaGeometry, gbaColliders } from './src/gbaBuildings.mjs?v=6'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=5'
-		import { createCinematic } from './src/cinematic.mjs?v=8'
-		import { createWalk } from './src/walk.mjs?v=6'
+		import { createCinematic } from './src/cinematic.mjs?v=9'
+		import { createWalk } from './src/walk.mjs?v=7'
 		import { createNav } from './src/nav.mjs?v=1'
-		import { buildGreen, buildTrees } from './src/groundLayers.mjs?v=5'
-		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=3'
+		import { buildGreen, buildTrees, treeLodGeometry } from './src/groundLayers.mjs?v=6'
+		import { tileMesh, tileInstances } from './src/tiles.mjs?v=2'
+		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=5'
 		import { buildFountains } from './src/fountains.mjs?v=2'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=8'
-		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=33'
+		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=35'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=12'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=2'
-		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=10'
+		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=13'
 		import { buildStreets } from './src/streets.mjs?v=9'
 		import { buildElevation } from './src/elevation.mjs?v=5'
 		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=8'
-		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots } from './src/buildingGeo.mjs?v=3'
-		import { buildBalconies } from './src/balconies.mjs?v=1'
+		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots } from './src/buildingGeo.mjs?v=6'
+		import { buildBalconies } from './src/balconies.mjs?v=2'
+		import { loadTerrain, installTerrain, terrainMode, baseOf, FootprintIndex, baseFromFootprints, baseConstant, drapeFine, liftBounds } from './src/terrain.mjs?v=3'
 		import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 		import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 		import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
@@ -338,7 +356,8 @@
 		const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 1, 160000)
 		camera.position.set(-1700, 620, 1150)
 
-		const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true })
+		// no canvas MSAA: the scene is drawn into the composer's render targets, the canvas only gets the final quad
+		const renderer = new THREE.WebGLRenderer({ antialias: false, logarithmicDepthBuffer: true })
 		renderer.setSize(innerWidth, innerHeight)
 		// phones and tablets: fewer pixels and a smaller shadow map (a DPR-3 screen at full resolution is 9x the fill)
 		const SMALL = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 600
@@ -347,6 +366,9 @@
 		renderer.toneMappingExposure = 0.9
 		renderer.shadowMap.enabled = true
 		renderer.shadowMap.type = THREE.PCFSoftShadowMap
+		// the sun's shadow camera is fixed over the city, so the map doesn't depend on the view: tick() redraws it
+		// only when the casters change or a few times a second (sun, boats), not every frame (~10M vertices)
+		renderer.shadowMap.autoUpdate = false
 		document.getElementById('app').appendChild(renderer.domElement)
 		// bloom: windows, lamps, trains and the Flame Towers bleed light at night
 		const composer = new EffectComposer(renderer)
@@ -434,6 +456,7 @@
 			bloom.strength = 0.05 + 0.65 * uNight.value
 			bloom.threshold = 1.35 + 2.0 * (1 - uNight.value)
 			bloom.radius = 0.25
+			bloom.enabled = uNight.value > 0.02 // by day nothing clears the threshold: skip its five blur passes
 			sun.castShadow = !night                              // no upward shadows when sun is down
 			// the Sky shader stays bright long after sunset and bloom smears it over the city: hand over to a dark night sky
 			const deep = alt < -0.2
@@ -452,6 +475,7 @@
 
 		// --- load data, build geometry ---
 		// GlobalBuildingAtlas houses OSM lacks (optional): fetched alongside, built after the city is on screen
+		const terrainReq = loadTerrain(new URLSearchParams(location.search).has('flat') ? null : './data/terrain') // ?flat: the old flat city, for comparison
 		const gbaReq = fetch('./data/buildings_gba.json?v=4').then(r => r.ok ? r.json() : null).catch(() => null)
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc] = await Promise.all([
 			fetch('./data/buildings.json?v=7').then(r => r.json()),
@@ -469,6 +493,22 @@
 			fetch('./data/city_detail.json?v=6').then(r => r.ok ? r.json() : {}).catch(() => ({}))
 		])
 		let gbaHouses = null // decoded footprints, once built
+		// topography: heights go on in the vertex shader (terrain.mjs); ground(x, z) is the same lookup on the CPU
+		const terrain = await terrainReq
+		installTerrain(terrain)
+		const ground = terrain.ground
+		// every footprint's base (the lowest ground under it), indexed so models and detail meshes on a
+		// footprint stand on the same level as the building; parts above another building take its base
+		const fpIndex = new FootprintIndex()
+		{
+			const ringOf = b => { const R = b.r.map(([lon, lat]) => proj(lon, lat)); R.pop(); return R }
+			for (const b of buildingsDoc.buildings) if (!b.mh) { const R = ringOf(b); if (R.length < 3) continue; b.base = baseOf(ground, R); fpIndex.add(R, b.base) }
+			for (const b of buildingsDoc.buildings) if (b.mh) {
+				const R = ringOf(b); if (R.length < 3) continue
+				const c = R.reduce((a, p) => [a[0] + p[0] / R.length, a[1] + p[1] / R.length], [0, 0])
+				b.base = fpIndex.at(c[0], c[1], 1) ?? baseOf(ground, R)
+			}
+		}
 
 		// buildings: extrude each footprint, vertex-colour by building class (Baku limestone, glass towers,
 		// plaster, industrial grey), separate roof colour, vertical fake-AO; merge into one mesh
@@ -527,16 +567,26 @@
 			const pitch = b.g ? null : pitchedRoof(ring, holes, b.h, mh, b.k, r3, Math.hypot(ring[0][0] - CENTRE[0], ring[0][1] - CENTRE[1]))
 			if (pitch) { pitch.colour = tinColour(r1, r2); b.pitch = 1 }
 			const tiers = pitch ? null : setbackTiers(ring, holes, b.h, mh, r3)
+			bw.base = b.base || 0
 			try { bw.building(ring, holes, b.h, mh, b.g ? GLASS_K : b.k, r1, wall, pitch || { kind: 'flat', colour: roofColour(b, r1, r2) }, tiers) } catch (e) { continue }
 			if (tiers) b.topP = tiers[tiers.length - 1].ring // roof clutter goes on the top tier only
 			// balconies on mid-rise housing (painted on by the facade shader on phones instead)
-			else if (!SMALL && !pitch && !mh && !b.g && b.k <= 1 && b.h >= 10 && b.h <= 50 && r2 < 0.6 && !(b.h >= 45 && b.k === 0)) balconySlots(ring, b.h, r1 * 1000 + bi, balconyList)
+			else if (!SMALL && !pitch && !mh && !b.g && b.k <= 1 && b.h >= 10 && b.h <= 50 && r2 < 0.6 && !(b.h >= 45 && b.k === 0)) {
+				const from = balconyList.length
+				balconySlots(ring, b.h, r1 * 1000 + bi, balconyList)
+				for (let i = from + 4; i < balconyList.length; i += 7) balconyList[i] += bw.base
+			}
 			bi++
 		}
 		// Port Baku Residences: three terraced slabs on the mall podium, in pale limestone
 		if (landmarksDoc.portBakuResidence) {
-			const wall = new THREE.Color().setHSL(0.1, 0.3, 0.5), roof = new THREE.Color().setHSL(0.08, 0.06, 0.2)
-			for (const p of terracedResidence(landmarksDoc.portBakuResidence, proj)) bw.building(p.P, [], p.h, p.mh, 1, 0.37, wall, { kind: 'flat', colour: roof })
+			const wall = new THREE.Color().setHSL(0.095, 0.42, 0.64), roof = new THREE.Color().setHSL(0.08, 0.06, 0.2)
+			const rail = new THREE.Color(0.3, 0.36, 0.38), terrace = new THREE.Color().setHSL(0.09, 0.22, 0.5)
+			const [podium, ...bands] = terracedResidence(landmarksDoc.portBakuResidence, proj)
+			bw.base = baseOf(ground, podium.P)
+			bw.building(podium.P, [], podium.h, 0, 1, 0.37, wall, { kind: 'flat', colour: roof })
+			const top = Math.max(...bands.map(p => p.h))
+			for (const p of bands) bw.terraceBand(p.P, p.mh, p.h, wall, rail, terrace, top, 0.37)
 		}
 		const merged = bw.geometry()
 		const buildingMat = new THREE.MeshStandardMaterial({
@@ -585,20 +635,42 @@
 		const buildingMesh = new THREE.Mesh(merged, buildingMat)
 		buildingMesh.castShadow = true
 		buildingMesh.receiveShadow = true
+		terrainMode(buildingMesh, 'base')
 		scene.add(buildingMesh)
 		const balconies = buildBalconies(balconyList, uNight)
+		terrainMode(balconies.group, 'off') // lifted onto their building's base above
 		scene.add(balconies.group)
 
 		// Flame Towers: real footprints lofted to flame tips, LED fire facade at night
 		const flames = buildFlameTowers(flameTowers, proj, uNight, uTime)
+		baseFromFootprints(flames.group, ground, fpIndex, 6)
 		scene.add(flames.group)
 
 		// TV Tower, flagpole, Baku Eye, Crystal Hall, Heydar Aliyev Center, aviation lights
-		const landmarks = buildLandmarks(landmarksDoc, buildingsDoc.buildings, proj, uNight, uTime)
+		const landmarks = buildLandmarks(landmarksDoc, buildingsDoc.buildings, proj, uNight, uTime, (x, z) => fpIndex.at(x, z, 3) ?? ground(x, z))
+		{
+			// each model stands level on the lowest ground under its own outline (or around its mast)
+			const lm = new FootprintIndex(200)
+			for (const [k, v] of Object.entries(landmarksDoc)) for (const it of Array.isArray(v) ? v : [v]) {
+				if (!it || typeof it !== 'object') continue
+				if (it.ring) { const R = it.ring.map(([lon, lat]) => proj(lon, lat)); lm.add(R, baseOf(ground, R)) }
+				else if (it.at) { const [x, z] = proj(it.at[0], it.at[1]), s = k === 'bakuEye' ? 30 : 8; const R = [[x - s, z - s], [x + s, z - s], [x + s, z + s], [x - s, z + s]]; lm.add(R, baseOf(ground, R)) }
+			}
+			const box = new THREE.Box3(), c = new THREE.Vector3()
+			for (const ch of landmarks.group.children) {
+				if (ch === landmarks.lights) { terrainMode(ch, 'off'); continue }
+				box.setFromObject(ch)
+				if (box.isEmpty()) c.copy(ch.position); else box.getCenter(c)
+				const b = lm.at(c.x, c.z, 150) ?? ground(c.x, c.z)
+				let geo = false; ch.traverse(o => { if (o.geometry) geo = true })
+				if (geo) baseConstant(ch, b); else ch.position.y += b // the Maiden Tower: its model loads later, on a lifted holder
+			}
+		}
 		scene.add(landmarks.group)
 
 		// Old City walls, mosque domes and minarets, Carpet Museum, boats in the bay (simulated)
 		const detail = buildCityDetail(detailDoc, buildingsDoc.buildings, proj, uNight, BAY_LOOPS)
+		baseFromFootprints(detail.group, ground, fpIndex, 4)
 		scene.add(detail.group)
 
 		// real weather (Open-Meteo): clouds, rain/snow, haze, wind for the flag
@@ -611,14 +683,22 @@
 
 		// land ground: dusty Absheron by day, near-black at night (colour driven from updateSun)
 		const groundMat = new THREE.MeshStandardMaterial({ color: 0x0a0f15, roughness: 1, envMapIntensity: 0.25 })
-		const ground = new THREE.Mesh(
-			new THREE.PlaneGeometry(300000, 300000),
-			groundMat
-		)
-		ground.rotation.x = -Math.PI / 2
-		ground.position.y = -0.5
-		ground.receiveShadow = true
-		scene.add(ground)
+		const groundPlane = new THREE.Mesh(new THREE.PlaneGeometry(300000, 300000), groundMat)
+		groundPlane.rotation.x = -Math.PI / 2
+		groundPlane.position.y = -0.8 // beyond the terrain grid; under it within
+		groundPlane.receiveShadow = true
+		scene.add(groundPlane)
+		if (terrain.on) {
+			// one vertex per terrain sample (every other on phones), so the ground is exactly the shader's surface
+			const { x0, z0, step, w, h } = terrain.grid, k = SMALL ? 2 : 1
+			const nx = Math.floor((w - 1) / k), nz = Math.floor((h - 1) / k)
+			const g = new THREE.PlaneGeometry(nx * k * step, nz * k * step, nx, nz).rotateX(-Math.PI / 2).translate(x0 + nx * k * step / 2, -0.5, z0 + nz * k * step / 2)
+			g.deleteAttribute('uv')
+			const land = new THREE.Mesh(g, groundMat)
+			land.receiveShadow = true
+			tileMesh(land, { free: true }) // 2 km tiles: frustum culling skips what's off screen (bounds lifted by liftBounds)
+			scene.add(land)
+		}
 
 		// ground detail: streets with markings, sidewalks, crossings, footpaths and squares; parks, trees
 		// parks paved between their mapped lawns (the Seaside Boulevard): paving under the lawns
@@ -639,10 +719,12 @@
 		const green = buildGreen(greenDoc, proj)
 		scene.add(green.mesh)
 		detailGrass(green.mesh.material)
-		const trees = buildTrees(greenDoc, green.rings, proj)
+		const trees = buildTrees(greenDoc, green.rings, proj), treeLod = treeLodGeometry()
+		// park trees in 500 m tiles: octahedra beyond ~1.2 km, shadows within 1.5 km
+		const parkTrees = tileInstances(trees.mesh, { lodGeometry: treeLod, lodDist: 1200, shadowDist: 1500 })
 		// tree rows along the avenues (phones: trunk and primary roads only)
 		const streetTrees = buildStreetTrees(streetTreeSpots(roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj),
-			greenDoc.trees.map(([lon, lat]) => proj(lon, lat)), proj, { centre: CENTRE, minorRows: !SMALL, elev }), trees.mesh.geometry, trees.mesh.material)
+			greenDoc.trees.map(([lon, lat]) => proj(lon, lat)), proj, { centre: CENTRE, minorRows: !SMALL, elev }), trees.mesh.geometry, trees.mesh.material, treeLod)
 		scene.add(streetTrees.mesh)
 		// fountains from OSM (Fountains Square has its own, modelled from photos)
 		const fountains = buildFountains(await fetch('./data/fountains.json').then(r => r.ok ? r.json() : {}).catch(() => ({})), proj,
@@ -654,8 +736,9 @@
 		const ringHas = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c } return c }
 		const underMosque = b => mosquePts.some(([lon, lat]) => Math.abs(lon - b.r[0][0]) < 0.002 && Math.abs(lat - b.r[0][1]) < 0.002 && ringHas(b.r, lon, lat))
 		const roofs = buildRoofClutter(buildingsDoc.buildings, proj, b => isFlameTower(b) || isLandmark(b) || isDetail(b) || b.pitch || underMosque(b))
+		terrainMode(roofs.group, 'off') // already on their building's base
 		scene.add(roofs.group)
-		scene.add(trees.mesh)
+		scene.add(parkTrees.group)
 
 		// --- water: Caspian + Baku Bay + salt lakes, from OSM coastline ---
 		// triangulate a lon/lat ring into a flat horizontal mesh (earcut: robust on the concave bay)
@@ -679,6 +762,7 @@
 		detailSea(seaMat, uTime, uWave)
 		const sea = new THREE.Mesh(ringGeo(waterDoc.sea), seaMat)
 		sea.position.y = -0.15
+		terrainMode(sea, 'off')
 		sea.renderOrder = -1
 		scene.add(sea)
 
@@ -875,7 +959,7 @@
 				el.style.setProperty('--c', line.colour)
 				el.textContent = st.name
 				const lbl = new CSS2DObject(el)
-				lbl.position.set(x, 30, z)
+				lbl.position.set(x, 30 + ground(x, z), z)
 				metroGroup.add(lbl)
 			}
 		}
@@ -933,7 +1017,8 @@
 		// walk mode: help card until the mouse is captured, then a crosshair
 		const elCross = document.getElementById('cross'), elWalkHelp = document.getElementById('walkHelp')
 		const walk = createWalk({
-			camera, canvas: renderer.domElement, colliders: () => [...walkColliders(detailDoc, buildingsDoc.buildings, proj), ...(gbaHouses ? gbaColliders(gbaHouses) : [])],
+			camera, canvas: renderer.domElement, ground,
+			colliders: () => [...walkColliders(detailDoc, buildingsDoc.buildings, proj).map(c => { const b = baseOf(ground, c.P); return { ...c, bottom: c.bottom + b, top: c.top + b } }), ...(gbaHouses ? gbaColliders(gbaHouses) : [])],
 			onHelp: show => {
 				elWalkHelp.innerHTML = walk.flying
 					? '<b>click to fly</b><br>mouse steer · WASD move · Space/E up · Ctrl/Q down<br>Shift boost · wheel cruise speed · F land<br>Esc releases the mouse · 1 back to the map'
@@ -944,7 +1029,7 @@
 		})
 		const elSightSel = document.getElementById('sightSel'), elUnfollow = document.getElementById('unfollow')
 		const cine = createCinematic({
-			camera, controls, canvas: renderer.domElement, proj, walk,
+			camera, controls, canvas: renderer.domElement, proj, walk, ground,
 			onChange: m => {
 				modeButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === m)))
 				labelRenderer.domElement.style.display = m === 'drone' || m === 'walk' || m === 'fly' ? 'none' : '' // clean frames
@@ -984,7 +1069,7 @@
 			let best = null, bd = radius
 			for (const kind of ['metro', 'rail', 'bus']) for (const v of fleet[kind]) {
 				const [x, z] = proj(v.lon, v.lat)
-				pv.set(x, VEH_Y[kind], z).project(camera)
+				pv.set(x, VEH_Y[kind] + ground(x, z), z).project(camera)
 				if (pv.z > 1) continue // behind the camera
 				const d = Math.hypot((pv.x + 1) / 2 * r.width + r.left - cx, (1 - pv.y) / 2 * r.height + r.top - cy)
 				if (d < bd) { bd = d; best = { kind, id: v.id } }
@@ -1050,6 +1135,12 @@
 		function toggleLegend(open = elLegend.hidden) { elLegend.hidden = !open; document.body.classList.toggle('legend-open', open); $('navLegend').setAttribute('aria-pressed', String(open)) }
 		function legendHere(m) { for (const sec of elLegend.querySelectorAll('section[data-for]')) sec.classList.toggle('here', sec.dataset.for === m) }
 		$('navLegend').addEventListener('click', () => toggleLegend())
+		// credits: shown while the (i) button is hovered; a click or tap pins them until the next click elsewhere
+		const elCredits = $('credits'), elInfo = $('navInfo')
+		function pinCredits(open) { elCredits.classList.toggle('open', open); elInfo.setAttribute('aria-expanded', String(open)) }
+		elInfo.addEventListener('click', e => { e.stopPropagation(); pinCredits(!elCredits.classList.contains('open')) })
+		addEventListener('pointerdown', e => { if (!elCredits.contains(e.target) && e.target !== elInfo) pinCredits(false) })
+		addEventListener('keydown', e => { if (e.key === 'Escape') pinCredits(false) })
 		$('legendClose').addEventListener('click', () => toggleLegend(false))
 		legendHere(cine.mode)
 		{
@@ -1101,19 +1192,33 @@
 		elScrub.addEventListener('change', () => { scrubbing = false })
 		addEventListener('keydown', e => { if (e.key === 't' || e.key === 'T') elLapse.click() })
 
-		let virtual = Date.now(), last = performance.now(), lastEnv = -1e9
+		let virtual = Date.now(), last = performance.now(), lastEnv = -1e9, shadowAt = -1e9
 		const elClock = document.getElementById('clock'), elCount = document.getElementById('count'), elSun = document.getElementById('sun'), elTrains = document.getElementById('trains'), elRail = document.getElementById('rail')
 
+		// draped overlays split where the ground curves, so centimetre-thin layers keep their order on slopes;
+		// the street lamps' own point shader gets the lookup; culling bounds move up onto the ground
+		if (terrain.on) {
+			for (const o of [streetSurf.group, green.mesh, elev.mesh, metroGroup, railGroup, streets.group, lines]) drapeFine(o, terrain, SMALL ? 0.05 : 0.02) // ~0.9 s on a laptop
+			streets.group.traverse(o => {
+				const m = o.material
+				if (!m || !m.isShaderMaterial || !m.vertexShader.includes('vec4 mv = modelViewMatrix * vec4(position, 1.0);')) return
+				Object.assign(m.uniforms, terrain.uniforms)
+				m.vertexShader = m.vertexShader.replace('vec4 mv = modelViewMatrix * vec4(position, 1.0);', 'vec4 mv = viewMatrix * (modelMatrix * vec4(position, 1.0) + vec4(0.0, terrainH((modelMatrix * vec4(position, 1.0)).xz), 0.0, 0.0));')
+				m.needsUpdate = true
+			})
+		}
+		// city-wide merged meshes in 2 km tiles, so frustum culling skips what's off screen (after draping)
+		const big = []
+		for (const o of [buildingMesh, green.mesh, streetSurf.group, streets.group]) o.traverse(m => { if (m.isMesh && !m.isInstancedMesh) big.push(m) })
+		for (const m of big) tileMesh(m)
+		if (terrain.on) liftBounds(scene, ground)
 		document.getElementById('loading').remove()
 		document.getElementById('hud').hidden = false
 		// collapsible panel, collapsed from the start on phones; the clock stays in its title row
 		const elHud = document.getElementById('hud'), elHudToggle = document.getElementById('hudToggle'), elHudMini = document.getElementById('hudMini')
-		const elCredits = document.getElementById('credits'), elHudBody = document.getElementById('hudBody')
 		let compact = false
 		function setHud(open) {
 			elHud.classList.toggle('collapsed', !open)
-			// compact screens: credits sit in the open panel, or in the map corner while it is collapsed
-			if (compact) { (open ? elHudBody : document.body).append(elCredits); elCredits.classList.toggle('corner', !open) }
 			elHudToggle.setAttribute('aria-expanded', String(open))
 			elHudToggle.textContent = open ? '–' : '+'
 			elHudToggle.title = open ? 'hide panel' : 'show panel'
@@ -1133,10 +1238,14 @@
 		// added a moment after the city first draws so a phone isn't staring at the loading screen meanwhile.
 		// On phones they don't cast shadows: ~4.5M more vertices in the shadow pass.
 		gbaReq.then(doc => doc && setTimeout(() => {
-			gbaHouses = decodeGba(doc, proj)
+			gbaHouses = decodeGba(doc, proj, ground)
 			const gbaMesh = new THREE.Mesh(buildGbaGeometry(gbaHouses, wallColour, roofColour, SMALL ? null : tinColour), buildingMat)
+			gbaMesh.geometry.boundingSphere.radius += 300
+			terrainMode(gbaMesh, 'base')
 			gbaMesh.castShadow = !SMALL
 			gbaMesh.receiveShadow = true
+			tileMesh(gbaMesh, { free: true })
+			if (terrain.on) liftBounds(gbaMesh, ground)
 			scene.add(gbaMesh)
 			walk.resetColliders()
 			streetTrees.hideNear(gbaColliders(gbaHouses))
@@ -1220,8 +1329,13 @@
 
 			fleet = { bus: list.slice(0, n), metro: tl, rail: rl }
 			if (pendingFollow) { followVehicle(pendingFollow, { jump: true }); pendingFollow = null }
-			if (cine.mode === 'free') controls.update()
-			else cine.update(dtSec, tl, fleet)
+			if (cine.mode === 'free') {
+				controls.update()
+				// the orbit centre (and the camera with it) rises onto the hills when it would sink into them
+				const tg = ground(controls.target.x, controls.target.z)
+				if (controls.target.y < tg) { const dy = (tg - controls.target.y) * Math.min(1, dtSec * 4); controls.target.y += dy; camera.position.y += dy }
+			} else cine.update(dtSec, tl, fleet)
+			if (cine.mode !== 'walk' && cine.mode !== 'fly') { const gc = ground(camera.position.x, camera.position.z) + 6; if (camera.position.y < gc) camera.position.y = gc }
 			if (cine.mode === 'ride' || cine.mode === 'follow' || cine.mode === 'sight') elRide.textContent = cine.info
 			else if (cine.mode === 'walk') elRide.textContent = walk.noclip ? 'noclip' : walk.locked ? `on foot · ${(walk.speed * 3.6).toFixed(0)} km/h` : ''
 			else if (cine.mode === 'fly') elRide.textContent = walk.locked ? `flying · ${(walk.speed * 3.6).toFixed(0)} km/h · ${walk.altitude.toFixed(0)} m up` : ''
@@ -1229,7 +1343,7 @@
 			const cur = cine.current
 			if (cur) {
 				const [mx, mz] = proj(cur.lon, cur.lat)
-				marker.position.set(mx, VEH_Y[cine.target.kind] + 14, mz)
+				marker.position.set(mx, VEH_Y[cine.target.kind] + 14 + ground(mx, mz), mz)
 				marker.visible = true
 			} else marker.visible = false
 			uTime.value = now / 1000
@@ -1238,8 +1352,8 @@
 			trainFade.value = cine.mode === 'ride' || (cine.mode === 'follow' && cine.target && cine.target.kind === 'metro') ? 0 : 1
 			landmarks.update()
 			fountains.update(uNight.value)
-			balconies.update(camera.position)
-			streetTrees.update(camera.position)
+			const castersChanged = balconies.update(camera.position) | streetTrees.update(camera.position) | parkTrees.update(camera.position)
+			if (castersChanged || speed > 1 || now - shadowAt > 250) { renderer.shadowMap.needsUpdate = true; shadowAt = now }
 			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
 			composer.render()
 			labelRenderer.render(scene, camera)
@@ -1259,7 +1373,7 @@
 			composer.setSize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { elev, streetTrees, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { ground, terrain, elev, streetTrees, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>

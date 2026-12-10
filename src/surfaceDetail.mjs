@@ -105,7 +105,7 @@ export const FACADE_DAY = `
 		float frame = colm * (1.0 - step(0.3, cx) * step(cx, 0.75) * step(0.35, fy) * step(fy, 0.77)); // lighter frame ring
 		// same rule as the wall colours: tall residential-untyped (k 0) or commercial (k 2) = glass tower
 		// class 6: flagged glass in the data, whatever the height
-		float tower = max(step(45.0, bh) * max(1.0 - step(0.5, k), 1.0 - step(0.5, abs(k - 2.0))), step(5.5, k));
+		float tower = max(step(45.0, bh) * max(1.0 - step(0.5, k), 1.0 - step(0.5, abs(k - 2.0))), step(5.5, k) * step(k, 6.5));
 		vec3 glass = vec3(0.10, 0.13, 0.17);
 		// slab edge every floor, a touch lighter than the wall
 		float slab = step(0.93, fy) * wallF * (1.0 - tower);
@@ -127,7 +127,21 @@ export const FACADE_DAY = `
 			roughnessFactor = mix(roughnessFactor, 0.55, pitched);
 			metalnessFactor = mix(metalnessFactor, 0.35, pitched);
 		}
-		if (tower > 0.5) {
+		if (k < -1.5) {
+			// class -2: glass balustrade, grey-green and reflective
+			roughnessFactor = 0.1; metalnessFactor = 0.6;
+		} else if (k > 6.5) {
+			// class 7: glazed core behind balcony slabs (Port Baku Residences): floor-to-ceiling glass
+			// with dark frames, stone piers between the flats
+			float pier = step(fract(u / (ww * 2.0)), 0.3) * wallF;
+			float mull = step(0.95, fract(u / 1.4)) * (1.0 - pier);
+			float g = wallF * (1.0 - pier) * (1.0 - mull) * step(0.06, fy);
+			vec3 gc = glass + vec3(0.04, 0.06, 0.08) * smoothstep(0.4, 1.0, fy);
+			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.16, 0.17), mull * wallF);
+			diffuseColor.rgb = mix(diffuseColor.rgb, gc, g);
+			roughnessFactor = mix(roughnessFactor, 0.12, g);
+			metalnessFactor = mix(metalnessFactor, 0.5, g);
+		} else if (tower > 0.5) {
 			// curtain wall: glass everywhere, thin mullions and spandrels
 			float mull = step(0.94, fract(u / 1.6));
 			float span = step(0.88, fy);
@@ -232,9 +246,9 @@ export function buildRoofClutter(buildings, proj, skip = () => false) {
 			if (!inside(p, P)) continue
 			const r = rnd()
 			const housing = b.k <= 1 && !b.g && !(b.h >= 45 && b.k === 0)
-			if (r < 0.35 && housing) tanks.push({ x: p[0], z: p[1], y: b.h, s: 1 + rnd() * 0.8 })
-			else if (r < 0.55 && i === 0) boxes.push({ x: p[0], z: p[1], y: b.h, w: 4 + rnd() * 3, d: 4 + rnd() * 3, h: 2.8 + rnd() * 0.8, c: 0.55 }) // stair housing
-			else boxes.push({ x: p[0], z: p[1], y: b.h, w: 1.2 + rnd() * 1.6, d: 1 + rnd() * 1.2, h: 0.9 + rnd() * 0.8, c: 0.72 + rnd() * 0.2 }) // AC unit
+			if (r < 0.35 && housing) tanks.push({ x: p[0], z: p[1], y: b.h + (b.base || 0), s: 1 + rnd() * 0.8 })
+			else if (r < 0.55 && i === 0) boxes.push({ x: p[0], z: p[1], y: b.h + (b.base || 0), w: 4 + rnd() * 3, d: 4 + rnd() * 3, h: 2.8 + rnd() * 0.8, c: 0.55 }) // stair housing
+			else boxes.push({ x: p[0], z: p[1], y: b.h + (b.base || 0), w: 1.2 + rnd() * 1.6, d: 1 + rnd() * 1.2, h: 0.9 + rnd() * 0.8, c: 0.72 + rnd() * 0.2 }) // AC unit
 		}
 	}
 	const group = new THREE.Group()
