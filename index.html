@@ -256,6 +256,7 @@
 		import { createWalk } from './src/walk.mjs?v=6'
 		import { createNav } from './src/nav.mjs?v=1'
 		import { buildGreen, buildTrees } from './src/groundLayers.mjs?v=5'
+		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=1'
 		import { buildFountains } from './src/fountains.mjs?v=2'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=7'
@@ -615,6 +616,10 @@
 		scene.add(green.mesh)
 		detailGrass(green.mesh.material)
 		const trees = buildTrees(greenDoc, green.rings, proj)
+		// tree rows along the avenues (phones: trunk and primary roads only)
+		const streetTrees = buildStreetTrees(streetTreeSpots(roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj),
+			greenDoc.trees.map(([lon, lat]) => proj(lon, lat)), proj, { centre: CENTRE, minorRows: !SMALL }), trees.mesh.geometry, trees.mesh.material)
+		scene.add(streetTrees.mesh)
 		// fountains from OSM (Fountains Square has its own, modelled from photos)
 		const fountains = buildFountains(await fetch('./data/fountains.json').then(r => r.ok ? r.json() : {}).catch(() => ({})), proj,
 			{ exclude: (detailDoc.sights || []).filter(s => s.style === 'fountains').map(s => s.ring) })
@@ -1074,6 +1079,7 @@
 			gbaMesh.receiveShadow = true
 			scene.add(gbaMesh)
 			walk.resetColliders()
+			streetTrees.hideNear(gbaColliders(gbaHouses))
 		}, 300))
 
 		function tick(now) {
@@ -1171,6 +1177,7 @@
 			landmarks.update()
 			fountains.update(uNight.value)
 			balconies.update(camera.position)
+			streetTrees.update(camera.position)
 			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
 			composer.render()
 			labelRenderer.render(scene, camera)
@@ -1190,7 +1197,7 @@
 			composer.setSize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { streetTrees, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>
