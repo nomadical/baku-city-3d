@@ -65,12 +65,14 @@ const out = {
 	portBaku: [[152193991, 120], [997697649, 167]].map(([id, h]) => ({ ring: outer(pick('way', id, 'MultiPolygon')), h })),
 	// Port Baku Residences (Broadway Malyan, 2013): OSM's 'Port Baku Towers' apartments outline (15 levels)
 	// is the comb of three residential slabs whose prongs run south between the mall's. The slabs rise
-	// from the mall podium in terraces towards the back: Skyscraper Center gives Block A 135 m
-	// (35 floors) and B and C about 110 m (32). Which prong is A is not known; the middle one is assumed.
+	// from the mall podium in terraces towards the back, all to the same height: the developer (PASHA
+	// Construction) describes 3 retail floors and 3 towers stepping up to 32 floors, ru.wikipedia gives
+	// 32 + 3 floors and a 130 m roof. Skyscraper Center's 135 m for Block A counts the podium floors; its
+	// 110 m for B and C is only an estimate from 32 floors.
 	// prongs: [south corner a, south corner b, a vertex further up a's side, same for b]; back: the rear edge
 	portBakuResidence: (() => {
 		const ring = outer(pick('way', 153131528, 'MultiPolygon'))
-		return { ring, podium: 16, prongs: [[1, 2, 0, 3], [5, 6, 4, 7], [9, 10, 8, 11]], back: [11, 0], heights: [110, 135, 110] }
+		return { ring, podium: 16, prongs: [[1, 2, 0, 3], [5, 6, 4, 7], [9, 10, 8, 11]], back: [11, 0], heights: [130, 130, 130] }
 	})(),
 	crescent: (() => { const f = pick('way', 901738189, 'MultiPolygon'); return { ring: outer(f), at: centroid(outer(f)), h: +f.properties.height || 166 } })(),
 }
