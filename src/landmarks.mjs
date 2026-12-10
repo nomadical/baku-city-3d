@@ -22,7 +22,42 @@ const ringCentroid = r => {
 // buildings whose generic extrusion is replaced by a landmark model
 export function makeLandmarkFilter(doc) {
 	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent, doc.maidenTower, doc.socarTower, ...(doc.portBaku || [])].filter(Boolean).map(x => x.ring)
-	return b => rings.some(r => pointInRing(ringCentroid(b.r), r))
+	// the residence comb is matched by its exact outline: the mall interlocking with it has its centroid inside
+	const res = doc.portBakuResidence && doc.portBakuResidence.ring
+	const isRes = b => res && b.r.length === res.length && b.r[0][0] === res[0][0] && b.r[0][1] === res[0][1]
+	return b => isRes(b) || rings.some(r => pointInRing(ringCentroid(b.r), r))
+}
+
+// ---------- Port Baku Residences: three slabs stepping up in terraces ----------
+// Returns stacked parts [{ P, mh, h }] (projected open rings) for the city's building writer, so the
+// slabs get the ordinary facade, windows and night lights: the whole comb as a podium, then per prong
+// one band per terrace, each a little shorter towards the avenue, up to the full height at the back.
+const FLOOR = 3.2
+export function terracedResidence(spec, proj) {
+	const V = spec.ring.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
+	const sub = (a, b) => [a[0] - b[0], a[1] - b[1]], dot = (a, b) => a[0] * b[0] + a[1] * b[1]
+	const unit = a => { const l = Math.hypot(a[0], a[1]); return [a[0] / l, a[1] / l] }
+	const cross = (a, b) => a[0] * b[1] - a[1] * b[0]
+	const B0 = V[spec.back[0]], Bd = sub(V[spec.back[1]], B0)
+	const toBack = (p, d) => cross(sub(B0, p), Bd) / cross(d, Bd) // distance along unit d from p to the rear edge
+	const parts = [{ P: V, mh: 0, h: spec.podium }]
+	spec.prongs.forEach(([ia, ib, ja, jb], i) => {
+		const a = V[ia], b = V[ib], da = unit(sub(V[ja], a)), db = unit(sub(V[jb], b))
+		const u = unit([da[0] + db[0], da[1] + db[1]]), ca = dot(da, u), cb = dot(db, u)
+		const L = Math.min(toBack(a, da) * ca, toBack(b, db) * cb) // along the prong's axis
+		const at = d => [[a[0] + da[0] * d / ca, a[1] + da[1] * d / ca], [b[0] + db[0] * d / cb, b[1] + db[1] * d / cb]]
+		const [a1, b1] = [[a[0] + da[0] * toBack(a, da), a[1] + da[1] * toBack(a, da)], [b[0] + db[0] * toBack(b, db), b[1] + db[1] * toBack(b, db)]]
+		const H = spec.heights[i], h0 = spec.podium + 4 * FLOOR, step = 3 * FLOOR
+		const n = Math.ceil((H - h0) / step), zone = L * 0.55
+		let base = spec.podium
+		for (let k = 0; k <= n; k++) {
+			const d = zone * k / n, h = k === n ? H : h0 + k * step
+			const [pa, pb] = at(d)
+			parts.push({ P: [pa, pb, b1, a1], mh: base, h })
+			base = h
+		}
+	})
+	return parts
 }
 
 // ---------- Maiden Tower: geometry from the Maiden Tower simulator ----------

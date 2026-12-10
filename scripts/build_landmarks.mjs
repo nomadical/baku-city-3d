@@ -63,6 +63,15 @@ const out = {
 	// Port Baku Towers (Chapman Taylor): OSM maps both wedges ('Port Baku Towers 1' / '2') with storey
 	// counts far too low; heights are Wikipedia's roof heights, South 120 m, North 167 m
 	portBaku: [[152193991, 120], [997697649, 167]].map(([id, h]) => ({ ring: outer(pick('way', id, 'MultiPolygon')), h })),
+	// Port Baku Residences (Broadway Malyan, 2013): OSM's 'Port Baku Towers' apartments outline (15 levels)
+	// is the comb of three residential slabs whose prongs run south between the mall's. The slabs rise
+	// from the mall podium in terraces towards the back: Skyscraper Center gives Block A 135 m
+	// (35 floors) and B and C about 110 m (32). Which prong is A is not known; the middle one is assumed.
+	// prongs: [south corner a, south corner b, a vertex further up a's side, same for b]; back: the rear edge
+	portBakuResidence: (() => {
+		const ring = outer(pick('way', 153131528, 'MultiPolygon'))
+		return { ring, podium: 16, prongs: [[1, 2, 0, 3], [5, 6, 4, 7], [9, 10, 8, 11]], back: [11, 0], heights: [110, 135, 110] }
+	})(),
 	crescent: (() => { const f = pick('way', 901738189, 'MultiPolygon'); return { ring: outer(f), at: centroid(outer(f)), h: +f.properties.height || 166 } })(),
 }
 fs.writeFileSync(outPath, JSON.stringify(out))
