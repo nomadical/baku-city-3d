@@ -48,11 +48,15 @@ export function gbaColliders(g) {
 }
 
 // wallColour/roofColour(b, r1, r2) -> THREE.Color, as for the OSM buildings (b: { h, k });
-// tinColour(r1, r2) for pitched roofs, which near-rectangular houses get when `pitched` is on
-export function buildGbaGeometry(g, wallColour, roofColour, tinColour = null) {
+// tinColour(r1, r2) for pitched roofs, which near-rectangular houses get when `pitched` is on.
+// far: the version for several kilometres off, drawn with gbaFarMaterial: only each roof outline at its
+// height (a pitched one flat at mid-slope, in its tin), with what the shader needs to stand in for the
+// walls: aW (their mean colour), aC (each corner's outward direction), aS (the house's size, sqrt area)
+export function buildGbaGeometry(g, wallColour, roofColour, tinColour = null, { far = false } = {}) {
 	const { n: N, h: H, start, xz } = g
 	const nIn = start[N] // footprint vertices
-	const nv = nIn * 5 + (tinColour ? N * 14 : 0), ni = nIn * 6 + Math.max(0, nIn - 2 * N) * 3 + (tinColour ? N * 18 : 0)
+	const nv = far ? nIn : nIn * 5 + (tinColour ? N * 14 : 0), ni = (far ? 0 : nIn * 6) + Math.max(0, nIn - 2 * N) * 3 + (tinColour && !far ? N * 18 : 0)
+	const aw = far ? new Uint8Array(nv * 3) : null, ac = far ? new Int8Array(nv * 2) : null, as = far ? new Float32Array(nv) : null
 	const pos = new Float32Array(nv * 3), nrm = new Int8Array(nv * 3), col = new Uint8Array(nv * 3), ab = new Float32Array(nv * 3), tb = new Float32Array(nv)
 	let curBase = 0
 	const idx = new Uint32Array(ni)
@@ -126,6 +130,19 @@ export function buildGbaGeometry(g, wallColour, roofColour, tinColour = null) {
 			}
 		}
 		const hw = pitch ? pitch.eave : h
+		if (far) {
+			const base = v, y = pitch ? h - pitch.rise / 2 : h, c = pitch ? c8(tinColour(r1, r2)) : roof
+			const wm = c8(wall, 0.62), size = Math.sqrt(Math.abs(A) / 2) // walls: street-level darkening and the side in shade
+			for (let i = 0; i < n; i++) {
+				const p = (i + n - 1) % n, q = (i + 1) % n
+				let nx = (Z(q) - Z(p)) * sg, nz = -(X(q) - X(p)) * sg; const l = Math.hypot(nx, nz) || 1
+				const k = put(X(i), y, Z(i), 0, 0, c, h, r1)
+				aw.set(wm, k * 3); ac[k * 2] = Math.round(nx / l * 127); ac[k * 2 + 1] = Math.round(nz / l * 127); as[k] = size
+			}
+			const tris = earcut(xz.subarray(s0 * 2, (s0 + n) * 2))
+			for (let i = 0; i < tris.length; i += 3) tri(base + tris[i], base + tris[i + 1], base + tris[i + 2], 0, 1, 0)
+			continue
+		}
 		for (let i = 0; i < n; i++) {
 			const j = (i + 1) % n, x0 = X(i), z0 = Z(i), x1 = X(j), z1 = Z(j)
 			let nx = (z1 - z0) * sg, nz = -(x1 - x0) * sg
@@ -146,9 +163,56 @@ export function buildGbaGeometry(g, wallColour, roofColour, tinColour = null) {
 	geo.setAttribute('color', new THREE.BufferAttribute(col.subarray(0, v * 3), 3, true))
 	geo.setAttribute('aB', new THREE.BufferAttribute(ab.subarray(0, v * 3), 3))
 	geo.setAttribute('aTBase', new THREE.BufferAttribute(tb.subarray(0, v), 1))
+	if (far) {
+		geo.setAttribute('aW', new THREE.BufferAttribute(aw.subarray(0, v * 3), 3, true))
+		geo.setAttribute('aC', new THREE.BufferAttribute(ac.subarray(0, v * 2), 2, true))
+		geo.setAttribute('aS', new THREE.BufferAttribute(as.subarray(0, v), 1))
+	}
 	geo.setIndex(new THREE.BufferAttribute(idx.subarray(0, t), 1))
 	geo.computeBoundingSphere()
 	// ~4.5M vertices: drop the CPU copies once they are on the GPU (nothing raycasts or edits this mesh)
 	for (const a of [...Object.values(geo.attributes), geo.index]) a.onUpload(function () { this.array = null })
 	return geo
+}
+
+// The far houses' material: each roof stands in for the whole house. Its corners on the camera's side
+// drop to the ground, so the roof covers the house's silhouette (top and the walls facing the viewer),
+// coloured roof-to-wall by how much of that silhouette the walls take at this viewing angle; at night
+// a scatter of lit windows in the walls' share, at the density the near houses show.
+export function gbaFarMaterial(params, uNight) {
+	const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, ...params })
+	mat.onBeforeCompile = sh => {
+		sh.uniforms.uNight = uNight
+		sh.vertexShader = sh.vertexShader
+			.replace('#include <common>', `#include <common>
+attribute vec3 aB; attribute vec3 aW; attribute vec2 aC; attribute float aS;
+varying vec3 vW; varying float vK; varying vec3 vWPos; varying float vSeed;`)
+			.replace('#include <begin_vertex>', `#include <begin_vertex>
+{
+	vec3 wp = (modelMatrix * vec4(transformed, 1.0)).xyz;
+	vec3 toCam = cameraPosition - wp;
+	if (dot(aC, toCam.xz) > 0.0) transformed.y = 0.0; // the near side: down to the ground
+	vec3 vd = normalize(toCam);
+	float sinE = max(vd.y, 0.02), cosE = sqrt(1.0 - sinE * sinE);
+	float walls = 1.27 * aS * aB.y * cosE, roof = aS * aS * sinE; // screen share of two walls vs the roof
+	vK = 0.8 * walls / (walls + roof);
+	vW = aW; vSeed = aB.z;
+	vWPos = wp;
+}`)
+		sh.fragmentShader = sh.fragmentShader
+			.replace('#include <common>', `#include <common>
+uniform float uNight; varying vec3 vW; varying float vK; varying vec3 vWPos; varying float vSeed;`)
+			.replace('#include <color_fragment>', `#include <color_fragment>
+diffuseColor.rgb = mix(diffuseColor.rgb, vW, vK);`)
+			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{
+	vec2 cell = floor(vWPos.xz / 3.4 + vWPos.y / 2.8);
+	float rr = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+	float awake = step(0.22, fract(vSeed * 7.31 + 0.13));
+	float lit = step(1.0 - 0.07 * vK, fract(rr * 91.7)) * awake;
+	vec3 lampC = fract(rr * 13.7) < 0.12 ? vec3(0.75, 0.85, 1.0) : vec3(1.0, 0.74, 0.42);
+	totalEmissiveRadiance += lit * lampC * uNight * (0.7 + 1.1 * rr);
+}`)
+	}
+	return mat
 }

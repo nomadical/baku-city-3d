@@ -74,6 +74,35 @@ export function tileMesh(mesh, { size = 2000, free = false, origin = [0, 0] } = 
 	return tiles
 }
 
+// Swap two tilings of the same thing (tileMesh results on one grid of `size` from `origin`) by distance:
+// `far` tiles beyond `dist` (+ half the camera height) from the camera, `near` ones within.
+// update(cameraPosition) returns true when a tile casting shadows switched (the shadow map is stale).
+// force(true | false | null): tests, pin every tile far / near / back to distance.
+export function distanceLod(near, far, { size, origin = [0, 0], dist }) {
+	const tiles = new Map()
+	const slot = k => { let t = tiles.get(k); if (!t) { const [i, j] = k.split(',').map(Number); tiles.set(k, t = { near: [], far: [], x0: origin[0] + i * size, z0: origin[1] + j * size, isFar: null }) } return t }
+	for (const m of near) slot(m.userData.tile).near.push(m)
+	for (const m of far) slot(m.userData.tile).far.push(m)
+	let force = null
+	return {
+		force(v) { force = v; for (const t of tiles.values()) t.isFar = null },
+		update(cam) {
+			const at = dist + Math.max(cam.y, 0) * 0.5
+			let changed = false
+			for (const t of tiles.values()) {
+				const dx = Math.max(t.x0 - cam.x, 0, cam.x - t.x0 - size), dz = Math.max(t.z0 - cam.z, 0, cam.z - t.z0 - size)
+				const isFar = force ?? dx * dx + dz * dz > at * at
+				if (isFar === t.isFar) continue
+				t.isFar = isFar
+				for (const m of t.near) m.visible = !isFar
+				for (const m of t.far) m.visible = isFar
+				changed ||= [...t.near, ...t.far].some(m => m.castShadow)
+			}
+			return changed
+		},
+	}
+}
+
 // Instanced crowds (trees) in square tiles with a cheaper far geometry: near tiles draw `mesh`'s
 // geometry, tiles beyond `lodDist` (+ half the camera height) draw `lodGeometry`, beyond `far` nothing.
 // Tiles within `shadowDist` cast shadows. update(cameraPosition) returns true when the set of

@@ -265,16 +265,16 @@
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
 		import { buildNetwork, busesAt, attachSignals } from './src/busSim.mjs?v=9'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
-		import { decodeGba, buildGbaGeometry, gbaColliders } from './src/gbaBuildings.mjs?v=6'
+		import { decodeGba, buildGbaGeometry, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=7'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=5'
 		import { createCinematic } from './src/cinematic.mjs?v=9'
 		import { createWalk } from './src/walk.mjs?v=7'
 		import { createNav } from './src/nav.mjs?v=1'
 		import { buildGreen, buildTrees, treeLodGeometry } from './src/groundLayers.mjs?v=6'
-		import { tileMesh, tileInstances } from './src/tiles.mjs?v=4'
+		import { tileMesh, tileInstances, distanceLod } from './src/tiles.mjs?v=5'
 		import { buildTerrainLod } from './src/terrainLod.mjs?v=1'
-		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=7'
+		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=8'
 		import { buildFountains } from './src/fountains.mjs?v=2'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=8'
@@ -494,6 +494,7 @@
 			fetch('./data/city_detail.json?v=6').then(r => r.ok ? r.json() : {}).catch(() => ({}))
 		])
 		let gbaHouses = null // decoded footprints, once built
+		let gbaLod = null; const GBA_FAR = 3500 // houses: roofs standing in for them beyond this (m, + half the camera height)
 		// topography: heights go on in the vertex shader (terrain.mjs); ground(x, z) is the same lookup on the CPU
 		const terrain = await terrainReq
 		installTerrain(terrain)
@@ -1249,9 +1250,17 @@
 			terrainMode(gbaMesh, 'base')
 			gbaMesh.castShadow = !SMALL
 			gbaMesh.receiveShadow = true
-			tileMesh(gbaMesh, { free: true })
-			if (terrain.on) liftBounds(gbaMesh, ground)
-			scene.add(gbaMesh)
+			const near = tileMesh(gbaMesh, { free: true })
+			// far off, each roof stands in for its house (gbaFarMaterial): ~5x fewer triangles
+			const farMat = gbaFarMaterial({ roughness: buildingMat.roughness, metalness: buildingMat.metalness, emissive: buildingMat.emissive, envMapIntensity: buildingMat.envMapIntensity }, uNight)
+			Object.defineProperty(farMat, 'emissiveIntensity', { get: () => buildingMat.emissiveIntensity, set() {} }) // follows day/night
+			const gbaFar = new THREE.Mesh(buildGbaGeometry(gbaHouses, wallColour, roofColour, SMALL ? null : tinColour, { far: true }), farMat)
+			terrainMode(gbaFar, 'base')
+			gbaFar.castShadow = gbaMesh.castShadow
+			gbaFar.receiveShadow = true
+			gbaLod = distanceLod(near, tileMesh(gbaFar, { free: true }), { size: 2000, dist: GBA_FAR })
+			if (terrain.on) { liftBounds(gbaMesh, ground); liftBounds(gbaFar, ground) }
+			scene.add(gbaMesh, gbaFar)
 			walk.resetColliders()
 			streetTrees.hideNear(gbaColliders(gbaHouses))
 		}, 300))
@@ -1358,7 +1367,7 @@
 			landmarks.update()
 			fountains.update(uNight.value)
 			if (groundLod) groundLod.update(camera.position)
-			const castersChanged = balconies.update(camera.position) | streetTrees.update(camera.position) | parkTrees.update(camera.position)
+			const castersChanged = balconies.update(camera.position) | streetTrees.update(camera.position) | parkTrees.update(camera.position) | (gbaLod ? gbaLod.update(camera.position) : false)
 			if (castersChanged || speed > 1 || now - shadowAt > 250) { renderer.shadowMap.needsUpdate = true; shadowAt = now }
 			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
 			composer.render()
@@ -1379,7 +1388,7 @@
 			composer.setSize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { groundLod, ground, terrain, elev, streetTrees, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>
