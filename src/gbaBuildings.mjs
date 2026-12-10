@@ -4,7 +4,7 @@
 // indexed walls (4 vertices per edge) and an earcut roof, uploaded once and dropped from the CPU.
 import * as THREE from 'three'
 import earcut from 'https://esm.sh/earcut@2.2.4'
-import { orientedBox } from './buildingGeo.mjs?v=1'
+import { orientedBox } from './buildingGeo.mjs?v=3'
 
 // [h dm, x0, y0, dx, dy, ...] (1e-6 deg from centre) -> projected footprints:
 // { n, h: heights, start: first vertex of each house (n + 1 entries), xz: [x, z, x, z, ...] }

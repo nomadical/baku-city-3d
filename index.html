@@ -249,7 +249,7 @@
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
 		import { buildNetwork, busesAt, attachSignals } from './src/busSim.mjs?v=8'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
-		import { decodeGba, buildGbaGeometry, gbaColliders } from './src/gbaBuildings.mjs?v=3'
+		import { decodeGba, buildGbaGeometry, gbaColliders } from './src/gbaBuildings.mjs?v=5'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=5'
 		import { createCinematic } from './src/cinematic.mjs?v=8'
@@ -263,10 +263,11 @@
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=12'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=1'
-		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=6'
-		import { buildStreets } from './src/streets.mjs?v=6'
-		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=5'
-		import { BuildingWriter, pitchedRoof } from './src/buildingGeo.mjs?v=1'
+		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=7'
+		import { buildStreets } from './src/streets.mjs?v=7'
+		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=6'
+		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots } from './src/buildingGeo.mjs?v=3'
+		import { buildBalconies } from './src/balconies.mjs?v=1'
 		import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 		import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 		import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
@@ -499,7 +500,7 @@
 			return c.setHSL(0.06, 0.35, 0.16 + v)
 		}
 		const uNight = { value: 0 }, uTime = { value: 0 }, uWave = { value: 0.5 } // uWave: sea chop, from the real wind
-		const flameTowers = [], bw = new BuildingWriter(), CENTRE = proj(49.8367, 40.3708) // Fountains Square
+		const balconyList = [], flameTowers = [], bw = new BuildingWriter(), CENTRE = proj(49.8367, 40.3708) // Fountains Square
 		let bi = 0
 		const isLandmark = makeLandmarkFilter(landmarksDoc), isDetail = makeDetailFilter(detailDoc)
 		for (const b of buildingsDoc.buildings) {
@@ -515,7 +516,11 @@
 			const wall = wallColour(b, r1, r2)
 			const pitch = pitchedRoof(ring, holes, b.h, mh, b.k, r3, Math.hypot(ring[0][0] - CENTRE[0], ring[0][1] - CENTRE[1]))
 			if (pitch) { pitch.colour = tinColour(r1, r2); b.pitch = 1 }
-			try { bw.building(ring, holes, b.h, mh, b.k, r1, wall, pitch || { kind: 'flat', colour: roofColour(b, r1, r2) }) } catch (e) { continue }
+			const tiers = pitch ? null : setbackTiers(ring, holes, b.h, mh, r3)
+			try { bw.building(ring, holes, b.h, mh, b.k, r1, wall, pitch || { kind: 'flat', colour: roofColour(b, r1, r2) }, tiers) } catch (e) { continue }
+			if (tiers) b.topP = tiers[tiers.length - 1].ring // roof clutter goes on the top tier only
+			// balconies on mid-rise housing (painted on by the facade shader on phones instead)
+			else if (!SMALL && !pitch && !mh && b.k <= 1 && b.h >= 10 && b.h <= 50 && r2 < 0.6 && !(b.h >= 45 && b.k === 0)) balconySlots(ring, b.h, r1 * 1000 + bi, balconyList)
 			bi++
 		}
 		const merged = bw.geometry()
@@ -554,10 +559,13 @@
 					+ ' win*=1.0-0.85*clamp(fr,0.0,1.0)*(1.0-step(12.0,vB.y)*step(vWPos.y,4.2));'
 					+ ' totalEmissiveRadiance += win*vec3(1.0,0.74,0.42)*uNight*(0.7+1.1*rr); }')
 		}
+		if (SMALL) buildingMat.defines = { BALC_PAINT: '' }
 		const buildingMesh = new THREE.Mesh(merged, buildingMat)
 		buildingMesh.castShadow = true
 		buildingMesh.receiveShadow = true
 		scene.add(buildingMesh)
+		const balconies = buildBalconies(balconyList, uNight)
+		scene.add(balconies.group)
 
 		// Flame Towers: real footprints lofted to flame tips, LED fire facade at night
 		const flames = buildFlameTowers(flameTowers, proj, uNight, uTime)
@@ -1162,6 +1170,7 @@
 			trainFade.value = cine.mode === 'ride' || (cine.mode === 'follow' && cine.target && cine.target.kind === 'metro') ? 0 : 1
 			landmarks.update()
 			fountains.update(uNight.value)
+			balconies.update(camera.position)
 			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
 			composer.render()
 			labelRenderer.render(scene, camera)
@@ -1181,7 +1190,7 @@
 			composer.setSize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>

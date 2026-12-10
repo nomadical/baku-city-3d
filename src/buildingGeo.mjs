@@ -71,13 +71,28 @@ export class BuildingWriter {
 	}
 
 	// b: { h, mh, k }; P, holes: projected [x, z] rings (open); roof: { kind: 'flat'|'hip'|'gable', box, rise, colour }
-	building(P, holes, h, mh, k, seed, wall, roof) {
+	// tiers: optional [{ ring, y }] from setbackTiers: each lower tier ends in a terrace at y (behind a
+	// railing-high parapet), and the next, inset tier rises from it; the top tier carries the roof
+	building(P, holes, h, mh, k, seed, wall, roof, tiers = null) {
 		const ab = [k, h, seed], abIn = [-1, h, seed]
+		let base = mh
+		if (tiers) {
+			const pc = new THREE.Color(wall.r * 0.72, wall.g * 0.72, wall.b * 0.72)
+			const terrace = new THREE.Color(roof.colour.r * 1.6 + 0.04, roof.colour.g * 1.6 + 0.04, roof.colour.b * 1.6 + 0.04)
+			for (const t of tiers) {
+				const o = signedArea(P) > 0 ? 1 : -1, top = t.y + 1.1
+				this.walls(P, o, base, top, wall, h, ab)
+				for (const H of holes) this.walls(H, signedArea(H) > 0 ? -1 : 1, base, top, wall, h, ab)
+				this.cap(P, [...holes, t.ring], t.y, terrace, ab)
+				this.walls(P, o, t.y, top, pc, 0, abIn, true)
+				P = t.ring; holes = []; base = t.y
+			}
+		}
 		const sa = signedArea(P), outward = sa > 0 ? 1 : -1
-		const parapet = roof.kind === 'flat' && h - mh >= 5 ? (h >= 40 ? 1.2 : 0.8) : 0
-		this.walls(P, outward, mh, h, wall, h, ab)
-		for (const H of holes) this.walls(H, signedArea(H) > 0 ? -1 : 1, mh, h, wall, h, ab)
-		if (mh > 0) this.cap(P, holes, mh, BuildingWriter.shade(wall, 0, h), ab, false)
+		const parapet = roof.kind === 'flat' && h - base >= 5 ? (h >= 40 ? 1.2 : 0.8) : 0
+		this.walls(P, outward, base, h, wall, h, ab)
+		for (const H of holes) this.walls(H, signedArea(H) > 0 ? -1 : 1, base, h, wall, h, ab)
+		if (mh > 0 && !tiers) this.cap(P, holes, mh, BuildingWriter.shade(wall, 0, h), ab, false)
 		if (roof.kind === 'flat') {
 			this.cap(P, holes, h - parapet, roof.colour, ab)
 			if (parapet) {
@@ -133,4 +148,73 @@ export function pitchedRoof(P, holes, h, mh, k, r, distCentre) {
 	if (!box || box.hs < 2.5 || box.hl > 70) return null
 	if (Math.abs(signedArea(P)) / box.area < 0.86) return null
 	return { kind: r < p * 0.55 ? 'hip' : 'gable', box, rise: Math.min(box.hs * 0.55, 4.5) }
+}
+
+export function inside([x, z], P) {
+	let s = false
+	for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+		const [xi, zi] = P[i], [xj, zj] = P[j]
+		if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) s = !s
+	}
+	return s
+}
+
+const FH = 3.6, WW = 4.2 // floor height and window bay: the facade shader's grid, so geometry lines up with it
+
+// setbacks on tall flat-roofed towers: one inset tier (two above 90 m), the footprint shrunk along its
+// own long and short axes so every side steps in by about the same distance. Needs a footprint without
+// courtyards whose inset copy stays inside it (L- and U-shapes usually fail and stay straight).
+export function setbackTiers(P, holes, h, mh, r) {
+	if (h < 40 || holes.length || mh || r > 0.55) return null
+	const box = orientedBox(P)
+	if (!box || box.hs < 9) return null
+	const { cx, cz, ux, uz, vx, vz, hl, hs } = box
+	const fracs = h >= 90 ? [0.66, 0.83] : [r < 0.2 ? 0.72 : 0.8]
+	const step = 2.4 + r * 3 // metres per setback
+	const tiers = []
+	let prevY = 0
+	for (let t = 0; t < fracs.length; t++) {
+		const d = step * (t + 1)
+		const sa = 1 - d / hl, sb = 1 - d / hs
+		if (sb < 0.45) break
+		const ring = P.map(([x, z]) => {
+			const a = (x - cx) * ux + (z - cz) * uz, b = (x - cx) * vx + (z - cz) * vz
+			return [cx + ux * a * sa + vx * b * sb, cz + uz * a * sa + vz * b * sb]
+		})
+		if (!ring.every(p => inside(p, P)) || P.some(p => inside(p, ring))) break
+		const y = Math.round(h * fracs[t] / FH) * FH
+		if (y <= prevY + 2 * FH || h - y < 2 * FH) break
+		tiers.push({ ring, y }); prevY = y
+	}
+	return tiers.length ? tiers : null
+}
+
+// balcony slots on mid-rise housing: whole columns of the facade grid on long enough walls, every
+// floor from the first up. Pushes [x, z, nx, nz, y, glazed, building-tint] per balcony to out.
+const hash = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v) }
+export function balconySlots(P, h, seed, out) {
+	const outward = signedArea(P) > 0 ? 1 : -1
+	const glazedShare = hash(seed, 3) < 0.35 ? 0.85 : 0.25 // some blocks have glazed almost every balcony
+	const colShare = 0.35 + 0.35 * hash(seed, 5)
+	const tint = hash(seed, 7)
+	const floors = Math.floor((h - 1.5) / FH) - 1
+	if (floors < 1) return
+	for (let i = 0; i < P.length; i++) {
+		const p = P[i], q = P[(i + 1) % P.length]
+		const dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz)
+		if (L < 7) continue
+		const nx = dz / L * outward, nz = -dx / L * outward
+		const tx = -nz, tz = nx // the shader's along-wall axis
+		const up = p[0] * tx + p[1] * tz, uq = q[0] * tx + q[1] * tz
+		// at an inner (concave) corner the neighbouring wall's balconies would collide: keep clear by more
+		const concave = j => { const a = P[(j + P.length - 1) % P.length], b = P[j], c = P[(j + 1) % P.length]; return ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) * outward < 0 }
+		const mp = concave(i) ? 1.7 : 0.5, mq = concave((i + 1) % P.length) ? 1.7 : 0.5
+		const u0 = up < uq ? up + mp : uq + mq, u1 = up < uq ? uq - mq : up - mp
+		for (let c = Math.ceil(u0 / WW - 0.12); (c + 0.93) * WW <= u1; c++) {
+			if (hash(seed * 13 + i, c) > colShare) continue
+			const uc = (c + 0.525) * WW, f = (uc - up) / (uq - up)
+			const x = p[0] + dx * f, z = p[1] + dz * f
+			for (let fl = 1; fl <= floors; fl++) out.push(x, z, nx, nz, fl * FH, hash(c * 7 + fl, seed) < glazedShare ? 1 : 0, tint)
+		}
+	}
 }

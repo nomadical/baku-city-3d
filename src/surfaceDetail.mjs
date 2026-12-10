@@ -174,6 +174,7 @@ export const FACADE_DAY = `
 			diffuseColor.rgb = mix(diffuseColor.rgb, pane, win);
 			roughnessFactor = mix(roughnessFactor, 0.15, win * (1.0 - frame));
 			metalnessFactor = mix(metalnessFactor, 0.3, win * (1.0 - frame));
+			#ifdef BALC_PAINT
 			// balconies on mid-rise housing: a slab and railing under the window in some columns
 			float balc = step(0.55, rc) * step(10.0, bh) * step(bh, 50.0) * step(k, 1.5) * step(fh, vWPos.y) * (1.0 - house);
 			float bx = step(0.12, cx) * step(cx, 0.93);
@@ -181,6 +182,7 @@ export const FACADE_DAY = `
 			float bars = step(0.6, fract(u / 0.14));
 			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.2, 0.21), rail * mix(0.55, 0.85, bars * near));
 			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.6, 0.56), bx * step(fy, 0.02) * wallF * balc); // slab edge
+			#endif
 			// AC units: boxes beside some windows
 			float ac = step(0.86, rr) * step(0.82, cx) * step(cx, 0.95) * step(0.32, fy) * step(fy, 0.48) * wallF * (1.0 - house);
 			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.83, 0.8), ac);
@@ -214,7 +216,7 @@ export function buildRoofClutter(buildings, proj, skip = () => false) {
 	const boxes = [], tanks = []
 	for (const b of buildings) {
 		if (b.h < 9 || b.mh || skip(b)) continue
-		const P = b.r.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
+		const P = b.topP || b.r.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
 		let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
 		for (const [x, z] of P) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z) }
 		const area = (maxX - minX) * (maxZ - minZ)
