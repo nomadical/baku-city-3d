@@ -1,7 +1,7 @@
 // City detail -> data/city_detail.json: the Old City's fortress walls (its outline, w152190481, plus
 // barrier=city_wall such as the Shirvanshahs' Palace enclosure), mosques (one point each, the
 // renderer puts a dome and a minaret on the building there), the Carpet Museum's outline and glass
-// pyramids (roof:shape=pyramidal on glass buildings).
+// pyramids (roof:shape=pyramidal on glass buildings, and Koroğlu station).
 // Input: GeoJSON from `osmium export` of wikidata=Q344569 (İçərişəhər), barrier=city_wall, building=mosque, amenity=place_of_worship
 // and museum=carpet_museum (see fetch_osm.sh).
 import fs from 'fs'
@@ -26,8 +26,10 @@ for (const f of JSON.parse(fs.readFileSync(inp)).features) {
 		if (g.type === 'LineString' && g.coordinates.some(inBB)) walls.push({ k: 'enclosure', p: g.coordinates.map(p => p.map(r6)) })
 		continue
 	}
-	// glass pyramids (İçərişəhər metro's Louvre-style entrance): pyramidal roof, glass building
-	if (t['roof:shape'] === 'pyramidal' && (t['building:material'] === 'glass' || t['roof:material'] === 'glass')) {
+	// glass pyramids (İçərişəhər metro's Louvre-style entrance): pyramidal roof, glass building; Koroğlu
+	// station gets the same entrance (OSM has only its triangular building outline, untagged)
+	const pyramidal = t['roof:shape'] === 'pyramidal' && (t['building:material'] === 'glass' || t['roof:material'] === 'glass')
+	if (pyramidal || t.building && t.name === 'Koroğlu metro stansiyası') {
 		if (outer(g) && outer(g).some(inBB)) pyramids.push({ r: outer(g).map(p => p.map(r6)), h: t.height ? parseFloat(t.height) : null })
 		continue
 	}

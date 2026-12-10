@@ -204,6 +204,8 @@ export const FACADE_DAY = `
 `
 
 // rooftop clutter: AC units, stair/lift housings, and the water tanks on Baku roofs
+// skip(b): no clutter at all (modelled buildings, mosques, pitched roofs); tanks only on housing, not on
+// glass towers, offices, civic or industrial roofs
 export function buildRoofClutter(buildings, proj, skip = () => false) {
 	let seed = 7
 	const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
@@ -228,7 +230,8 @@ export function buildRoofClutter(buildings, proj, skip = () => false) {
 			const p = [minX + rnd() * (maxX - minX), minZ + rnd() * (maxZ - minZ)]
 			if (!inside(p, P)) continue
 			const r = rnd()
-			if (r < 0.35 && b.h < 60) tanks.push({ x: p[0], z: p[1], y: b.h, s: 1 + rnd() * 0.8 })
+			const housing = b.k <= 1 && !(b.h >= 45 && b.k === 0)
+			if (r < 0.35 && housing) tanks.push({ x: p[0], z: p[1], y: b.h, s: 1 + rnd() * 0.8 })
 			else if (r < 0.55 && i === 0) boxes.push({ x: p[0], z: p[1], y: b.h, w: 4 + rnd() * 3, d: 4 + rnd() * 3, h: 2.8 + rnd() * 0.8, c: 0.55 }) // stair housing
 			else boxes.push({ x: p[0], z: p[1], y: b.h, w: 1.2 + rnd() * 1.6, d: 1 + rnd() * 1.2, h: 0.9 + rnd() * 0.8, c: 0.72 + rnd() * 0.2 }) // AC unit
 		}

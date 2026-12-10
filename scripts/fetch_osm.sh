@@ -12,6 +12,7 @@ q '[out:json][timeout:90];(relation["route"="subway"](40.30,49.75,40.50,50.05);w
 q '[out:json][timeout:280];(way["building"](40.33,49.76,40.46,50.02);relation["building"](40.33,49.76,40.46,50.02);way["leisure"~"^(park|garden)$"](40.33,49.76,40.46,50.02);way["landuse"~"^(grass|forest|recreation_ground|village_green|cemetery|meadow)$"](40.33,49.76,40.46,50.02);relation["leisure"="park"](40.33,49.76,40.46,50.02);node["natural"="tree"](40.33,49.76,40.46,50.02);way["natural"="tree_row"](40.33,49.76,40.46,50.02););out body geom;' raw/osm_detail.json
 
 node scripts/build_water.mjs raw/osm_water.json data/water.json
+node scripts/despike_water.mjs data/water.json
 node scripts/build_metro.mjs raw/osm_metro.json data/metro.json
 node scripts/build_detail.mjs raw/osm_detail.json data/buildings.json data/green.json
 # temporary structures mapped as buildings (F1 pit garages on Freedom Square); run again after GBA is rebuilt
@@ -35,7 +36,7 @@ node scripts/build_fountains.mjs raw/fountains.geojson data/fountains.json
 osmium tags-filter raw/baku.osm.pbf w/railway=rail r/route=train -o raw/rail.osm.pbf --overwrite
 osmium cat raw/rail.osm.pbf -f opl -o raw/rail.opl --overwrite
 node scripts/build_rail.mjs raw/rail.opl data/rail.json
-osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 -o raw/landmarks.osm.pbf --overwrite
+osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 w357399633 -o raw/landmarks.osm.pbf --overwrite
 osmium export raw/landmarks.osm.pbf -f geojson -a type,id -o raw/landmarks.geojson --overwrite
 node scripts/build_landmarks.mjs raw/landmarks.geojson data/landmarks.json
 # Piers and breakwaters (platforms under buildings on piers)
@@ -43,7 +44,7 @@ osmium tags-filter raw/baku.osm.pbf wr/man_made=pier,breakwater,groyne -o raw/pi
 osmium export raw/piers.osm.pbf -f geojson -o raw/piers.geojson --overwrite
 node scripts/build_piers.mjs raw/piers.geojson data/piers.json
 # Old City walls (its outline traces them), mosques, Carpet Museum
-osmium tags-filter raw/baku.osm.pbf nwr/barrier=city_wall w/wikidata=Q344569 w/roof:shape=pyramidal wr/building=mosque wr/amenity=place_of_worship wr/museum=carpet_museum -o raw/city_detail.osm.pbf --overwrite
+osmium tags-filter raw/baku.osm.pbf nwr/barrier=city_wall w/wikidata=Q344569 w/roof:shape=pyramidal "w/name=Koroğlu metro stansiyası" wr/building=mosque wr/amenity=place_of_worship wr/museum=carpet_museum -o raw/city_detail.osm.pbf --overwrite
 osmium export raw/city_detail.osm.pbf -f geojson -o raw/city_detail.geojson --overwrite
 # streets and footpaths around the Old City: where they cross its wall are the gates
 osmium extract -b 49.828,40.362,49.840,40.370 raw/baku.osm.pbf -o raw/oldcity.osm.pbf --overwrite

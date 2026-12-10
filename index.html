@@ -260,11 +260,11 @@
 		import { buildFountains } from './src/fountains.mjs?v=2'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=8'
-		import { buildLandmarks, makeLandmarkFilter } from './src/landmarks.mjs?v=24'
+		import { buildLandmarks, makeLandmarkFilter } from './src/landmarks.mjs?v=27'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=12'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=2'
-		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=8'
+		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=9'
 		import { buildStreets } from './src/streets.mjs?v=9'
 		import { buildElevation } from './src/elevation.mjs?v=5'
 		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=8'
@@ -463,7 +463,7 @@
 			fetch('./data/metro.json').then(r => r.json()),
 			fetch('./data/roads.json?v=3').then(r => r.json()),
 			fetch('./data/green.json?v=2').then(r => r.json()),
-			fetch('./data/landmarks.json?v=3').then(r => r.json()),
+			fetch('./data/landmarks.json?v=4').then(r => r.json()),
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
 			fetch('./data/city_detail.json?v=6').then(r => r.ok ? r.json() : {}).catch(() => ({}))
@@ -643,7 +643,11 @@
 			{ exclude: (detailDoc.sights || []).filter(s => s.style === 'fountains').map(s => s.ring) })
 		scene.add(fountains.group)
 		// rooftop clutter (AC units, stair housings, water tanks); landmark models keep clean roofs
-		const roofs = buildRoofClutter(buildingsDoc.buildings, proj, b => isFlameTower(b) || isLandmark(b) || b.pitch)
+		// none on buildings replaced by models (glass pyramids, Carpet Museum, sights) or under a mosque's dome
+		const mosquePts = detailDoc.mosques || []
+		const ringHas = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c } return c }
+		const underMosque = b => mosquePts.some(([lon, lat]) => Math.abs(lon - b.r[0][0]) < 0.002 && Math.abs(lat - b.r[0][1]) < 0.002 && ringHas(b.r, lon, lat))
+		const roofs = buildRoofClutter(buildingsDoc.buildings, proj, b => isFlameTower(b) || isLandmark(b) || isDetail(b) || b.pitch || underMosque(b))
 		scene.add(roofs.group)
 		scene.add(trees.mesh)
 

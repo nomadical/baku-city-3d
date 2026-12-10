@@ -21,7 +21,7 @@ const ringCentroid = r => {
 
 // buildings whose generic extrusion is replaced by a landmark model
 export function makeLandmarkFilter(doc) {
-	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent, doc.maidenTower].filter(Boolean).map(x => x.ring)
+	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent, doc.maidenTower, doc.socarTower].filter(Boolean).map(x => x.ring)
 	return b => rings.some(r => pointInRing(ringCentroid(b.r), r))
 }
 
@@ -567,6 +567,91 @@ function crescentTower(spec, proj, uNight) {
 	return { mesh: m, tips }
 }
 
+// ---------- SOCAR Tower: a twisting glass flame, 209 m ----------
+// After the 2016 photo on its Wikipedia page: straight sides at the foot, the plan narrowing to ~70%
+// by three quarters of the height while it twists, the crown flaring a little and cut by a slanted top
+// that rises to a point on one corner. Plan: a rounded square on the OSM footprint (41 x 43 m).
+function socarTower(spec, proj, uNight) {
+	const P = spec.ring.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
+	const C = P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0])
+	const e1 = [P[1][0] - P[0][0], P[1][1] - P[0][1]], e2 = [P[2][0] - P[1][0], P[2][1] - P[1][1]]
+	const A = Math.hypot(...e1) / 2, B = Math.hypot(...e2) / 2, rot0 = Math.atan2(e1[1], e1[0])
+	const H = spec.h, CROWN = 30, M = 64, K = 70
+	const smooth = t => t * t * (3 - 2 * t)
+	const scale = t => t < 0.12 ? 1 : t < 0.78 ? 1 - 0.3 * smooth((t - 0.12) / 0.66) : 0.7 + 0.08 * smooth((t - 0.78) / 0.22)
+	const twist = t => 0.95 * Math.pow(t, 1.3) // radians, ~55 degrees over the height
+	const lean = t => 6 * Math.sin(Math.PI * t) // metres along the local x axis: the S-curve in profile
+	// rounded square (superellipse, n = 5): corners stay crisp enough to read as edges
+	const plan = []
+	for (let i = 0; i < M; i++) {
+		const a = (i / M) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a)
+		plan.push([A * Math.sign(c) * Math.pow(Math.abs(c), 0.4), B * Math.sign(s) * Math.pow(Math.abs(s), 0.4)])
+	}
+	// arc length around the plan, for vertical mullions
+	const per = [0]
+	for (let i = 1; i <= M; i++) { const p = plan[i - 1], q = plan[i % M]; per.push(per[i - 1] + Math.hypot(q[0] - p[0], q[1] - p[1])) }
+	// the slanted top: rises from H - CROWN on one side to H at the corner vertex `tipI`
+	const tipI = Math.round(M / 8) // the +x+z corner
+	const topAt = i => { const d = Math.min(Math.abs(i - tipI), M - Math.abs(i - tipI)) / (M / 2); return H - CROWN * Math.pow(d, 0.8) }
+	const pos = [], uv = [], idx = []
+	const ring = (t, i) => {
+		const sc = scale(t), th = rot0 + twist(t), [px, pz] = plan[i]
+		const x = px * sc + lean(t), z = pz * sc
+		return [C[0] + x * Math.cos(th) - z * Math.sin(th), C[1] + x * Math.sin(th) + z * Math.cos(th)]
+	}
+	for (let k = 0; k <= K; k++) {
+		const f = k / K
+		for (let i = 0; i <= M; i++) {
+			const ii = i % M, yTop = topAt(ii), y = f * yTop, t = y / H
+			const [x, z] = ring(t, ii)
+			pos.push(x, y, z); uv.push(per[i] * scale(t), y)
+		}
+	}
+	for (let k = 0; k < K; k++) for (let i = 0; i < M; i++) {
+		const a = k * (M + 1) + i, b = a + M + 1
+		idx.push(a, b, a + 1, a + 1, b, b + 1)
+	}
+	// roof: fan from the top ring to a centre point at mid-crown height
+	const top0 = K * (M + 1), cTop = pos.length / 3
+	let sx = 0, sz = 0
+	for (let i = 0; i < M; i++) { sx += pos[(top0 + i) * 3]; sz += pos[(top0 + i) * 3 + 2] }
+	pos.push(sx / M, H - CROWN * 0.45, sz / M); uv.push(0, -1)
+	for (let i = 0; i < M; i++) idx.push(top0 + i, top0 + i + 1, cTop)
+	const g = new THREE.BufferGeometry()
+	g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+	g.setAttribute('aG', new THREE.Float32BufferAttribute(uv, 2))
+	g.setIndex(idx)
+	g.computeVertexNormals()
+	const mat = new THREE.MeshStandardMaterial({ color: 0x2c5f78, metalness: 0.8, roughness: 0.06, envMapIntensity: 0.9, side: THREE.DoubleSide })
+	mat.onBeforeCompile = sh => {
+		sh.uniforms.uNight = uNight
+		sh.vertexShader = sh.vertexShader
+			.replace('#include <common>', '#include <common>\nattribute vec2 aG; varying vec2 vG;')
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvG = aG;')
+		sh.fragmentShader = sh.fragmentShader
+			.replace('#include <common>', '#include <common>\nuniform float uNight; varying vec2 vG;')
+			.replace('#include <color_fragment>', `#include <color_fragment>
+				if (vG.y >= 0.0) {
+					// curtain wall: light spandrel band at each floor, thin vertical mullions every 1.5 m
+					float fy = fract(vG.y / 4.4), band = step(0.86, fy);
+					float mul = step(0.9, fract(vG.x / 1.5));
+					diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.66, 0.72), band * 0.35 + mul * 0.12);
+				} else diffuseColor.rgb = vec3(0.32, 0.36, 0.4);`)
+			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+				if (vG.y >= 0.0) {
+					vec2 cell = floor(vec2(vG.x / 3.0, vG.y / 4.4));
+					float rr = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+					float win = (1.0 - step(0.86, fract(vG.y / 4.4))) * step(0.12, fract(vG.x / 3.0));
+					// offices late at night: a few lit bays, cool white; a soft blue wash on the glass
+					totalEmissiveRadiance += (win * step(0.84, rr) * vec3(0.75, 0.84, 1.0) * (0.2 + 0.35 * rr) + vec3(0.01, 0.03, 0.06)) * uNight;
+				}`)
+	}
+	const m = new THREE.Mesh(g, mat)
+	m.castShadow = true; m.receiveShadow = true
+	const tip = ring(1, tipI)
+	return { mesh: m, tips: [new THREE.Vector3(tip[0], H + 1, tip[1])] }
+}
+
 // ---------- aviation obstruction lights ----------
 function aviationLights(points, uNight) {
 	const g = new THREE.BufferGeometry().setFromPoints(points)
@@ -591,10 +676,12 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime) {
 	// tolerate a stale cached landmarks.json without this entry
 	const cres = doc.crescent ? crescentTower(doc.crescent, proj, uNight) : { tips: [] }
 	if (cres.mesh) group.add(cres.mesh)
+	const socar = doc.socarTower ? socarTower(doc.socarTower, proj, uNight) : { tips: [] }
+	if (socar.mesh) group.add(socar.mesh)
 	if (doc.maidenTower) group.add(maidenTower(doc.maidenTower, proj, uNight, new URL('../data/models/maiden_tower.bin?v=2', import.meta.url)))
 
 	// obstruction lights: TV tower (tip + pod), flagpole, every roof above 75 m
-	const tops = [tv.top, ...tv.extra, fp.top, ...cres.tips, ...flameTips(buildings.filter(isFlameTower), proj)]
+	const tops = [tv.top, ...tv.extra, fp.top, ...cres.tips, ...socar.tips, ...flameTips(buildings.filter(isFlameTower), proj)]
 	const isModel = makeLandmarkFilter(doc)
 	for (const b of buildings) {
 		if (b.h < 75 || isModel(b) || isFlameTower(b)) continue

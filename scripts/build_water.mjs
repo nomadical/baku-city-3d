@@ -63,4 +63,4 @@ fs.writeFileSync(process.argv[3], JSON.stringify({
   lakes: lakeWays.map(o=>o.r),
   islands
 }))
-console.log('wrote city/water.json', (fs.statSync('city/water.json').size/1024).toFixed(0)+'KB')
+console.log('wrote', process.argv[3], (fs.statSync(process.argv[3]).size/1024).toFixed(0)+'KB')
