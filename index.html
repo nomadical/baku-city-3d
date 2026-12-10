@@ -256,7 +256,7 @@
 		import { createWalk } from './src/walk.mjs?v=6'
 		import { createNav } from './src/nav.mjs?v=1'
 		import { buildGreen, buildTrees } from './src/groundLayers.mjs?v=5'
-		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=2'
+		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=3'
 		import { buildFountains } from './src/fountains.mjs?v=2'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=8'
@@ -264,10 +264,10 @@
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=12'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=2'
-		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=7'
-		import { buildStreets } from './src/streets.mjs?v=8'
-		import { buildElevation } from './src/elevation.mjs?v=4'
-		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=7'
+		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=8'
+		import { buildStreets } from './src/streets.mjs?v=9'
+		import { buildElevation } from './src/elevation.mjs?v=5'
+		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=8'
 		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots } from './src/buildingGeo.mjs?v=3'
 		import { buildBalconies } from './src/balconies.mjs?v=1'
 		import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
@@ -316,7 +316,14 @@
 					if (a !== b) {
 						const fwd = (b - a + n) % n, step = fwd <= n / 2 ? 1 : -1, path = [prev.q]
 						for (let i = a, k = 0; i !== b && k < 40; i = (i + step + n) % n, k++) path.push(P[step > 0 ? i : (i - 1 + n) % n])
-						if (path.length < 40) out.push([...path, cur.q, prev.q].map(unproj))
+						// only a real notch: its outline walk short and close to the chord. A long walk means the
+						// nearest point jumped to another stretch of the park, and filling that would pave a
+						// wedge right across the park and the avenue
+						let walkLen = 0
+						for (let k = 1; k < path.length; k++) walkLen += Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1])
+						walkLen += Math.hypot(cur.q[0] - path[path.length - 1][0], cur.q[1] - path[path.length - 1][1])
+						const chord = Math.hypot(cur.q[0] - prev.q[0], cur.q[1] - prev.q[1])
+						if (path.length < 40 && walkLen < Math.min(3 * chord + 15, 80)) out.push([...path, cur.q, prev.q].map(unproj))
 					}
 				}
 				prev = cur
@@ -543,23 +550,30 @@
 				// daytime facades: glass, slabs, shopfronts, curtain walls (after roughness/metalness are known)
 				.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + FACADE_DAY)
 				.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n'
-					+ '{ float fh=3.6, ww=4.2;'
+					// low houses (under 8 m, mostly the GlobalBuildingAtlas ones): own storey height and bays, as in FACADE_DAY
+					+ '{ float house=1.0-step(8.0,vB.y);'
+					+ ' float fh=house>0.5?vB.y/max(1.0,floor(vB.y/2.8)):3.6, ww=house>0.5?3.4:4.2;'
 					+ ' float fy=fract(vWPos.y/fh);'
-					+ ' float row=step(0.30,fy)*step(fy,0.82);'
+					+ ' float row=step(0.30,fy)*step(fy,0.82)*(1.0-house*step(vB.y-0.05,vWPos.y));'
 					// columns run along each wall: horizontal coordinate = position along the wall's tangent
 					+ ' vec2 tg=normalize(vec2(-vWNrm.z, vWNrm.x)+1e-5); float u=dot(vWPos.xz, tg);'
 					+ ' float cx=fract(u/ww);'
 					+ ' float colm=step(0.25,cx)*step(cx,0.80);'
 					+ ' vec2 cell=floor(vec2(u, vWPos.y)/vec2(ww,fh));'
 					+ ' float rr=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);'
-					+ ' float lit=step(0.5,rr);'
+					// houses: most are lived in and lit in the evening, but some stand dark (empty, asleep, away)
+					+ ' float awake=step(0.22,fract(vB.z*7.31+0.13));'
+					+ ' float rd=fract(sin(dot(cell,vec2(41.3,17.9)))*9731.17);' // the day shader's per-cell value: light only real openings
+					+ ' float lit=house>0.5?step(0.45,rd)*step(0.3,rr)*awake:step(0.5,rr);'
 					+ ' float wall=(1.0-step(0.6,abs(vWNrm.y)))*step(-0.5,vB.x);'
 					+ ' float win=row*colm*lit*wall;'
 					// frames and the mullion stay dark against the light (same opening as the day shader)
 					+ ' vec2 wo=vec2((cx-0.25)/0.55,(fy-0.30)/0.52);'
 					+ ' float fr=max(max(step(wo.x,0.05),step(0.95,wo.x)),max(step(wo.y,0.05),step(0.95,wo.y)))+step(abs(wo.x-0.5),0.025);'
 					+ ' win*=1.0-0.85*clamp(fr,0.0,1.0)*(1.0-step(12.0,vB.y)*step(vWPos.y,4.2));'
-					+ ' totalEmissiveRadiance += win*vec3(1.0,0.74,0.42)*uNight*(0.7+1.1*rr); }')
+					// warm lamps, the odd cool LED or TV-blue room
+					+ ' vec3 lampC=fract(rr*13.7)<0.12?vec3(0.75,0.85,1.0):vec3(1.0,0.74,0.42);'
+					+ ' totalEmissiveRadiance += win*lampC*uNight*(0.7+1.1*rr); }')
 		}
 		if (SMALL) buildingMat.defines = { BALC_PAINT: '' }
 		const buildingMesh = new THREE.Mesh(merged, buildingMat)
@@ -682,8 +696,40 @@
 				const shape = new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, -z)))
 				return new THREE.ExtrudeGeometry(shape, { depth: 2.4, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, -1, 0)
 			}
-			for (const r of piersDoc.areas) { try { geos.push(deck(r.map(([lon, lat]) => proj(lon, lat)))) } catch (e) {} }
-			for (const { p, w } of piersDoc.lines) {
+			// some OSM "piers" reach far inland (a sliver at Bayil runs from the sea across the park and the
+			// avenue): a vertex more than 15 m inland is pulled back onto the coastline; one far from the sea drops the feature
+			const sea = waterDoc.sea || []
+			const inSea = ([x, y]) => { let c = false; for (let i = 0, j = sea.length - 1; i < sea.length; j = i++) { const [xi, yi] = sea[i], [xj, yj] = sea[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c } return c }
+			const ashore = pt => {
+				if (!sea.length || inSea(pt)) return pt
+				let best = pt, bd = Infinity
+				for (let i = 1; i < sea.length; i++) {
+					const ax = sea[i - 1][0] * KX, ay = sea[i - 1][1] * KY, dx = sea[i][0] * KX - ax, dy = sea[i][1] * KY - ay
+					const x = pt[0] * KX, y = pt[1] * KY, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)))
+					const d = Math.hypot(ax + dx * t - x, ay + dy * t - y)
+					if (d < bd) { bd = d; best = [(ax + dx * t) / KX, (ay + dy * t) / KY] }
+				}
+				return bd > 400 ? null : bd > 15 ? best : pt // far from the sea: a lake's pier, or land; dropped
+			}
+			// and the coastline itself can follow a pier inland as a narrow channel (Bayil): a pier must lie
+			// mostly over open water (sea 8 m out on every side), sampled every ~20 m along it
+			const dLon = 8 / KX, dLat = 8 / KY
+			const open = ([x, y]) => inSea([x, y]) && inSea([x + dLon, y]) && inSea([x - dLon, y]) && inSea([x, y + dLat]) && inSea([x, y - dLat])
+			const overWater = (pts, closed) => {
+				if (!sea.length) return true
+				let n = 0, wet = 0
+				for (let i = 0; i + (closed ? 0 : 1) < pts.length; i++) {
+					const a = pts[i], b = pts[(i + 1) % pts.length]
+					const k = Math.max(1, Math.round(Math.hypot((b[0] - a[0]) * KX, (b[1] - a[1]) * KY) / 20))
+					for (let j = 0; j < k; j++) { n++; if (open([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k])) wet++ }
+				}
+				return wet >= n * 0.4
+			}
+			for (const r0 of piersDoc.areas) { if (!overWater(r0, true)) continue; const r = r0.map(ashore); if (r.includes(null)) continue; try { geos.push(deck(r.map(([lon, lat]) => proj(lon, lat)))) } catch (e) {} }
+			for (const { p: p0, w } of piersDoc.lines) {
+				if (!overWater(p0, false)) continue
+				const p = p0.map(ashore)
+				if (p.includes(null)) continue
 				const P = p.map(([lon, lat]) => proj(lon, lat))
 				for (let i = 0; i + 1 < P.length; i++) { // one box per segment
 					const [ax, az] = P[i], [bx, bz] = P[i + 1], L = Math.hypot(bx - ax, bz - az)

@@ -91,9 +91,12 @@ export const FACADE_DAY = `
 	{
 		float k = vB.x, bh = vB.y, seed = vB.z;
 		float wallF = (1.0 - step(0.6, abs(vWNrm.y))) * step(-0.5, k); // k -1: inner parapet faces
-		float fh = 3.6, ww = 4.2;
+		// houses under 8 m: their own storeys (bh split into 2.8 m-ish floors) and narrower bays, and no
+		// windows in the gables above the eaves; the night shader in index.html uses the same grid
+		float house = 1.0 - step(8.0, bh);
+		float fh = house > 0.5 ? bh / max(1.0, floor(bh / 2.8)) : 3.6, ww = house > 0.5 ? 3.4 : 4.2;
 		float fy = fract(vWPos.y / fh);
-		float row = step(0.30, fy) * step(fy, 0.82);
+		float row = step(0.30, fy) * step(fy, 0.82) * (1.0 - house * step(bh - 0.05, vWPos.y));
 		// horizontal coordinate along the wall (matches the night shader's columns and cells)
 		vec2 tg = normalize(vec2(-vWNrm.z, vWNrm.x) + 1e-5);
 		float u = dot(vWPos.xz, tg);
@@ -102,7 +105,6 @@ export const FACADE_DAY = `
 		float frame = colm * (1.0 - step(0.3, cx) * step(cx, 0.75) * step(0.35, fy) * step(fy, 0.77)); // lighter frame ring
 		// same rule as the wall colours: tall residential-untyped (k 0) or commercial (k 2) = glass tower
 		float tower = step(45.0, bh) * max(1.0 - step(0.5, k), 1.0 - step(0.5, abs(k - 2.0)));
-		float house = 1.0 - step(8.0, bh);
 		vec3 glass = vec3(0.10, 0.13, 0.17);
 		// slab edge every floor, a touch lighter than the wall
 		float slab = step(0.93, fy) * wallF * (1.0 - tower);

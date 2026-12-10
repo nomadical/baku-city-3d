@@ -6,7 +6,7 @@
 // linear interpolation between vertices is exact.
 import * as THREE from 'three'
 import earcut from 'https://esm.sh/earcut@2.2.4'
-import { NOISE } from './surfaceDetail.mjs?v=7'
+import { NOISE } from './surfaceDetail.mjs?v=8'
 
 const LANE_W = 3.4
 const LANES_TWO_WAY = [6, 4, 4, 2], LANES_ONE_WAY = [3, 2, 2, 1]
