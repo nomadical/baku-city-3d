@@ -12,7 +12,7 @@ function xz(path, proj) {
 
 export function createTrails(proj, maxQuads = 60000) {
 	const pos = new Float32Array(maxQuads * 4 * 3)
-	const col = new Float32Array(maxQuads * 4 * 3)
+	const colArr = new Float32Array(maxQuads * 4 * 3)
 	const idx = new Uint32Array(maxQuads * 6)
 	for (let q = 0; q < maxQuads; q++) {
 		const v = q * 4
@@ -20,7 +20,7 @@ export function createTrails(proj, maxQuads = 60000) {
 	}
 	const g = new THREE.BufferGeometry()
 	g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage))
-	g.setAttribute('color', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage))
+	g.setAttribute('color', new THREE.BufferAttribute(colArr, 3).setUsage(THREE.DynamicDrawUsage))
 	g.setIndex(new THREE.BufferAttribute(idx, 1))
 	g.setDrawRange(0, 0)
 	const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })
@@ -29,7 +29,7 @@ export function createTrails(proj, maxQuads = 60000) {
 	mesh.renderOrder = 4
 
 	let q = 0
-	const c = new THREE.Color()
+	const parsed = new Map() // colour strings and numbers, parsed once
 	// one quad per polyline segment from the vehicle back `length` metres, alpha (= brightness,
 	// additive) falling from `head` at the vehicle to 0 at the tail
 	// lift(path, d): optional height of the path at distance d (bridges)
@@ -42,30 +42,37 @@ export function createTrails(proj, maxQuads = 60000) {
 		// binary search: last vertex at or before d1
 		let lo = 0, hi = cum.length - 1
 		while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= d1) lo = m; else hi = m }
-		const at = (i, d) => { // point at distance d on segment i..i+1
-			const s = cum[i + 1] - cum[i] || 1, t = Math.min(Math.max((d - cum[i]) / s, 0), 1)
-			return [P[i][0] + (P[i + 1][0] - P[i][0]) * t, P[i][1] + (P[i + 1][1] - P[i][1]) * t]
-		}
-		c.set(colour)
-		let pHead = at(lo, d1), dHead = d1
+		let col = colour
+		if (!colour.isColor) { col = parsed.get(colour); if (!col) parsed.set(colour, col = new THREE.Color(colour)) }
+		const cr = col.r, cg = col.g, cb = col.b, hw = width / 2
+		// head point: on segment lo at d1
+		let s = cum[lo + 1] - cum[lo] || 1, t = Math.min(Math.max((d1 - cum[lo]) / s, 0), 1)
+		let hx = P[lo][0] + (P[lo + 1][0] - P[lo][0]) * t, hz = P[lo][1] + (P[lo + 1][1] - P[lo][1]) * t, dHead = d1
+		let yH = lift ? y + lift(path, dHead) : y
 		for (let i = lo; i >= 0 && q < maxQuads; i--) {
 			const dTail = Math.max(cum[i], d0)
-			const pTail = dTail === cum[i] ? P[i] : at(i, dTail)
-			const dx = pHead[0] - pTail[0], dz = pHead[1] - pTail[1]
-			const L = Math.hypot(dx, dz)
+			let tx, tz
+			if (dTail === cum[i]) { tx = P[i][0]; tz = P[i][1] }
+			else { s = cum[i + 1] - cum[i] || 1; t = Math.min(Math.max((dTail - cum[i]) / s, 0), 1); tx = P[i][0] + (P[i + 1][0] - P[i][0]) * t; tz = P[i][1] + (P[i + 1][1] - P[i][1]) * t }
+			const dx = hx - tx, dz = hz - tz, L = Math.hypot(dx, dz)
+			const yT = lift ? y + lift(path, dTail) : y
 			if (L > 0.01) {
-				const nx = (-dz / L) * width / 2, nz = (dx / L) * width / 2
+				const nx = (-dz / L) * hw, nz = (dx / L) * hw
 				const aH = head * (1 - (d1 - dHead) / length), aT = head * (1 - (d1 - dTail) / length)
 				const o = q * 12
-				const yH = lift ? y + lift(path, dHead) : y, yT = lift ? y + lift(path, dTail) : y
-				pos.set([pHead[0] + nx, yH, pHead[1] + nz, pHead[0] - nx, yH, pHead[1] - nz, pTail[0] + nx, yT, pTail[1] + nz, pTail[0] - nx, yT, pTail[1] - nz], o)
-				col.set([c.r * aH, c.g * aH, c.b * aH, c.r * aH, c.g * aH, c.b * aH, c.r * aT, c.g * aT, c.b * aT, c.r * aT, c.g * aT, c.b * aT], o)
+				pos[o] = hx + nx; pos[o + 1] = yH; pos[o + 2] = hz + nz
+				pos[o + 3] = hx - nx; pos[o + 4] = yH; pos[o + 5] = hz - nz
+				pos[o + 6] = tx + nx; pos[o + 7] = yT; pos[o + 8] = tz + nz
+				pos[o + 9] = tx - nx; pos[o + 10] = yT; pos[o + 11] = tz - nz
+				col3(o, cr * aH, cg * aH, cb * aH); col3(o + 3, cr * aH, cg * aH, cb * aH)
+				col3(o + 6, cr * aT, cg * aT, cb * aT); col3(o + 9, cr * aT, cg * aT, cb * aT)
 				q++
 			}
 			if (dTail <= d0) break
-			pHead = pTail; dHead = dTail
+			hx = tx; hz = tz; dHead = dTail; yH = yT
 		}
 	}
+	const col3 = (o, r, g, b) => { colArr[o] = r; colArr[o + 1] = g; colArr[o + 2] = b }
 
 	return {
 		mesh,

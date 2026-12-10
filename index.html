@@ -263,7 +263,7 @@
 		import { Sky } from 'three/addons/objects/Sky.js'
 		import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
-		import { buildNetwork, busesAt, attachSignals } from './src/busSim.mjs?v=9'
+		import { buildNetwork, busesAt, attachSignals } from './src/busSim.mjs?v=10'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
 		import { decodeGba, buildGbaGeometry, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=7'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
@@ -281,7 +281,7 @@
 		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=36'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=12'
 		import { createWeather } from './src/weather.mjs?v=2'
-		import { createTrails } from './src/trails.mjs?v=2'
+		import { createTrails } from './src/trails.mjs?v=3'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=13'
 		import { buildStreets } from './src/streets.mjs?v=10'
 		import { buildElevation } from './src/elevation.mjs?v=6'
@@ -352,6 +352,9 @@
 		const fract = x => x - Math.floor(x)
 
 		const scene = new THREE.Scene()
+		scene.matrixAutoUpdate = false // never moves: its children's world matrices aren't recomputed every frame
+		// static subtrees (thousands of tiles): matrices computed once, skipped by the per-frame update
+		const freeze = (...objs) => { for (const o of objs) if (o) { o.updateMatrixWorld(true); o.traverse(x => { x.matrixAutoUpdate = false }); o.matrixWorldAutoUpdate = false } }
 		scene.fog = new THREE.FogExp2(0x0a1018, 0.00009)
 
 		const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 1, 160000)
@@ -841,6 +844,18 @@
 
 		// route network as faint ground lines
 		const routeColors = new Map() // called per bus per frame: memoise
+		// what Object3D.lookAt + updateMatrix give for an object at (x, y, z) facing along (dx, dy, dz),
+		// written straight into instance i's matrix
+		function facing(M, i, x, y, z, dx, dy, dz) {
+			let l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l // local +z
+			let ax = dz, az = -dx; l = Math.hypot(ax, az) || 1; ax /= l; az /= l // local +x = up x z
+			const ux = dy * az, uy = dz * ax - dx * az, uz = -dy * ax // local +y = z x x
+			const o = i * 16
+			M[o] = ax; M[o + 1] = 0; M[o + 2] = az; M[o + 3] = 0
+			M[o + 4] = ux; M[o + 5] = uy; M[o + 6] = uz; M[o + 7] = 0
+			M[o + 8] = dx; M[o + 9] = dy; M[o + 10] = dz; M[o + 11] = 0
+			M[o + 12] = x; M[o + 13] = y; M[o + 14] = z; M[o + 15] = 1
+		}
 		function routeColor(num) {
 			let c = routeColors.get(num)
 			if (c) return c
@@ -1218,6 +1233,7 @@
 			for (const t of ts) if (!groundLod.attach(t.userData.tile, far ? [] : [t], far ? [t] : [])) t.visible = !far
 		}
 		if (terrain.on) liftBounds(scene, ground)
+		freeze(balconies.group, streetTrees.mesh, parkTrees.group, groundLod && groundLod.group, streetSurf.group, streetsFar && streetsFar.group, buildingMesh, green.mesh)
 		document.getElementById('loading').remove()
 		document.getElementById('hud').hidden = false
 		// collapsible panel, collapsed from the start on phones; the clock stays in its title row
@@ -1261,10 +1277,19 @@
 			gbaLod = distanceLod(near, tileMesh(gbaFar, { free: true }), { size: 2000, dist: GBA_FAR })
 			if (terrain.on) { liftBounds(gbaMesh, ground); liftBounds(gbaFar, ground) }
 			scene.add(gbaMesh, gbaFar)
+			freeze(gbaMesh, gbaFar)
 			walk.resetColliders()
 			streetTrees.hideNear(gbaColliders(gbaHouses))
 		}, 300))
 
+		const labelView = new Float64Array(34)
+		function labelsStale() {
+			const e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements, L = labelView
+			let stale = L[32] !== innerWidth || L[33] !== innerHeight
+			for (let k = 0; k < 16; k++) { if (L[k] !== e[k]) { stale = true; L[k] = e[k] } if (L[16 + k] !== p[k]) { stale = true; L[16 + k] = p[k] } }
+			L[32] = innerWidth; L[33] = innerHeight
+			return stale
+		}
 		function tick(now) {
 			const dtSec = (now - last) / 1000
 			virtual += (now - last) * speed; last = now
@@ -1282,15 +1307,10 @@
 				// keep right: routes follow the street centre line, buses drive in the right-hand lane
 				b.lon += Math.cos(rad) * BUS_LANE_OFFSET / KX; b.lat -= Math.sin(rad) * BUS_LANE_OFFSET / KY
 				const [x, z] = proj(b.lon, b.lat)
-				const dir = new THREE.Vector3(Math.sin(rad), 0, -Math.cos(rad))
 				// on a bridge or ramp: ride the deck, pitched along the slope
 				const h = elev.along(b.path, b.dist), h2 = elev.along(b.path, b.dist + 4)
-				dummy.position.set(x, 3 + h, z)
-				dummy.lookAt(x + dir.x * 4, 3 + h2, z + dir.z * 4)
-				dummy.updateMatrix()
-				buses.setMatrixAt(i, dummy.matrix)
-				const c = routeColor(b.route)
-				buses.setColorAt(i, tmpCol.copy(c))
+				facing(buses.instanceMatrix.array, i, x, 3 + h, z, Math.sin(rad), (h2 - h) / 4, -Math.cos(rad))
+				buses.setColorAt(i, routeColor(b.route))
 			}
 			buses.count = n
 
@@ -1371,7 +1391,8 @@
 			if (castersChanged || speed > 1 || now - shadowAt > 250) { renderer.shadowMap.needsUpdate = true; shadowAt = now }
 			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
 			composer.render()
-			labelRenderer.render(scene, camera)
+			// station labels are fixed: lay them out again only when the view changed
+			if (labelsStale()) labelRenderer.render(scene, camera)
 			elClock.textContent = date.toLocaleTimeString('en-GB', { timeZone: 'Asia/Baku' })
 			elHudMini.textContent = elClock.textContent
 			elCount.textContent = hasBuses ? n.toLocaleString() : 'no data'

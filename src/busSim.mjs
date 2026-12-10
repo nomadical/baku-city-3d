@@ -390,6 +390,12 @@ export function attachSignals(network, nodes, proj, { cycle = 60, green = 27, bu
 	return lights
 }
 
+// heading of each segment of a direction's polyline (segment i ends at point i), computed once
+function segBearing(dir, i) {
+	const B = dir._bear || (dir._bear = new Float64Array(dir.pts.length).fill(NaN))
+	return Number.isNaN(B[i]) ? (B[i] = bearing(dir.pts[i - 1], dir.pts[i])) : B[i]
+}
+
 // position + heading at fraction `frac` along one direction's polyline
 function positionAlong(dir, frac) {
 	const target = Math.min(1, Math.max(0, frac)) * dir.total
@@ -418,13 +424,70 @@ function kept(keep, route, dir, headway, dep, k) {
 	return v
 }
 
-// Active buses on one route at epoch seconds `nowSec`.
+// what a live trip keeps between frames: its id, the bus object handed out (updated in place each frame)
+// and where it was on its timeline and polyline last time (time mostly moves forward a little)
+function liveTrip(route, dir, k) {
+	const T = dir._live || (dir._live = new Map())
+	let c = T.get(k)
+	if (!c) {
+		if (T.size > 600) T.clear() // after a scrub: drop trips long gone
+		const id = `${route.number}:${dir.direction}:${k}`
+		c = { key: id, ti: 1, seg: 1, bus: { id, route: route.number, direction: dir.direction, destination: dir.destination, lon: 0, lat: 0, bearing: 0, progress: 0, dist: 0, path: dir } }
+		T.set(k, c)
+	}
+	return c
+}
+
+// distanceOnTimeline, starting the search where this trip was last frame
+function distanceOnTimelineAt(s, elapsed, c) {
+	const { ts, ds, ks } = s
+	if (elapsed >= ts[ts.length - 1]) return ds[ds.length - 1]
+	let i = Math.min(Math.max(c.ti, 1), ts.length - 1)
+	if (ts[i - 1] >= elapsed || ts[i] < elapsed) { // moved off its interval: walk a step or two, else search
+		while (i < ts.length - 1 && ts[i] < elapsed && i - c.ti < 4) i++
+		while (i > 1 && ts[i - 1] >= elapsed && c.ti - i < 4) i--
+		if (ts[i - 1] >= elapsed || ts[i] < elapsed) {
+			let lo = 1, hi = ts.length - 1
+			while (lo < hi) { const mid = (lo + hi) >> 1; if (ts[mid] < elapsed) lo = mid + 1; else hi = mid }
+			i = lo
+		}
+	}
+	c.ti = i
+	const dt = ts[i] - ts[i - 1]
+	if (dt <= 0) return ds[i]
+	const u = Math.max(0, (elapsed - ts[i - 1]) / dt)
+	const f = ks[i] === 1 ? 1 - (1 - u) * (1 - u) : ks[i] === 2 ? u * u : u
+	return ds[i - 1] + (ds[i] - ds[i - 1]) * f
+}
+
+// positionAlong into the trip's bus, starting from last frame's segment
+function placeAlong(dir, frac, c) {
+	const target = Math.min(1, Math.max(0, frac)) * dir.total, { cum, pts } = dir, last = cum.length - 1
+	let i = Math.min(Math.max(c.seg, 1), last)
+	// the binary search's segment: first i >= 1 with cum[i] >= target
+	if (!(cum[i] >= target && (i === 1 || cum[i - 1] < target))) {
+		let steps = 0
+		while (i < last && cum[i] < target && steps++ < 8) i++
+		while (i > 1 && cum[i - 1] >= target && steps++ < 8) i--
+		if (!(cum[i] >= target && (i === 1 || cum[i - 1] < target)) && !(i === last && cum[i] < target)) {
+			let lo = 1, hi = last
+			while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < target) lo = mid + 1; else hi = mid }
+			i = lo
+		}
+	}
+	c.seg = i
+	const t = (target - cum[i - 1]) / (cum[i] - cum[i - 1] || 1), a = pts[i - 1], b = pts[i], bus = c.bus
+	bus.lon = a[0] + (b[0] - a[0]) * t; bus.lat = a[1] + (b[1] - a[1]) * t; bus.bearing = segBearing(dir, i)
+	return bus
+}
+
+// Active buses on one route at epoch seconds `nowSec`, appended to `out`.
 // Buses depart every `headway` seconds; a bus lives for the route's durSec.
 // keep(route, departureSec, k): optional filter applied per trip at departure, so thinning the
 // timetable never removes a bus mid-route.
-export function busesForRoute(route, nowSec, headwayMin, keep) {
+// The bus objects are the trip's own, updated in place each call (same id, same object).
+export function busesForRoute(route, nowSec, headwayMin, keep, out = []) {
 	const headway = headwayMin * 60
-	const out = []
 	route.dirs.forEach((dir, di) => {
 		// offset each direction, plus a per-route phase, so nothing departs in lockstep
 		const phase = (route.phase + di / route.dirs.length) * headway
@@ -436,25 +499,16 @@ export function busesForRoute(route, nowSec, headwayMin, keep) {
 			const elapsed = nowSec - (k * headway + phase)
 			if (elapsed < 0 || elapsed >= life) continue
 			if (!kept(keep, route, dir, headway, k * headway + phase, k)) continue
-			const dep = k * headway + phase, key = `${route.number}:${dir.direction}:${k}`
+			const dep = k * headway + phase, c = liveTrip(route, dir, k)
 			const dist = dir.plan
-				? distanceOnTimeline(timeline(route.network, dir, dep, key), elapsed)
+				? distanceOnTimelineAt(timeline(route.network, dir, dep, c.key), elapsed, c)
 				: distanceAtElapsed(dir, elapsed, route.durSec)
 			if (dir.plan && elapsed >= route.durSec && dist >= dir.total) continue
 			const frac = dist / dir.total
-			const p = positionAlong(dir, frac)
-			out.push({
-				id: key,
-				route: route.number,
-				direction: dir.direction,
-				destination: dir.destination,
-				lon: p.lon,
-				lat: p.lat,
-				bearing: p.bearing,
-				progress: frac,
-				dist, // metres along `path`; with path, lets a renderer draw the road behind the bus
-				path: dir
-			})
+			const bus = placeAlong(dir, frac, c)
+			bus.progress = frac
+			bus.dist = dist // metres along `path`; with path, lets a renderer draw the road behind the bus
+			out.push(bus)
 		}
 	})
 	return out
@@ -497,8 +551,7 @@ export function busesAt(network, date = new Date(), opts = {}) {
 	const all = []
 	for (const r of network.routes) {
 		const headwayMin = typeof hw === 'function' ? hw(r) : hw
-		const buses = busesForRoute(r, nowSec, headwayMin, opts.keep)
-		for (const b of buses) all.push(b)
+		busesForRoute(r, nowSec, headwayMin, opts.keep, all)
 	}
 	return all
 }
