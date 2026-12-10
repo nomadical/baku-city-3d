@@ -7,7 +7,8 @@ import * as THREE from 'three'
 // empty geometry) and draws through one child per tile, sharing its material and shadow settings.
 // Call after castShadow / customDepthMaterial are set and before the first render. Returns the tiles.
 // opts.free: drop each tile's CPU arrays once uploaded (nothing raycasts or edits the mesh afterwards).
-export function tileMesh(mesh, { size = 2000, free = false } = {}) {
+// opts.origin: [x, z] of the tile grid's corner; each tile's userData.tile is its "i,j" key.
+export function tileMesh(mesh, { size = 2000, free = false, origin = [0, 0] } = {}) {
 	const g = mesh.geometry, pos = g.attributes.position, index = g.index
 	if (!pos || Array.isArray(mesh.material) || g.groups.length > 1 || Object.keys(g.morphAttributes).length) return []
 	const attrs = Object.entries(g.attributes)
@@ -17,13 +18,13 @@ export function tileMesh(mesh, { size = 2000, free = false } = {}) {
 	const P = pos.array, I = index ? index.array : null
 	const vert = c => (I ? I[c] : c)
 	// tile of each triangle, by centroid; counting sort of the triangles by tile
-	const keyOf = new Map(), tileOf = new Int32Array(nTri), counts = []
+	const keyOf = new Map(), tileOf = new Int32Array(nTri), counts = [], names = []
 	for (let t = 0; t < nTri; t++) {
 		const a = vert(t * 3) * 3, b = vert(t * 3 + 1) * 3, c = vert(t * 3 + 2) * 3
 		const x = (P[a] + P[b] + P[c]) / 3, z = (P[a + 2] + P[b + 2] + P[c + 2]) / 3
-		const k = Math.floor(x / size) * 65536 + Math.floor(z / size)
+		const tx = Math.floor((x - origin[0]) / size), tz = Math.floor((z - origin[1]) / size), k = tx * 65536 + tz
 		let id = keyOf.get(k)
-		if (id === undefined) { id = counts.length; keyOf.set(k, id); counts.push(0) }
+		if (id === undefined) { id = counts.length; keyOf.set(k, id); counts.push(0); names.push(tx + ',' + tz) }
 		tileOf[t] = id; counts[id]++
 	}
 	const start = new Int32Array(counts.length + 1)
@@ -57,6 +58,7 @@ export function tileMesh(mesh, { size = 2000, free = false } = {}) {
 		const m = new THREE.Mesh(geo, mesh.material)
 		for (const k of ['castShadow', 'receiveShadow', 'renderOrder', 'customDepthMaterial', 'customDistanceMaterial', 'onBeforeRender']) m[k] = mesh[k]
 		m.matrixAutoUpdate = false
+		m.userData.tile = names[id]
 		// drawn (so uploaded) in the first frame wherever it is: no upload hitch when it first comes into view
 		m.frustumCulled = false
 		m.onAfterRender = () => { m.frustumCulled = true; m.onAfterRender = () => {} }

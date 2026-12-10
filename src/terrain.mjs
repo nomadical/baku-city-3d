@@ -311,7 +311,7 @@ function tessellate(geo, mw, t, K, tol, minLen, lines) {
 export function liftBounds(scene, ground) {
 	const c = new THREE.Vector3(), done = new WeakSet()
 	scene.traverse(o => {
-		if (!o.geometry || !(o.isMesh || o.isPoints || o.isLine)) return
+		if (!o.geometry || !(o.isMesh || o.isPoints || o.isLine) || o.userData.noLift) return
 		const m = o.material && !Array.isArray(o.material) ? o.material : null
 		if (m && m.defines && m.defines.TERRAIN_OFF !== undefined) return
 		if (o.isInstancedMesh) { if (o.instanceMatrix.usage === THREE.DynamicDrawUsage || !o.count) return; o.computeBoundingSphere(); const s = o.boundingSphere; if (s) { c.copy(s.center).applyMatrix4(o.matrixWorld); s.center.y += ground(c.x, c.z); s.radius += 60 } return }

@@ -272,22 +272,23 @@
 		import { createWalk } from './src/walk.mjs?v=7'
 		import { createNav } from './src/nav.mjs?v=1'
 		import { buildGreen, buildTrees, treeLodGeometry } from './src/groundLayers.mjs?v=6'
-		import { tileMesh, tileInstances } from './src/tiles.mjs?v=2'
-		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=5'
+		import { tileMesh, tileInstances } from './src/tiles.mjs?v=4'
+		import { buildTerrainLod } from './src/terrainLod.mjs?v=1'
+		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=7'
 		import { buildFountains } from './src/fountains.mjs?v=2'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=8'
-		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=35'
+		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=36'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=12'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=2'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=13'
-		import { buildStreets } from './src/streets.mjs?v=9'
-		import { buildElevation } from './src/elevation.mjs?v=5'
-		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=8'
+		import { buildStreets } from './src/streets.mjs?v=10'
+		import { buildElevation } from './src/elevation.mjs?v=6'
+		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=9'
 		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots } from './src/buildingGeo.mjs?v=6'
 		import { buildBalconies } from './src/balconies.mjs?v=2'
-		import { loadTerrain, installTerrain, terrainMode, baseOf, FootprintIndex, baseFromFootprints, baseConstant, drapeFine, liftBounds } from './src/terrain.mjs?v=3'
+		import { loadTerrain, installTerrain, terrainMode, baseOf, FootprintIndex, baseFromFootprints, baseConstant, drapeFine, liftBounds } from './src/terrain.mjs?v=4'
 		import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 		import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 		import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
@@ -688,17 +689,10 @@
 		groundPlane.position.y = -0.8 // beyond the terrain grid; under it within
 		groundPlane.receiveShadow = true
 		scene.add(groundPlane)
-		if (terrain.on) {
-			// one vertex per terrain sample (every other on phones), so the ground is exactly the shader's surface
-			const { x0, z0, step, w, h } = terrain.grid, k = SMALL ? 2 : 1
-			const nx = Math.floor((w - 1) / k), nz = Math.floor((h - 1) / k)
-			const g = new THREE.PlaneGeometry(nx * k * step, nz * k * step, nx, nz).rotateX(-Math.PI / 2).translate(x0 + nx * k * step / 2, -0.5, z0 + nz * k * step / 2)
-			g.deleteAttribute('uv')
-			const land = new THREE.Mesh(g, groundMat)
-			land.receiveShadow = true
-			tileMesh(land, { free: true }) // 2 km tiles: frustum culling skips what's off screen (bounds lifted by liftBounds)
-			scene.add(land)
-		}
+		// the ground: one vertex per terrain sample near the camera (every other on phones), so it is exactly the
+		// shader's surface; in ~2 km tiles that coarsen with distance (terrainLod.mjs), far streets with them
+		const groundLod = terrain.on ? buildTerrainLod(terrain, groundMat, { base: SMALL ? 2 : 1 }) : null
+		if (groundLod) scene.add(groundLod.group)
 
 		// ground detail: streets with markings, sidewalks, crossings, footpaths and squares; parks, trees
 		// parks paved between their mapped lawns (the Seaside Boulevard): paving under the lawns
@@ -711,6 +705,9 @@
 		scene.add(elev.mesh)
 		const streetSurf = buildStreets(roadsDoc, proj, elev)
 		scene.add(streetSurf.group)
+		// the far version for coarse ground tiles: no marking vertices (sharing the materials)
+		const streetsFar = groundLod ? buildStreets(roadsDoc, proj, elev, { far: true, mats: streetSurf }) : null
+		if (streetsFar) scene.add(streetsFar.group)
 		// traffic lights at the mapped signal nodes, cycling on the real clock
 		const uSig = { value: 0 } // traffic-light clock, s mod the cycle: the virtual clock at live speed
 		const signals = buildSignals(roadsDoc, proj, uSig)
@@ -1199,6 +1196,8 @@
 		// the street lamps' own point shader gets the lookup; culling bounds move up onto the ground
 		if (terrain.on) {
 			for (const o of [streetSurf.group, green.mesh, elev.mesh, metroGroup, railGroup, streets.group, lines]) drapeFine(o, terrain, SMALL ? 0.05 : 0.02) // ~0.9 s on a laptop
+			// far streets only lie over coarse ground, which sits >= 0.3 m under the fine surface: a coarser drape will do
+			if (streetsFar) drapeFine(streetsFar.group, terrain, 0.25)
 			streets.group.traverse(o => {
 				const m = o.material
 				if (!m || !m.isShaderMaterial || !m.vertexShader.includes('vec4 mv = modelViewMatrix * vec4(position, 1.0);')) return
@@ -1209,8 +1208,14 @@
 		}
 		// city-wide merged meshes in 2 km tiles, so frustum culling skips what's off screen (after draping)
 		const big = []
-		for (const o of [buildingMesh, green.mesh, streetSurf.group, streets.group]) o.traverse(m => { if (m.isMesh && !m.isInstancedMesh) big.push(m) })
+		for (const o of [buildingMesh, green.mesh, streets.group, ...(groundLod ? [] : [streetSurf.group])]) o.traverse(m => { if (m.isMesh && !m.isInstancedMesh) big.push(m) })
 		for (const m of big) tileMesh(m)
+		// streets on the ground tiles' grid: near or far version with the tile's level
+		if (groundLod) for (const [grp, far] of [[streetSurf.group, false], [streetsFar.group, true]]) for (const m of [...grp.children]) {
+			const ts = tileMesh(m, { size: groundLod.size, origin: groundLod.origin })
+			if (!ts.length) { if (far) m.visible = false; continue }
+			for (const t of ts) if (!groundLod.attach(t.userData.tile, far ? [] : [t], far ? [t] : [])) t.visible = !far
+		}
 		if (terrain.on) liftBounds(scene, ground)
 		document.getElementById('loading').remove()
 		document.getElementById('hud').hidden = false
@@ -1352,6 +1357,7 @@
 			trainFade.value = cine.mode === 'ride' || (cine.mode === 'follow' && cine.target && cine.target.kind === 'metro') ? 0 : 1
 			landmarks.update()
 			fountains.update(uNight.value)
+			if (groundLod) groundLod.update(camera.position)
 			const castersChanged = balconies.update(camera.position) | streetTrees.update(camera.position) | parkTrees.update(camera.position)
 			if (castersChanged || speed > 1 || now - shadowAt > 250) { renderer.shadowMap.needsUpdate = true; shadowAt = now }
 			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
@@ -1373,7 +1379,7 @@
 			composer.setSize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { ground, terrain, elev, streetTrees, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { groundLod, ground, terrain, elev, streetTrees, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>

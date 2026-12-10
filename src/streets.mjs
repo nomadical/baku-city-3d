@@ -188,7 +188,11 @@ function patch(mat, attrs, body, key) {
 }
 
 // elev: optional buildElevation() result; bridges and their ramps follow its height profiles
-export function buildStreets(doc, proj, elev = null) {
+// far: the version for tiles over a kilometre away, where the markings have faded out: samples only at
+// the polyline's own vertices (and a bridge's height samples), no kinks for junctions and crossings, and
+// sidewalks without the separate kerb strip (its colour comes from the interpolated distance anyway).
+// mats: share the near version's materials ({ asphaltMat, paveMat }).
+export function buildStreets(doc, proj, elev = null, { far = false, mats = null } = {}) {
 	const roads = doc.roads.filter(r => r.p.length > 1)
 	// junctions: nodes with three or more street arms (an end node is one arm, an inner node two)
 	const arms = new Map(), jhw = new Map()
@@ -215,7 +219,8 @@ export function buildStreets(doc, proj, elev = null) {
 			if (crossings.has(k)) cross.push({ u: cum[i], kinks: [DC_MAX, 2, 2.8, 3.2] })
 		})
 		const E = elev?.of(r)
-		const us = samplePoints(cum, [junctions, cross, E ? E.us.map(u => ({ u, kinks: [] })) : []])
+		const lifts = E ? E.us.map(u => ({ u, kinks: [] })) : []
+		const us = samplePoints(cum, far ? [lifts] : [junctions, cross, lifts])
 		const S = sampleLine(P, cum, us)
 		const clr = us.map(u => { let c = CLR_MAX; for (const j of junctions) c = Math.min(c, Math.abs(u - j.u) - j.pad); return c })
 		const dc = us.map(u => { let best = DC_MAX; for (const c of cross) { const d = u - c.u; if (Math.abs(d) < Math.abs(best)) best = d } return Math.max(-DC_MAX, Math.min(DC_MAX, best)) })
@@ -225,8 +230,8 @@ export function buildStreets(doc, proj, elev = null) {
 		if (r.n || r.m) continue
 		const sw = SIDEWALK_W[r.k]
 		for (const side of [-1, 1]) {
-			const offs = [hw, hw + 0.3, hw + sw].map(o => o * side)
-			pave.strip(S, offs, ys(WALK_Y), (i, j) => ({ aPv: [us[i], [0, 0.3, sw][j], 0] }))
+			const as = far ? [0, sw] : [0, 0.3, sw], offs = as.map(a => (hw + a) * side)
+			pave.strip(S, offs, ys(WALK_Y), (i, j) => ({ aPv: [us[i], as[j], 0] }))
 		}
 	}
 	for (const m of doc.minor || []) {
@@ -248,10 +253,14 @@ export function buildStreets(doc, proj, elev = null) {
 		pave.poly(P, (pl.i || []).map(h => h.slice(0, -1).map(([lon, lat]) => proj(lon, lat))), pl.y ?? PLAZA_Y, () => ({ aPv: [0, 1, 2] })) // y: parks paved under their lawns
 	}
 
-	const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x2c2e32, roughness: 0.93, envMapIntensity: 0.3 })
-	patch(asphaltMat, [['aRd', 'vec4'], ['aRx', 'vec4']], ASPHALT_GLSL, 'streets-asphalt')
-	const paveMat = new THREE.MeshStandardMaterial({ color: 0x8f8a80, roughness: 0.9, envMapIntensity: 0.3 })
-	patch(paveMat, [['aPv', 'vec3']], PAVE_GLSL, 'streets-pave')
+	let asphaltMat, paveMat
+	if (mats) ({ asphaltMat, paveMat } = mats)
+	else {
+		asphaltMat = new THREE.MeshStandardMaterial({ color: 0x2c2e32, roughness: 0.93, envMapIntensity: 0.3 })
+		patch(asphaltMat, [['aRd', 'vec4'], ['aRx', 'vec4']], ASPHALT_GLSL, 'streets-asphalt')
+		paveMat = new THREE.MeshStandardMaterial({ color: 0x8f8a80, roughness: 0.9, envMapIntensity: 0.3 })
+		patch(paveMat, [['aPv', 'vec3']], PAVE_GLSL, 'streets-pave')
+	}
 	const group = new THREE.Group()
 	for (const [rib, mat] of [[asphalt, asphaltMat], [pave, paveMat]]) {
 		const mesh = new THREE.Mesh(rib.geometry(), mat)

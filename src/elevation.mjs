@@ -8,7 +8,7 @@
 // ribbons, the structure (deck edges, parapets, piers, retaining walls along the ramps), and a lookup
 // that lifts vehicles following a polyline onto the decks they drive along.
 import * as THREE from 'three'
-import { hwOf, key } from './streets.mjs?v=9'
+import { hwOf, key } from './streets.mjs?v=10'
 
 const DECK = [0, 7, 12.5, 18]            // deck surface height by layer (m)
 const GRADE = 0.055, FOOT_H = 6, FOOT_RAMP = 9
