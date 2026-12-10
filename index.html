@@ -264,7 +264,7 @@
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=12'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=2'
-		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=9'
+		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=10'
 		import { buildStreets } from './src/streets.mjs?v=9'
 		import { buildElevation } from './src/elevation.mjs?v=5'
 		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=8'
@@ -454,7 +454,7 @@
 		// GlobalBuildingAtlas houses OSM lacks (optional): fetched alongside, built after the city is on screen
 		const gbaReq = fetch('./data/buildings_gba.json?v=4').then(r => r.ok ? r.json() : null).catch(() => null)
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc] = await Promise.all([
-			fetch('./data/buildings.json?v=6').then(r => r.json()),
+			fetch('./data/buildings.json?v=7').then(r => r.json()),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
 			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
 				.catch(() => fetch('./data/bus_routes_osm.json').then(r => r.ok ? r.json() : { routes: [] }))
@@ -476,7 +476,7 @@
 		// peach, pale blue, mint) or white plaster; old one-storey houses have red or green tin roofs
 		function wallColour(b, r1, r2) {
 			const c = new THREE.Color()
-			if (b.h >= 45 && (b.k === 0 || b.k === 2)) return c.setHSL(0.55 + r1 * 0.06, 0.22 + r2 * 0.14, 0.26 + r1 * 0.08) // glass/steel towers
+			if (b.g || (b.h >= 45 && (b.k === 0 || b.k === 2))) return c.setHSL(0.55 + r1 * 0.06, 0.22 + r2 * 0.14, 0.26 + r1 * 0.08) // glass/steel towers
 			switch (b.k) {
 				case 2: return r2 < 0.5 ? c.setHSL(0.09, 0.32, 0.36 + r1 * 0.08) : c.setHSL(0.06 + r1 * 0.5, 0.18, 0.36 + r1 * 0.06) // commercial
 				case 3: return c.setHSL(0.58, 0.06, 0.32 + r1 * 0.08)              // industrial
@@ -511,6 +511,7 @@
 		const uNight = { value: 0 }, uTime = { value: 0 }, uWave = { value: 0.5 } // uWave: sea chop, from the real wind
 		const balconyList = [], flameTowers = [], bw = new BuildingWriter(), CENTRE = proj(49.8367, 40.3708) // Fountains Square
 		let bi = 0
+		const GLASS_K = 6 // facade class for buildings flagged glass in the data (b.g), whatever their height
 		const isLandmark = makeLandmarkFilter(landmarksDoc), isDetail = makeDetailFilter(detailDoc)
 		for (const b of buildingsDoc.buildings) {
 			if (isFlameTower(b)) { flameTowers.push(b); continue } // replaced by lofted flames below
@@ -523,13 +524,13 @@
 			const r2 = fract(Math.sin((bi + 1) * 78.2330) * 24634.6345)
 			const r3 = fract(Math.sin((bi + 1) * 39.3468) * 11057.2117)
 			const wall = wallColour(b, r1, r2)
-			const pitch = pitchedRoof(ring, holes, b.h, mh, b.k, r3, Math.hypot(ring[0][0] - CENTRE[0], ring[0][1] - CENTRE[1]))
+			const pitch = b.g ? null : pitchedRoof(ring, holes, b.h, mh, b.k, r3, Math.hypot(ring[0][0] - CENTRE[0], ring[0][1] - CENTRE[1]))
 			if (pitch) { pitch.colour = tinColour(r1, r2); b.pitch = 1 }
 			const tiers = pitch ? null : setbackTiers(ring, holes, b.h, mh, r3)
-			try { bw.building(ring, holes, b.h, mh, b.k, r1, wall, pitch || { kind: 'flat', colour: roofColour(b, r1, r2) }, tiers) } catch (e) { continue }
+			try { bw.building(ring, holes, b.h, mh, b.g ? GLASS_K : b.k, r1, wall, pitch || { kind: 'flat', colour: roofColour(b, r1, r2) }, tiers) } catch (e) { continue }
 			if (tiers) b.topP = tiers[tiers.length - 1].ring // roof clutter goes on the top tier only
 			// balconies on mid-rise housing (painted on by the facade shader on phones instead)
-			else if (!SMALL && !pitch && !mh && b.k <= 1 && b.h >= 10 && b.h <= 50 && r2 < 0.6 && !(b.h >= 45 && b.k === 0)) balconySlots(ring, b.h, r1 * 1000 + bi, balconyList)
+			else if (!SMALL && !pitch && !mh && !b.g && b.k <= 1 && b.h >= 10 && b.h <= 50 && r2 < 0.6 && !(b.h >= 45 && b.k === 0)) balconySlots(ring, b.h, r1 * 1000 + bi, balconyList)
 			bi++
 		}
 		const merged = bw.geometry()

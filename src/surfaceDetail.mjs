@@ -104,7 +104,8 @@ export const FACADE_DAY = `
 		float colm = step(0.25, cx) * step(cx, 0.80);
 		float frame = colm * (1.0 - step(0.3, cx) * step(cx, 0.75) * step(0.35, fy) * step(fy, 0.77)); // lighter frame ring
 		// same rule as the wall colours: tall residential-untyped (k 0) or commercial (k 2) = glass tower
-		float tower = step(45.0, bh) * max(1.0 - step(0.5, k), 1.0 - step(0.5, abs(k - 2.0)));
+		// class 6: flagged glass in the data, whatever the height
+		float tower = max(step(45.0, bh) * max(1.0 - step(0.5, k), 1.0 - step(0.5, abs(k - 2.0))), step(5.5, k));
 		vec3 glass = vec3(0.10, 0.13, 0.17);
 		// slab edge every floor, a touch lighter than the wall
 		float slab = step(0.93, fy) * wallF * (1.0 - tower);
@@ -230,7 +231,7 @@ export function buildRoofClutter(buildings, proj, skip = () => false) {
 			const p = [minX + rnd() * (maxX - minX), minZ + rnd() * (maxZ - minZ)]
 			if (!inside(p, P)) continue
 			const r = rnd()
-			const housing = b.k <= 1 && !(b.h >= 45 && b.k === 0)
+			const housing = b.k <= 1 && !b.g && !(b.h >= 45 && b.k === 0)
 			if (r < 0.35 && housing) tanks.push({ x: p[0], z: p[1], y: b.h, s: 1 + rnd() * 0.8 })
 			else if (r < 0.55 && i === 0) boxes.push({ x: p[0], z: p[1], y: b.h, w: 4 + rnd() * 3, d: 4 + rnd() * 3, h: 2.8 + rnd() * 0.8, c: 0.55 }) // stair housing
 			else boxes.push({ x: p[0], z: p[1], y: b.h, w: 1.2 + rnd() * 1.6, d: 1 + rnd() * 1.2, h: 0.9 + rnd() * 0.8, c: 0.72 + rnd() * 0.2 }) // AC unit

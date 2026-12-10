@@ -1,6 +1,6 @@
 // drop_temporary.mjs — remove buildings that are not really there from data/buildings.json and
 // data/buildings_gba.json: anything whose centroid lies inside one of the CLEAR areas; and correct a few
-// heights that came out wrong (HEIGHT).
+// heights that came out wrong, or mark glass buildings (HEIGHT).
 //
 //   node scripts/drop_temporary.mjs data/buildings.json data/buildings_gba.json
 //
@@ -33,6 +33,9 @@ const HEIGHT = [
 	// interlocks with, so the two read as one slab. It is a 3-storey mall (the sibling outline w152991868
 	// by the South Tower is tagged 3 levels).
 	{ name: 'Port Baku Mall', at: [49.859392, 40.37511], n: 24, h: 16 },
+	// SOCAR Tower annex (w357399623): the 6-storey podium at the tower's foot is a glass building; g marks it
+	// for the curtain-wall facade (otherwise only towers of 45 m and more get one)
+	{ name: 'SOCAR Tower annex', at: [49.883219, 40.4057], n: 24, g: 1 },
 ]
 
 const [osmPath, gbaPath] = process.argv.slice(2)
@@ -44,10 +47,12 @@ osm.buildings = osm.buildings.filter(b => {
 })
 let fixed = 0
 for (const b of osm.buildings) for (const f of HEIGHT) {
-	if (b.r.length === f.n && b.r[0][0] === f.at[0] && b.r[0][1] === f.at[1] && b.h !== f.h) { b.h = f.h; fixed++ }
+	if (b.r.length !== f.n || b.r[0][0] !== f.at[0] || b.r[0][1] !== f.at[1]) continue
+	if (f.h && b.h !== f.h) { b.h = f.h; fixed++ }
+	if (f.g && !b.g) { b.g = 1; fixed++ }
 }
 fs.writeFileSync(osmPath, JSON.stringify(osm))
-console.log('OSM buildings dropped:', n0 - osm.buildings.length, '· heights fixed:', fixed)
+console.log('OSM buildings dropped:', n0 - osm.buildings.length, '· buildings fixed:', fixed)
 
 if (gbaPath) {
 	const gba = JSON.parse(fs.readFileSync(gbaPath, 'utf8')), [cx, cy] = gba.center, q = gba.q
