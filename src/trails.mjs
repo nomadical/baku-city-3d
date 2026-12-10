@@ -32,7 +32,8 @@ export function createTrails(proj, maxQuads = 60000) {
 	const c = new THREE.Color()
 	// one quad per polyline segment from the vehicle back `length` metres, alpha (= brightness,
 	// additive) falling from `head` at the vehicle to 0 at the tail
-	function add(v, length, width, y, colour, head) {
+	// lift(path, d): optional height of the path at distance d (bridges)
+	function add(v, length, width, y, colour, head, lift = null) {
 		const path = v.path
 		if (!path || v.dist == null) return
 		const P = xz(path, proj), cum = path.cum
@@ -56,7 +57,8 @@ export function createTrails(proj, maxQuads = 60000) {
 				const nx = (-dz / L) * width / 2, nz = (dx / L) * width / 2
 				const aH = head * (1 - (d1 - dHead) / length), aT = head * (1 - (d1 - dTail) / length)
 				const o = q * 12
-				pos.set([pHead[0] + nx, y, pHead[1] + nz, pHead[0] - nx, y, pHead[1] - nz, pTail[0] + nx, y, pTail[1] + nz, pTail[0] - nx, y, pTail[1] - nz], o)
+				const yH = lift ? y + lift(path, dHead) : y, yT = lift ? y + lift(path, dTail) : y
+				pos.set([pHead[0] + nx, yH, pHead[1] + nz, pHead[0] - nx, yH, pHead[1] - nz, pTail[0] + nx, yT, pTail[1] + nz, pTail[0] - nx, yT, pTail[1] - nz], o)
 				col.set([c.r * aH, c.g * aH, c.b * aH, c.r * aH, c.g * aH, c.b * aH, c.r * aT, c.g * aT, c.b * aT, c.r * aT, c.g * aT, c.b * aT], o)
 				q++
 			}

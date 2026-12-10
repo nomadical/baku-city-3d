@@ -7,13 +7,15 @@ const RANK_GLOW = [1.0, 0.85, 0.6, 0.3]
 const LAMP_SPACING = [26, 30, 34, 46]
 const SODIUM = new THREE.Color(1.0, 0.56, 0.22), LED = new THREE.Color(1.0, 0.86, 0.66)
 
-export function buildStreetLights(doc, proj, uNight) {
+export function buildStreetLights(doc, proj, uNight, elev = null) {
 	const group = new THREE.Group()
 	const lp = [], lc = [], pp = [], pc = [], ps = []
 	let seed = 1
 	const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
 	for (const r of doc.roads) {
 		const P = r.p.map(([lon, lat]) => proj(lon, lat))
+		const E = elev?.of(r) // bridges and ramps: lamps ride the deck
+		let u0 = 0
 		const base = r.k <= 1 ? SODIUM : LED
 		const g = RANK_GLOW[r.k]
 		const spacing = LAMP_SPACING[r.k]
@@ -26,13 +28,14 @@ export function buildStreetLights(doc, proj, uNight) {
 			let d = carry
 			while (d < L) {
 				const t = d / L
-				pp.push(x1 + (x2 - x1) * t, 7, z1 + (z2 - z1) * t)
+				pp.push(x1 + (x2 - x1) * t, 7 + (E ? E.h(u0 + d) : 0), z1 + (z2 - z1) * t)
 				const j = 0.85 + rnd() * 0.3
 				pc.push(base.r * j, base.g * j, base.b * j)
 				ps.push(r.k <= 1 ? 14 : r.k === 2 ? 11 : 8)
 				d += spacing
 			}
 			carry = d - L
+			u0 += L
 		}
 	}
 	// glowing road surface

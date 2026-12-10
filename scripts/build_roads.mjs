@@ -1,7 +1,7 @@
 // Streets from the Geofabrik extract (osmium export -f geojsonseq of highways + crossing/signal nodes).
 // roads: drivable streets by rank with lanes/oneway; minor: service lanes and tracks; paths: footways,
 // steps, cycleways; plazas: pedestrian areas; crossings and signals: node positions (zebras, stop lines).
-// Tunnels are dropped (underground). Usage: node build_roads.mjs hw.geojsonseq data/roads.json
+// Bridges carry their layer in b (roads) or b: 1 (footbridges). Tunnels are dropped (underground). Usage: node build_roads.mjs hw.geojsonseq data/roads.json
 import fs from 'fs'
 const [,, inp, out] = process.argv
 const RANK = { motorway: 0, trunk: 0, motorway_link: 1, trunk_link: 1, primary: 1, primary_link: 1, secondary: 2, secondary_link: 2, tertiary: 2, tertiary_link: 2, residential: 3, unclassified: 3, living_street: 3 }
@@ -39,7 +39,7 @@ for (const line of fs.readFileSync(inp, 'utf8').split('\n')) {
 			const lanes = parseInt(t.lanes)
 			if (lanes > 0 && lanes < 12) r.l = lanes
 			if (t.oneway === 'yes' || t.oneway === '1' || t.junction === 'roundabout' || /motorway|_link/.test(hw) && t.oneway !== 'no') r.o = 1
-			if (t.bridge && t.bridge !== 'no') r.b = 1
+			if (t.bridge && t.bridge !== 'no') r.b = Math.min(Math.max(parseInt(t.layer) || 1, 1), 3) // bridge: its layer (deck height)
 			if (hw === 'living_street') r.n = 1 // courtyard streets: no markings, no kerbs
 			if (hw === 'motorway' || hw === 'motorway_link') r.m = 1 // no sidewalks
 			roads.push(r)
@@ -48,7 +48,7 @@ for (const line of fs.readFileSync(inp, 'utf8').split('\n')) {
 			minor.push({ p })
 		} else if (PATH.has(hw)) {
 			if (t.footway === 'sidewalk' || t.footway === 'crossing') continue // sidewalks are drawn along roads; crossings as zebras
-			paths.push({ p, ...(hw === 'steps' ? { s: 1 } : {}) })
+			paths.push({ p, ...(hw === 'steps' ? { s: 1 } : {}), ...(t.bridge && t.bridge !== 'no' ? { b: 1 } : {}) })
 		}
 	}
 }

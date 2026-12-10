@@ -82,9 +82,10 @@ class Ribbons {
 	strip(samples, offsets, y, vals) {
 		const base = this.pos.length / 3, n = offsets.length
 		samples.forEach(([x, z, dx, dz, miter], i) => {
+			const yy = typeof y === 'number' ? y : y[i] // per-sample heights: bridges and their ramps
 			for (let j = 0; j < n; j++) {
 				const o = offsets[j] * miter
-				this.pos.push(x - dz * o, y, z + dx * o) // offset > 0 = right of travel
+				this.pos.push(x - dz * o, yy, z + dx * o) // offset > 0 = right of travel
 				const v = vals(i, j)
 				for (const [name, at] of Object.entries(this.attrs)) at.a.push(...v[name])
 			}
@@ -186,7 +187,8 @@ function patch(mat, attrs, body, key) {
 	mat.customProgramCacheKey = () => key
 }
 
-export function buildStreets(doc, proj) {
+// elev: optional buildElevation() result; bridges and their ramps follow its height profiles
+export function buildStreets(doc, proj, elev = null) {
 	const roads = doc.roads.filter(r => r.p.length > 1)
 	// junctions: nodes with three or more street arms (an end node is one arm, an inner node two)
 	const arms = new Map(), jhw = new Map()
@@ -212,17 +214,19 @@ export function buildStreets(doc, proj) {
 			if (arms.get(k) >= 3) { const pad = jhw.get(k) + JUNCTION_PAD; junctions.push({ u: cum[i], pad, kinks: [pad, pad + CLR_MAX] }) }
 			if (crossings.has(k)) cross.push({ u: cum[i], kinks: [DC_MAX, 2, 2.8, 3.2] })
 		})
-		const us = samplePoints(cum, [junctions, cross])
+		const E = elev?.of(r)
+		const us = samplePoints(cum, [junctions, cross, E ? E.us.map(u => ({ u, kinks: [] })) : []])
 		const S = sampleLine(P, cum, us)
 		const clr = us.map(u => { let c = CLR_MAX; for (const j of junctions) c = Math.min(c, Math.abs(u - j.u) - j.pad); return c })
 		const dc = us.map(u => { let best = DC_MAX; for (const c of cross) { const d = u - c.u; if (Math.abs(d) < Math.abs(best)) best = d } return Math.max(-DC_MAX, Math.min(DC_MAX, best)) })
 		const mode = r.n ? 0 : r.k <= 1 ? (r.o ? 2 : 3) : r.k === 2 ? 2 : (L >= 2 && r.l ? 1 : 0)
-		asphalt.strip(S, [-hw, hw], ROAD_Y[r.k], (i, j) => ({ aRd: [us[i], j ? hw : -hw, hw, clr[i]], aRx: [dc[i], L, r.o ? 1 : 0, mode] }))
+		const lift = E ? us.map(u => E.h(u)) : null, ys = y => lift ? lift.map(h => y + h) : y
+		asphalt.strip(S, [-hw, hw], ys(ROAD_Y[r.k]), (i, j) => ({ aRd: [us[i], j ? hw : -hw, hw, clr[i]], aRx: [dc[i], L, r.o ? 1 : 0, mode] }))
 		if (r.n || r.m) continue
 		const sw = SIDEWALK_W[r.k]
 		for (const side of [-1, 1]) {
 			const offs = [hw, hw + 0.3, hw + sw].map(o => o * side)
-			pave.strip(S, offs, WALK_Y, (i, j) => ({ aPv: [us[i], [0, 0.3, sw][j], 0] }))
+			pave.strip(S, offs, ys(WALK_Y), (i, j) => ({ aPv: [us[i], [0, 0.3, sw][j], 0] }))
 		}
 	}
 	for (const m of doc.minor || []) {
@@ -234,7 +238,9 @@ export function buildStreets(doc, proj) {
 	for (const p of doc.paths || []) {
 		if (p.p.length < 2) continue
 		const P = p.p.map(([lon, lat]) => proj(lon, lat)), cum = cumulative(P), w = p.s ? 1.6 : 1.2
-		pave.strip(sampleLine(P, cum, cum), [-w, w], PATH_Y, (i, j) => ({ aPv: [cum[i], j * 2 * w, 1] }))
+		const E = elev?.ofPath(p)
+		const us = E ? samplePoints(cum, [E.us.map(u => ({ u, kinks: [] }))]) : cum
+		pave.strip(sampleLine(P, cum, us), [-w, w], E ? us.map(u => PATH_Y + E.h(u)) : PATH_Y, (i, j) => ({ aPv: [us[i], j * 2 * w, 1] }))
 	}
 	for (const pl of doc.plazas || []) {
 		const P = pl.r.slice(0, -1).map(([lon, lat]) => proj(lon, lat))

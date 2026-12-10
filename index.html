@@ -256,17 +256,18 @@
 		import { createWalk } from './src/walk.mjs?v=6'
 		import { createNav } from './src/nav.mjs?v=1'
 		import { buildGreen, buildTrees } from './src/groundLayers.mjs?v=5'
-		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=1'
+		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=2'
 		import { buildFountains } from './src/fountains.mjs?v=2'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
-		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=7'
+		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=8'
 		import { buildLandmarks, makeLandmarkFilter } from './src/landmarks.mjs?v=24'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=12'
 		import { createWeather } from './src/weather.mjs?v=2'
-		import { createTrails } from './src/trails.mjs?v=1'
+		import { createTrails } from './src/trails.mjs?v=2'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=7'
-		import { buildStreets } from './src/streets.mjs?v=7'
-		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=6'
+		import { buildStreets } from './src/streets.mjs?v=8'
+		import { buildElevation } from './src/elevation.mjs?v=4'
+		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=7'
 		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots } from './src/buildingGeo.mjs?v=3'
 		import { buildBalconies } from './src/balconies.mjs?v=1'
 		import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
@@ -605,7 +606,10 @@
 			roadsDoc.plazas.push({ r: p.r, y: 0.06 })
 			for (const q of shoreStrip(p.r, waterDoc.sea)) roadsDoc.plazas.push({ r: q, y: 0.06 })
 		}
-		const streetSurf = buildStreets(roadsDoc, proj)
+		// bridges: decks by OSM layer, ramps down the approaches; streets, lamps, trees and buses follow
+		const elev = buildElevation(roadsDoc, proj)
+		scene.add(elev.mesh)
+		const streetSurf = buildStreets(roadsDoc, proj, elev)
 		scene.add(streetSurf.group)
 		// traffic lights at the mapped signal nodes, cycling on the real clock
 		const uSig = { value: 0 } // traffic-light clock, s mod the cycle: the virtual clock at live speed
@@ -618,7 +622,7 @@
 		const trees = buildTrees(greenDoc, green.rings, proj)
 		// tree rows along the avenues (phones: trunk and primary roads only)
 		const streetTrees = buildStreetTrees(streetTreeSpots(roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj),
-			greenDoc.trees.map(([lon, lat]) => proj(lon, lat)), proj, { centre: CENTRE, minorRows: !SMALL }), trees.mesh.geometry, trees.mesh.material)
+			greenDoc.trees.map(([lon, lat]) => proj(lon, lat)), proj, { centre: CENTRE, minorRows: !SMALL, elev }), trees.mesh.geometry, trees.mesh.material)
 		scene.add(streetTrees.mesh)
 		// fountains from OSM (Fountains Square has its own, modelled from photos)
 		const fountains = buildFountains(await fetch('./data/fountains.json').then(r => r.ok ? r.json() : {}).catch(() => ({})), proj,
@@ -852,7 +856,7 @@
 		scene.add(railTrains)
 
 		// street lights along the real OSM road network
-		const streets = buildStreetLights(roadsDoc, proj, uNight)
+		const streets = buildStreetLights(roadsDoc, proj, uNight, elev)
 		scene.add(streets.group)
 		const MAXT = 400
 		const trainGeo = new THREE.BoxGeometry(12, 9, 117) // 6 cars x 19.5 m, widened to read from above
@@ -1100,8 +1104,10 @@
 				b.lon += Math.cos(rad) * BUS_LANE_OFFSET / KX; b.lat -= Math.sin(rad) * BUS_LANE_OFFSET / KY
 				const [x, z] = proj(b.lon, b.lat)
 				const dir = new THREE.Vector3(Math.sin(rad), 0, -Math.cos(rad))
-				dummy.position.set(x, 3, z)
-				dummy.lookAt(x + dir.x, 3, z + dir.z)
+				// on a bridge or ramp: ride the deck, pitched along the slope
+				const h = elev.along(b.path, b.dist), h2 = elev.along(b.path, b.dist + 4)
+				dummy.position.set(x, 3 + h, z)
+				dummy.lookAt(x + dir.x * 4, 3 + h2, z + dir.z * 4)
 				dummy.updateMatrix()
 				buses.setMatrixAt(i, dummy.matrix)
 				const c = routeColor(b.route)
@@ -1149,7 +1155,7 @@
 			// metro runs underground: its trail is a thin line of light on the street, faint by day
 			for (let i = 0; i < nt; i++) trails.add(tl[i], 320, 5, 0.35, tl[i].colour, (0.12 + 1.2 * uNight.value) * 1.3)
 			for (let i = 0; i < nr; i++) trails.add(rl[i], 400, 9, 2.4, rl[i].colour, glow * 1.2)
-			for (let i = 0; i < n; i++) trails.add(list[i], 130, 4, 1.4, routeColor(list[i].route), glow)
+			for (let i = 0; i < n; i++) trails.add(list[i], 130, 4, 1.4, routeColor(list[i].route), glow, elev.along)
 			detail.update(virtual / 1000)
 			for (const b of detail.boats) trails.add(b, 110, 5, 0.3, 0xdfe9f0, 0.35 + 0.5 * uNight.value) // wakes
 			trails.end()
@@ -1197,7 +1203,7 @@
 			composer.setSize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { streetTrees, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { elev, streetTrees, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>

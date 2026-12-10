@@ -4,7 +4,7 @@
 // A spot is dropped near junctions, crossings, signals, driveways, other carriageways, buildings,
 // bridges and the trees OSM already has.
 import * as THREE from 'three'
-import { hwOf } from './streets.mjs?v=7'
+import { hwOf } from './streets.mjs?v=8'
 
 const CELL = 24
 const hash = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v) }
@@ -58,7 +58,7 @@ function footprintTest(footprints, clear) {
 }
 
 // returns [[x, z, scale]]; inner: max distance (m) from the centre for secondary/tertiary rows
-export function streetTreeSpots(roadsDoc, footprints, osmTrees, proj, { centre, inner = 6000, minorRows = true } = {}) {
+export function streetTreeSpots(roadsDoc, footprints, osmTrees, proj, { centre, inner = 6000, minorRows = true, elev = null } = {}) {
 	const roads = roadsDoc.roads.filter(r => r.p.length > 1)
 	const P = roads.map(r => r.p.map(([lon, lat]) => proj(lon, lat)))
 	// carriageways and service lanes, for clearance from cross streets and driveways
@@ -92,7 +92,8 @@ export function streetTreeSpots(roadsDoc, footprints, osmTrees, proj, { centre, 
 			if (!minorRows || h0 > 0.55) return
 			if (Math.hypot(Q[0][0] - centre[0], Q[0][1] - centre[1]) > inner) return
 		} else if (h0 > 0.85) return
-		const hw = hwOf(r), off = hw + 1.3
+		const hw = hwOf(r), off = hw + 1.3, E = elev?.of(r) // no trees on bridge ramps
+		let u0 = 0
 		const spacing = 8 + 3 * hash(h0, 2), base = 0.8 + 0.35 * hash(h0, 3)
 		for (const side of [-1, 1]) {
 			let d = hash(h0, side) * spacing
@@ -103,6 +104,7 @@ export function streetTreeSpots(roadsDoc, footprints, osmTrees, proj, { centre, 
 				for (; d < L; d += spacing) {
 					const x = a[0] + tx * d - tz * off * side, z = a[1] + tz * d + tx * off * side
 					if (hash(x, z) < 0.08) continue // the odd missing tree
+					if (E && E.h(u0 + d) > 0.2) continue
 					if (stops.near(x, z, off + 6, ([sx, sz]) => Math.hypot(x - sx, z - sz) < Math.hypot(off, 5.5))) continue
 					// the same street (this way, its continuation, the other half of a dual carriageway) only
 					// needs the kerb clear; cross streets keep the corner open, driveways a car's width
@@ -112,8 +114,9 @@ export function streetTreeSpots(roadsDoc, footprints, osmTrees, proj, { centre, 
 					trees.add(x, z, x, z, [x, z])
 					out.push([x, z, base * (0.92 + 0.16 * hash(z, x))])
 				}
-				d -= L
+				d -= L; u0 += L
 			}
+			u0 = 0
 		}
 	})
 	return out
