@@ -21,7 +21,7 @@ const ringCentroid = r => {
 
 // buildings whose generic extrusion is replaced by a landmark model
 export function makeLandmarkFilter(doc) {
-	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent, doc.maidenTower, doc.socarTower].filter(Boolean).map(x => x.ring)
+	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent, doc.maidenTower, doc.socarTower, ...(doc.portBaku || [])].filter(Boolean).map(x => x.ring)
 	return b => rings.some(r => pointInRing(ringCentroid(b.r), r))
 }
 
@@ -279,37 +279,90 @@ function bakuEye(spec, proj, uNight, uTime) {
 	return { group, update }
 }
 
-// ---------- Crystal Hall: extruded footprint with a faceted LED facade ----------
+// ---------- Crystal Hall: a ring of folded triangular pyramids round a flat roof ----------
+// After the 2018 photo on its Wikipedia page (Baku8423): the skin is a zigzag of tall triangles.
+// Up-pointing ones stand on the ground, folded along a ridge that leans out to a tip above the roof
+// edge; inverted ones between them meet the ground at a point and fold inward at the top. Every panel
+// is a grid of smaller triangles (steel mullions); at night each panel glows its own colour.
 function crystalHall(spec, proj, uNight, uTime) {
-	const shape = new THREE.Shape()
-	spec.ring.forEach(([lon, lat], i) => { const [x, z] = proj(lon, lat); i ? shape.lineTo(x, -z) : shape.moveTo(x, -z) })
-	const g = new THREE.ExtrudeGeometry(shape, { depth: spec.h, bevelEnabled: false })
-	g.rotateX(-Math.PI / 2)
-	const mat = new THREE.MeshStandardMaterial({ color: 0xb8c4cf, metalness: 0.55, roughness: 0.25, flatShading: true })
+	const R = spec.ring.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
+	// orientation: outward normal of edge (a -> b) is (dz, -dx) for a counter-clockwise ring in x/z
+	let area = 0
+	R.forEach((p, i) => { const q = R[(i + 1) % R.length]; area += p[0] * q[1] - q[0] * p[1] })
+	const sgn = area > 0 ? -1 : 1
+	// resample the outline into equal segments ~17 m long (the width of one standing pyramid)
+	const cum = [0]
+	R.forEach((p, i) => { const q = R[(i + 1) % R.length]; cum.push(cum[i] + Math.hypot(q[0] - p[0], q[1] - p[1])) })
+	const L = cum[R.length], n = Math.max(8, Math.round(L / 17))
+	const at = s => {
+		s = ((s % L) + L) % L
+		let k = 0
+		while (cum[k + 1] < s) k++
+		const p = R[k], q = R[(k + 1) % R.length], f = (s - cum[k]) / (cum[k + 1] - cum[k] || 1)
+		const dx = q[0] - p[0], dz = q[1] - p[1], l = Math.hypot(dx, dz) || 1
+		return { x: p[0] + dx * f, z: p[1] + dz * f, nx: sgn * dz / l, nz: -sgn * dx / l }
+	}
+	const H = spec.h, TIP = H + 1.5, out = (s, d, y) => { const a = at(s); return [a.x + a.nx * d, y, a.z + a.nz * d] }
+	const seg = L / n
+	const pos = [], bar = [], hue = []
+	const tri = (a, b, c, h) => { pos.push(...a, ...b, ...c); bar.push(1, 0, 0, 0, 1, 0, 0, 0, 1); hue.push(h, h, h) }
+	const roofPts = []
+	for (let i = 0; i < n; i++) {
+		const s0 = i * seg, s1 = s0 + seg, sm = s0 + seg / 2
+		const G0 = out(s0, 0, 0), G1 = out(s1, 0, 0)
+		const M = out(sm, 6.5, 0) // foot of the standing pyramid's ridge, pushed well out
+		const T = out(sm, 2.5, TIP) // its tip, just out over the roof edge
+		const N1 = out(s1, -4.5, H - 1) // top of the fold of the inverted triangle at s1, set back
+		const Tn = out(s1 + seg / 2, 2.5, TIP)
+		const h1 = (i * 0.618) % 1, h2 = (i * 0.618 + 0.31) % 1
+		// standing pyramid, two faces either side of its ridge
+		tri(G0, M, T, h1); tri(M, G1, T, h1)
+		// inverted triangle between this tip and the next, folded inward along G1 - N1
+		tri(T, G1, N1, h2); tri(N1, G1, Tn, h2)
+		roofPts.push([T[0], T[2]], [N1[0], N1[2]])
+	}
+	const g = new THREE.BufferGeometry()
+	g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+	g.setAttribute('aB', new THREE.Float32BufferAttribute(bar, 3))
+	g.setAttribute('aHue', new THREE.Float32BufferAttribute(hue, 1))
+	g.computeVertexNormals()
+	const mat = new THREE.MeshStandardMaterial({ color: 0x8a8274, metalness: 0.35, roughness: 0.45, side: THREE.DoubleSide })
 	mat.onBeforeCompile = sh => {
 		sh.uniforms.uNight = uNight
 		sh.uniforms.uTime = uTime
 		sh.vertexShader = sh.vertexShader
-			.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
-			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz;')
+			.replace('#include <common>', '#include <common>\nattribute vec3 aB; attribute float aHue; varying vec3 vB; varying float vHue; varying vec3 vWPos;')
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvB = aB; vHue = aHue; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;')
 		sh.fragmentShader = sh.fragmentShader
-			.replace('#include <common>', '#include <common>\nuniform float uNight; uniform float uTime; varying vec3 vWPos;')
+			.replace('#include <common>', '#include <common>\nuniform float uNight; uniform float uTime; varying vec3 vB; varying float vHue; varying vec3 vWPos;')
+			.replace('#include <color_fragment>', `#include <color_fragment>
+				// mullions: a triangular grid inside each panel, lines parallel to its three edges
+				vec3 fb = fract(vB * 5.0);
+				float edgeIn = min(min(vB.x, vB.y), vB.z);
+				float line = 1.0 - smoothstep(0.0, 0.06, min(min(min(fb.x, fb.y), fb.z), 1.0 - max(max(fb.x, fb.y), fb.z)));
+				float frame = 1.0 - smoothstep(0.0, 0.015, edgeIn);
+				diffuseColor.rgb *= 1.0 - 0.35 * max(line, frame);`)
 			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 				{
-					// diamond facets, each its own colour, a wave of hue sweeping round the hall
-					vec2 p = vec2(vWPos.x + vWPos.z, vWPos.y * 1.6) / 6.0;
-					vec2 d = vec2(p.x + p.y, p.x - p.y);
-					vec2 cell = floor(d);
-					vec2 f = fract(d);
-					float edge = smoothstep(0.0, 0.08, min(min(f.x, f.y), min(1.0 - f.x, 1.0 - f.y)));
-					float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-					vec3 c = 0.5 + 0.5 * cos(6.2832 * (uTime * 0.06 + h * 0.25 + (vWPos.x - vWPos.z) * 0.004 + vec3(0.0, 0.33, 0.67)));
-					totalEmissiveRadiance += c * edge * (0.7 + 0.6 * h) * uNight * 1.4;
+					// LED skin: each panel its own colour, a slow wave of hue sweeping round the hall
+					vec3 c = 0.5 + 0.5 * cos(6.2832 * (uTime * 0.05 + vHue * 0.35 + (vWPos.x - vWPos.z) * 0.003 + vec3(0.0, 0.33, 0.67)));
+					float edgeIn = min(min(vB.x, vB.y), vB.z);
+					float frame = smoothstep(0.0, 0.03, edgeIn);
+					totalEmissiveRadiance += c * (0.35 + 0.65 * frame) * uNight * 1.2;
 				}`)
 	}
-	const m = new THREE.Mesh(g, mat)
-	m.castShadow = true; m.receiveShadow = true
-	return m
+	const skin = new THREE.Mesh(g, mat)
+	skin.castShadow = true; skin.receiveShadow = true
+	// the roof: a pale membrane spanning the folds just under the tips
+	const shape = new THREE.Shape(roofPts.map(([x, z]) => new THREE.Vector2(x, -z)))
+	const rg = new THREE.ShapeGeometry(shape)
+	rg.rotateX(-Math.PI / 2)
+	rg.translate(0, H - 1, 0)
+	const roof = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 0.8, side: THREE.DoubleSide }))
+	roof.receiveShadow = true
+	const group = new THREE.Group()
+	group.add(skin, roof)
+	return group
 }
 
 // ---------- Heydar Aliyev Center: one flowing shell over the footprint ----------
@@ -652,6 +705,91 @@ function socarTower(spec, proj, uNight) {
 	return { mesh: m, tips: [new THREE.Vector3(tip[0], H + 1, tip[1])] }
 }
 
+// ---------- Port Baku Towers: mirror-glass wedges with one curved face ----------
+// Chapman Taylor, 120 m (South) and 167 m (North). OSM maps both as a wedge: two straight sides
+// meeting at an edge and a curved face. Photos: the sides bulge a little at mid-height (the floors
+// grow then taper back), vertical mullions, flat top; at night a blue LED line runs up every edge
+// and round the roof.
+function wedgeTower(spec, proj, uNight) {
+	const R = spec.ring.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
+	const n0 = R.length
+	// sharp corners: where the outline turns more than 35 degrees
+	const sharp = R.map((p, i) => {
+		const a = R[(i - 1 + n0) % n0], b = R[(i + 1) % n0]
+		const u = [p[0] - a[0], p[1] - a[1]], v = [b[0] - p[0], b[1] - p[1]]
+		const c = (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(...u) * Math.hypot(...v) || 1)
+		return Math.acos(Math.max(-1, Math.min(1, c))) > 35 * Math.PI / 180
+	})
+	// resample every ~2 m; d = distance along the outline to the nearest sharp corner (for the LED lines)
+	const pts = [], dCorner = [], isCorner = []
+	for (let i = 0; i < n0; i++) {
+		const p = R[i], q = R[(i + 1) % n0], l = Math.hypot(q[0] - p[0], q[1] - p[1]), k = Math.max(1, Math.round(l / 2))
+		for (let j = 0; j < k; j++) { pts.push([p[0] + (q[0] - p[0]) * j / k, p[1] + (q[1] - p[1]) * j / k]); isCorner.push(j === 0 && sharp[i]) }
+	}
+	const n = pts.length, per = [0]
+	for (let i = 1; i <= n; i++) { const p = pts[i - 1], q = pts[i % n]; per.push(per[i - 1] + Math.hypot(q[0] - p[0], q[1] - p[1])) }
+	const corners = per.slice(0, n).filter((_, i) => isCorner[i]), Lp = per[n]
+	for (let i = 0; i <= n; i++) dCorner.push(Math.min(...corners.map(c => Math.min(Math.abs(per[i] - c), Lp - Math.abs(per[i] - c)))))
+	const C = R.reduce((a, p) => [a[0] + p[0] / n0, a[1] + p[1] / n0], [0, 0])
+	const H = spec.h, K = 24
+	const bulge = t => 1 + 0.035 * Math.sin(Math.PI * Math.min(1, t * 1.15))
+	const pos = [], gA = [], idx = []
+	// walls: a vertex column per outline point; corner columns are split so the edges stay sharp
+	const cols = []
+	for (let i = 0; i <= n; i++) cols.push(i % n)
+	for (let k = 0; k <= K; k++) {
+		const t = k / K, sc = bulge(t), y = t * H
+		for (let i = 0; i <= n; i++) {
+			const [x, z] = pts[i % n]
+			pos.push(C[0] + (x - C[0]) * sc, y, C[1] + (z - C[1]) * sc); gA.push(per[i], y, dCorner[i])
+		}
+	}
+	for (let k = 0; k < K; k++) for (let i = 0; i < n; i++) {
+		const a = k * (n + 1) + i, b = a + n + 1
+		idx.push(a, a + 1, b, a + 1, b + 1, b)
+	}
+	const wall = new THREE.BufferGeometry()
+	wall.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+	wall.setAttribute('aG', new THREE.Float32BufferAttribute(gA, 3))
+	wall.setIndex(idx)
+	wall.computeVertexNormals()
+	// flat roof with a parapet line
+	const sc1 = bulge(1)
+	const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(C[0] + (x - C[0]) * sc1, -(C[1] + (z - C[1]) * sc1))))
+	const roofG = new THREE.ShapeGeometry(shape)
+	roofG.rotateX(-Math.PI / 2); roofG.translate(0, H, 0)
+	const mat = new THREE.MeshStandardMaterial({ color: 0x46657f, metalness: 0.9, roughness: 0.05, envMapIntensity: 1.0, side: THREE.DoubleSide })
+	mat.onBeforeCompile = sh => {
+		sh.uniforms.uNight = uNight
+		sh.uniforms.uH = { value: H }
+		sh.vertexShader = sh.vertexShader
+			.replace('#include <common>', '#include <common>\nattribute vec3 aG; varying vec3 vG;')
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvG = aG;')
+		sh.fragmentShader = sh.fragmentShader
+			.replace('#include <common>', '#include <common>\nuniform float uNight; uniform float uH; varying vec3 vG;')
+			.replace('#include <color_fragment>', `#include <color_fragment>
+				// vertical mullions every 1.5 m, a faint line at each floor
+				float mul = step(0.88, fract(vG.x / 1.5)), fl = step(0.93, fract(vG.y / 4.0));
+				diffuseColor.rgb *= 1.0 - 0.3 * max(mul, fl);`)
+			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+				{
+					// blue LED lines up the edges and along the roofline; sparse lit office floors
+					float led = max(1.0 - smoothstep(0.25, 0.6, vG.z), step(uH - 0.8, vG.y));
+					vec2 cell = floor(vec2(vG.x / 3.0, vG.y / 4.0));
+					float rr = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+					float win = step(fract(vG.y / 4.0), 0.85) * step(0.15, fract(vG.x / 3.0)) * step(0.9, rr);
+					totalEmissiveRadiance += (led * vec3(0.35, 0.65, 1.6) + win * vec3(0.8, 0.85, 0.95) * 0.35 + vec3(0.004, 0.008, 0.02)) * uNight;
+				}`)
+	}
+	const g = new THREE.Group()
+	const m = new THREE.Mesh(wall, mat)
+	m.castShadow = true; m.receiveShadow = true
+	const roof = new THREE.Mesh(roofG, new THREE.MeshStandardMaterial({ color: 0x4a4f55, roughness: 0.8 }))
+	roof.receiveShadow = true
+	g.add(m, roof)
+	return { mesh: g, tips: [new THREE.Vector3(C[0], H + 1.5, C[1])] }
+}
+
 // ---------- aviation obstruction lights ----------
 function aviationLights(points, uNight) {
 	const g = new THREE.BufferGeometry().setFromPoints(points)
@@ -678,10 +816,12 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime) {
 	if (cres.mesh) group.add(cres.mesh)
 	const socar = doc.socarTower ? socarTower(doc.socarTower, proj, uNight) : { tips: [] }
 	if (socar.mesh) group.add(socar.mesh)
+	const pbt = (doc.portBaku || []).map(t => wedgeTower(t, proj, uNight))
+	for (const t of pbt) group.add(t.mesh)
 	if (doc.maidenTower) group.add(maidenTower(doc.maidenTower, proj, uNight, new URL('../data/models/maiden_tower.bin?v=2', import.meta.url)))
 
 	// obstruction lights: TV tower (tip + pod), flagpole, every roof above 75 m
-	const tops = [tv.top, ...tv.extra, fp.top, ...cres.tips, ...socar.tips, ...flameTips(buildings.filter(isFlameTower), proj)]
+	const tops = [tv.top, ...tv.extra, fp.top, ...cres.tips, ...socar.tips, ...pbt.flatMap(t => t.tips), ...flameTips(buildings.filter(isFlameTower), proj)]
 	const isModel = makeLandmarkFilter(doc)
 	for (const b of buildings) {
 		if (b.h < 75 || isModel(b) || isFlameTower(b)) continue

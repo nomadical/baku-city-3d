@@ -36,7 +36,7 @@ node scripts/build_fountains.mjs raw/fountains.geojson data/fountains.json
 osmium tags-filter raw/baku.osm.pbf w/railway=rail r/route=train -o raw/rail.osm.pbf --overwrite
 osmium cat raw/rail.osm.pbf -f opl -o raw/rail.opl --overwrite
 node scripts/build_rail.mjs raw/rail.opl data/rail.json
-osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 w357399633 -o raw/landmarks.osm.pbf --overwrite
+osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 w357399633 w152193991 w997697649 -o raw/landmarks.osm.pbf --overwrite
 osmium export raw/landmarks.osm.pbf -f geojson -a type,id -o raw/landmarks.geojson --overwrite
 node scripts/build_landmarks.mjs raw/landmarks.geojson data/landmarks.json
 # Piers and breakwaters (platforms under buildings on piers)

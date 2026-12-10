@@ -1,6 +1,6 @@
 // build_landmarks.mjs — the few OSM objects that get hand-made models -> data/landmarks.json
 //
-//   osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 w357399633 \
+//   osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 w357399633 w152193991 w997697649 \
 //     -o raw/landmarks.osm.pbf --overwrite
 //   osmium export raw/landmarks.osm.pbf -f geojson -a type,id -o raw/landmarks.geojson --overwrite
 //   node scripts/build_landmarks.mjs raw/landmarks.geojson data/landmarks.json
@@ -60,6 +60,9 @@ const out = {
 	maidenTower: (() => { const f = pick('way', 299418016, 'MultiPolygon'); const ring = outer(f); return { ring, at: fitDrum(ring, 8.25) } })(),
 	// SOCAR Tower: OSM has a square outline tagged 209 m; the model twists and tapers it (photo)
 	socarTower: (() => { const f = pick('way', 357399633, 'MultiPolygon'); return { ring: outer(f), h: +f.properties.height || 209 } })(),
+	// Port Baku Towers (Chapman Taylor): OSM maps both wedges ('Port Baku Towers 1' / '2') with storey
+	// counts far too low; heights are Wikipedia's roof heights, South 120 m, North 167 m
+	portBaku: [[152193991, 120], [997697649, 167]].map(([id, h]) => ({ ring: outer(pick('way', id, 'MultiPolygon')), h })),
 	crescent: (() => { const f = pick('way', 901738189, 'MultiPolygon'); return { ring: outer(f), at: centroid(outer(f)), h: +f.properties.height || 166 } })(),
 }
 fs.writeFileSync(outPath, JSON.stringify(out))

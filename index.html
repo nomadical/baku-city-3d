@@ -260,7 +260,7 @@
 		import { buildFountains } from './src/fountains.mjs?v=2'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=8'
-		import { buildLandmarks, makeLandmarkFilter } from './src/landmarks.mjs?v=27'
+		import { buildLandmarks, makeLandmarkFilter } from './src/landmarks.mjs?v=32'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=12'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=2'
@@ -463,7 +463,7 @@
 			fetch('./data/metro.json').then(r => r.json()),
 			fetch('./data/roads.json?v=3').then(r => r.json()),
 			fetch('./data/green.json?v=2').then(r => r.json()),
-			fetch('./data/landmarks.json?v=4').then(r => r.json()),
+			fetch('./data/landmarks.json?v=5').then(r => r.json()),
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
 			fetch('./data/city_detail.json?v=6').then(r => r.ok ? r.json() : {}).catch(() => ({}))
