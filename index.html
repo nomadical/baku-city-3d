@@ -454,7 +454,7 @@
 		// GlobalBuildingAtlas houses OSM lacks (optional): fetched alongside, built after the city is on screen
 		const gbaReq = fetch('./data/buildings_gba.json?v=4').then(r => r.ok ? r.json() : null).catch(() => null)
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc] = await Promise.all([
-			fetch('./data/buildings.json?v=5').then(r => r.json()),
+			fetch('./data/buildings.json?v=6').then(r => r.json()),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
 			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
 				.catch(() => fetch('./data/bus_routes_osm.json').then(r => r.ok ? r.json() : { routes: [] }))
