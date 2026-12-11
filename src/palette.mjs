@@ -1,0 +1,61 @@
+// Building colours (the Baku palette), shared by the OSM buildings and the GBA houses' worker.
+// No three.js here, so a worker can import it: makePalette takes the colour class, THREE.Color on the page,
+// Rgb in a worker (the same HSL maths, so the same colours).
+
+// three.js Color.setHSL without the rest (it converts nothing in the default working colour space)
+export class Rgb {
+	constructor(r = 1, g = 1, b = 1) { this.r = r; this.g = g; this.b = b }
+	setHSL(h, s, l) {
+		h = ((h % 1) + 1) % 1; s = Math.max(0, Math.min(1, s)); l = Math.max(0, Math.min(1, l))
+		if (s === 0) { this.r = this.g = this.b = l; return this }
+		const p = l <= 0.5 ? l * (1 + s) : l + s - l * s, q = 2 * l - p
+		this.r = hue2rgb(q, p, h + 1 / 3); this.g = hue2rgb(q, p, h); this.b = hue2rgb(q, p, h - 1 / 3)
+		return this
+	}
+}
+function hue2rgb(p, q, t) {
+	if (t < 0) t += 1
+	if (t > 1) t -= 1
+	if (t < 1 / 6) return p + (q - p) * 6 * t
+	if (t < 1 / 2) return q
+	if (t < 2 / 3) return p + (q - p) * 6 * (2 / 3 - t)
+	return p
+}
+
+export function makePalette(Color) {
+	function wallColour(b, r1, r2) {
+		const c = new Color()
+		if (b.g || (b.h >= 45 && (b.k === 0 || b.k === 2))) return c.setHSL(0.55 + r1 * 0.06, 0.22 + r2 * 0.14, 0.26 + r1 * 0.08) // glass/steel towers
+		switch (b.k) {
+			case 2: return r2 < 0.5 ? c.setHSL(0.09, 0.32, 0.36 + r1 * 0.08) : c.setHSL(0.06 + r1 * 0.5, 0.18, 0.36 + r1 * 0.06) // commercial
+			case 3: return c.setHSL(0.58, 0.06, 0.32 + r1 * 0.08)              // industrial
+			case 4: return c.setHSL(0.11, 0.42, 0.46 + r1 * 0.06)              // civic: pale cream stone
+			case 5: return c.setHSL(0.07, 0.22, 0.28 + r1 * 0.08)              // sheds, garages
+			default:
+				if (r2 < 0.56) return c.setHSL(0.095 + r1 * 0.025, 0.42 + r1 * 0.16, 0.34 + r1 * 0.1) // Absheron limestone
+				if (r2 < 0.68) return c.setHSL(0.125, 0.5, 0.40 + r1 * 0.06)    // ochre-yellow paint
+				if (r2 < 0.76) return c.setHSL(0.04, 0.45, 0.38 + r1 * 0.06)    // peach / salmon
+				if (r2 < 0.82) return c.setHSL(0.56, 0.3, 0.40 + r1 * 0.06)     // pale blue
+				if (r2 < 0.86) return c.setHSL(0.4, 0.22, 0.38 + r1 * 0.06)     // mint
+				return c.setHSL(0.6, 0.05, 0.44 + r1 * 0.08)                    // white/grey plaster
+		}
+	}
+	function roofColour(b, r1, r2) {
+		const c = new Color()
+		if (b.h < 8) { // old houses: painted tin
+			if (r1 < 0.4) return c.setHSL(0.015, 0.55, 0.22 + r2 * 0.05)    // red
+			if (r1 < 0.6) return c.setHSL(0.37, 0.4, 0.17 + r2 * 0.05)      // green
+		}
+		if (r1 > 0.85) return c.setHSL(0.08, 0.06, 0.19)                      // light concrete
+		return c.setHSL(0.08, 0.07, 0.08 + r2 * 0.07)                         // bitumen / concrete flat roofs
+	}
+	// pitched tin roofs: rust red, painted green, galvanised grey, brown
+	function tinColour(r1, r2) {
+		const c = new Color(), v = r2 * 0.05
+		if (r1 < 0.35) return c.setHSL(0.02, 0.5, 0.2 + v)
+		if (r1 < 0.55) return c.setHSL(0.36, 0.32, 0.17 + v)
+		if (r1 < 0.85) return c.setHSL(0.58, 0.05, 0.3 + v)
+		return c.setHSL(0.06, 0.35, 0.16 + v)
+	}
+	return { wallColour, roofColour, tinColour }
+}

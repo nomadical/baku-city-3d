@@ -3,7 +3,7 @@
 // Heydar Aliyev Center shell, and blinking aviation lights on tall buildings.
 import { isFlameTower, flameTips } from './nightLayers.mjs?v=7'
 import * as THREE from 'three'
-import { terrainMode } from './terrain.mjs?v=4'
+import { terrainMode } from './terrain.mjs?v=5'
 
 const DEG = Math.PI / 180
 

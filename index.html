@@ -265,20 +265,21 @@
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
 		import { buildNetwork, busesAt, attachSignals } from './src/busSim.mjs?v=10'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
-		import { decodeGba, buildGbaGeometry, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=7'
+		import { buildGbaTiles, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=8'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=5'
 		import { createCinematic } from './src/cinematic.mjs?v=9'
 		import { createWalk } from './src/walk.mjs?v=7'
 		import { createNav } from './src/nav.mjs?v=1'
 		import { buildGreen, buildTrees, treeLodGeometry } from './src/groundLayers.mjs?v=6'
-		import { tileMesh, tileInstances, distanceLod } from './src/tiles.mjs?v=5'
+		import { tileMesh, adoptTiles, tileInstances, distanceLod } from './src/tiles.mjs?v=6'
+		import { makePalette } from './src/palette.mjs?v=1'
 		import { buildTerrainLod } from './src/terrainLod.mjs?v=1'
-		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=8'
+		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=9'
 		import { buildFountains } from './src/fountains.mjs?v=2'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=8'
-		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=36'
+		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=37'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=12'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=3'
@@ -286,9 +287,9 @@
 		import { buildStreets } from './src/streets.mjs?v=10'
 		import { buildElevation } from './src/elevation.mjs?v=6'
 		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=9'
-		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots } from './src/buildingGeo.mjs?v=6'
+		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots } from './src/buildingGeo.mjs?v=7'
 		import { buildBalconies } from './src/balconies.mjs?v=2'
-		import { loadTerrain, installTerrain, terrainMode, baseOf, FootprintIndex, baseFromFootprints, baseConstant, drapeFine, liftBounds } from './src/terrain.mjs?v=4'
+		import { loadTerrain, installTerrain, terrainMode, baseOf, FootprintIndex, baseFromFootprints, baseConstant, drapeFine, liftBounds } from './src/terrain.mjs?v=5'
 		import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 		import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 		import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
@@ -480,7 +481,10 @@
 		// --- load data, build geometry ---
 		// GlobalBuildingAtlas houses OSM lacks (optional): fetched alongside, built after the city is on screen
 		const terrainReq = loadTerrain(new URLSearchParams(location.search).has('flat') ? null : './data/terrain') // ?flat: the old flat city, for comparison
-		const gbaReq = fetch('./data/buildings_gba.json?v=4').then(r => r.ok ? r.json() : null).catch(() => null)
+		// the GBA houses: downloaded, parsed and built into tiles by a worker (gbaWorker.mjs), started now
+		const GBA_URL = new URL('./data/buildings_gba.json?v=4', location.href).href
+		let gbaWorker = null
+		try { gbaWorker = new Worker(new URL('./src/gbaWorker.mjs?v=1', location.href), { type: 'module' }); gbaWorker.postMessage({ fetch: GBA_URL }) } catch (e) { gbaWorker = null }
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc] = await Promise.all([
 			fetch('./data/buildings.json?v=7').then(r => r.json()),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
@@ -502,6 +506,20 @@
 		const terrain = await terrainReq
 		installTerrain(terrain)
 		const ground = terrain.ground
+		// the house build needs the ground under each footprint: start it now, alongside the rest of the loading
+		const gbaReady = buildHouses()
+		function buildHouses() {
+			const pitched = !SMALL
+			// on this thread, the same code, if there's no worker (or it fails)
+			const here = () => fetch(GBA_URL).then(r => (r.ok ? r.json() : null)).catch(() => null)
+				.then(doc => doc && buildGbaTiles(doc, proj, ground, makePalette(THREE.Color), pitched))
+			if (!gbaWorker) return here()
+			return new Promise(resolve => {
+				gbaWorker.onmessage = e => { resolve(e.data); gbaWorker.terminate() }
+				gbaWorker.onerror = e => { e.preventDefault(); gbaWorker.terminate(); resolve(here()) }
+				gbaWorker.postMessage({ proj: { KX, KY, LON0, LAT0 }, terrain: terrain.on ? { grid: terrain.grid, data: terrain.data } : null, pitched })
+			})
+		}
 		// every footprint's base (the lowest ground under it), indexed so models and detail meshes on a
 		// footprint stand on the same level as the building; parts above another building take its base
 		const fpIndex = new FootprintIndex()
@@ -519,40 +537,7 @@
 		// plaster, industrial grey), separate roof colour, vertical fake-AO; merge into one mesh
 		// Baku palette: honey Absheron limestone dominates; Soviet blocks are painted pastels (ochre,
 		// peach, pale blue, mint) or white plaster; old one-storey houses have red or green tin roofs
-		function wallColour(b, r1, r2) {
-			const c = new THREE.Color()
-			if (b.g || (b.h >= 45 && (b.k === 0 || b.k === 2))) return c.setHSL(0.55 + r1 * 0.06, 0.22 + r2 * 0.14, 0.26 + r1 * 0.08) // glass/steel towers
-			switch (b.k) {
-				case 2: return r2 < 0.5 ? c.setHSL(0.09, 0.32, 0.36 + r1 * 0.08) : c.setHSL(0.06 + r1 * 0.5, 0.18, 0.36 + r1 * 0.06) // commercial
-				case 3: return c.setHSL(0.58, 0.06, 0.32 + r1 * 0.08)              // industrial
-				case 4: return c.setHSL(0.11, 0.42, 0.46 + r1 * 0.06)              // civic: pale cream stone
-				case 5: return c.setHSL(0.07, 0.22, 0.28 + r1 * 0.08)              // sheds, garages
-				default:
-					if (r2 < 0.56) return c.setHSL(0.095 + r1 * 0.025, 0.42 + r1 * 0.16, 0.34 + r1 * 0.1) // Absheron limestone
-					if (r2 < 0.68) return c.setHSL(0.125, 0.5, 0.40 + r1 * 0.06)    // ochre-yellow paint
-					if (r2 < 0.76) return c.setHSL(0.04, 0.45, 0.38 + r1 * 0.06)    // peach / salmon
-					if (r2 < 0.82) return c.setHSL(0.56, 0.3, 0.40 + r1 * 0.06)     // pale blue
-					if (r2 < 0.86) return c.setHSL(0.4, 0.22, 0.38 + r1 * 0.06)     // mint
-					return c.setHSL(0.6, 0.05, 0.44 + r1 * 0.08)                    // white/grey plaster
-			}
-		}
-		function roofColour(b, r1, r2) {
-			const c = new THREE.Color()
-			if (b.h < 8) { // old houses: painted tin
-				if (r1 < 0.4) return c.setHSL(0.015, 0.55, 0.22 + r2 * 0.05)    // red
-				if (r1 < 0.6) return c.setHSL(0.37, 0.4, 0.17 + r2 * 0.05)      // green
-			}
-			if (r1 > 0.85) return c.setHSL(0.08, 0.06, 0.19)                      // light concrete
-			return c.setHSL(0.08, 0.07, 0.08 + r2 * 0.07)                         // bitumen / concrete flat roofs
-		}
-		// pitched tin roofs: rust red, painted green, galvanised grey, brown
-		function tinColour(r1, r2) {
-			const c = new THREE.Color(), v = r2 * 0.05
-			if (r1 < 0.35) return c.setHSL(0.02, 0.5, 0.2 + v)
-			if (r1 < 0.55) return c.setHSL(0.36, 0.32, 0.17 + v)
-			if (r1 < 0.85) return c.setHSL(0.58, 0.05, 0.3 + v)
-			return c.setHSL(0.06, 0.35, 0.16 + v)
-		}
+		const { wallColour, roofColour, tinColour } = makePalette(THREE.Color)
 		const uNight = { value: 0 }, uTime = { value: 0 }, uWave = { value: 0.5 } // uWave: sea chop, from the real wind
 		const balconyList = [], flameTowers = [], bw = new BuildingWriter(), CENTRE = proj(49.8367, 40.3708) // Fountains Square
 		let bi = 0
@@ -1257,25 +1242,24 @@
 			rows.forEach(([t, d], i) => { dl.children[i * 2].textContent = t; dl.children[i * 2 + 1].textContent = d })
 		}
 
-		// houses OSM lacks (GlobalBuildingAtlas, satellite-derived heights): same material, one lean mesh,
-		// added a moment after the city first draws so a phone isn't staring at the loading screen meanwhile.
-		// On phones they don't cast shadows: ~4.5M more vertices in the shadow pass.
-		gbaReq.then(doc => doc && setTimeout(() => {
-			gbaHouses = decodeGba(doc, proj, ground)
-			const gbaMesh = new THREE.Mesh(buildGbaGeometry(gbaHouses, wallColour, roofColour, SMALL ? null : tinColour), buildingMat)
-			gbaMesh.geometry.boundingSphere.radius += 300
+		// houses OSM lacks (GlobalBuildingAtlas, satellite-derived heights): same material, lean meshes from
+		// the worker's tiles, added a moment after the city first draws so a phone isn't staring at the
+		// loading screen meanwhile. On phones they don't cast shadows: ~4.5M more vertices in the shadow pass.
+		gbaReady.then(r => r && setTimeout(() => {
+			gbaHouses = r.houses
+			const gbaMesh = new THREE.Mesh(new THREE.BufferGeometry(), buildingMat)
 			terrainMode(gbaMesh, 'base')
 			gbaMesh.castShadow = !SMALL
 			gbaMesh.receiveShadow = true
-			const near = tileMesh(gbaMesh, { free: true })
+			const near = adoptTiles(gbaMesh, r.near, { free: true })
 			// far off, each roof stands in for its house (gbaFarMaterial): ~5x fewer triangles
 			const farMat = gbaFarMaterial({ roughness: buildingMat.roughness, metalness: buildingMat.metalness, emissive: buildingMat.emissive, envMapIntensity: buildingMat.envMapIntensity }, uNight)
 			Object.defineProperty(farMat, 'emissiveIntensity', { get: () => buildingMat.emissiveIntensity, set() {} }) // follows day/night
-			const gbaFar = new THREE.Mesh(buildGbaGeometry(gbaHouses, wallColour, roofColour, SMALL ? null : tinColour, { far: true }), farMat)
+			const gbaFar = new THREE.Mesh(new THREE.BufferGeometry(), farMat)
 			terrainMode(gbaFar, 'base')
 			gbaFar.castShadow = gbaMesh.castShadow
 			gbaFar.receiveShadow = true
-			gbaLod = distanceLod(near, tileMesh(gbaFar, { free: true }), { size: 2000, dist: GBA_FAR })
+			gbaLod = distanceLod(near, adoptTiles(gbaFar, r.far, { free: true }), { size: 2000, dist: GBA_FAR })
 			if (terrain.on) { liftBounds(gbaMesh, ground); liftBounds(gbaFar, ground) }
 			const both = new THREE.Group().add(gbaMesh, gbaFar)
 			compileLater(both).catch(() => {}).then(() => {

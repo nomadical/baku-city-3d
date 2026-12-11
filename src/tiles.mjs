@@ -1,6 +1,7 @@
 // Spatial tiles for the city's big merged meshes and instanced crowds, so the renderer can skip what is
 // off screen (frustum culling works per object: one mesh spanning the city is always "visible").
 import * as THREE from 'three'
+import { splitTiles } from './tileSplit.mjs?v=1'
 
 // Split a merged mesh into square tiles of `size` metres by triangle centroid. The mesh keeps its identity
 // (code holding it can still hide it, swap uniforms, set defines): it stops drawing itself (no layers, an
@@ -15,50 +16,26 @@ export function tileMesh(mesh, { size = 2000, free = false, origin = [0, 0] } = 
 	if (attrs.some(([, a]) => a.isInterleavedBufferAttribute) || !pos.array) return []
 	const nTri = Math.floor((index ? index.count : pos.count) / 3)
 	if (nTri < 50000) return []
-	const P = pos.array, I = index ? index.array : null
-	const vert = c => (I ? I[c] : c)
-	// tile of each triangle, by centroid; counting sort of the triangles by tile
-	const keyOf = new Map(), tileOf = new Int32Array(nTri), counts = [], names = []
-	for (let t = 0; t < nTri; t++) {
-		const a = vert(t * 3) * 3, b = vert(t * 3 + 1) * 3, c = vert(t * 3 + 2) * 3
-		const x = (P[a] + P[b] + P[c]) / 3, z = (P[a + 2] + P[b + 2] + P[c + 2]) / 3
-		const tx = Math.floor((x - origin[0]) / size), tz = Math.floor((z - origin[1]) / size), k = tx * 65536 + tz
-		let id = keyOf.get(k)
-		if (id === undefined) { id = counts.length; keyOf.set(k, id); counts.push(0); names.push(tx + ',' + tz) }
-		tileOf[t] = id; counts[id]++
-	}
-	const start = new Int32Array(counts.length + 1)
-	for (let i = 0; i < counts.length; i++) start[i + 1] = start[i] + counts[i]
-	const fill = start.slice(0, -1), order = new Int32Array(nTri)
-	for (let t = 0; t < nTri; t++) order[fill[tileOf[t]]++] = t
+	const tiles = splitTiles({ attributes: attrs.map(([n, a]) => [n, { array: a.array, itemSize: a.itemSize, normalized: a.normalized }]), index: index ? index.array : null }, { size, origin })
+	g.dispose()
+	return adoptTiles(mesh, tiles, { free })
+}
 
-	const stamp = new Int32Array(pos.count).fill(-1), remap = new Int32Array(pos.count), used = new Int32Array(pos.count)
+// Make `mesh` draw through tiles from splitTiles (here or in a worker): one child per tile sharing its
+// material and shadow settings; the mesh itself stops drawing (empty geometry, no layers). Returns the tiles.
+export function adoptTiles(mesh, split, { free = false } = {}) {
 	const tiles = []
-	for (let id = 0; id < counts.length; id++) {
+	for (const t of split) {
 		const geo = new THREE.BufferGeometry()
-		let nv = 0
-		if (I) {
-			const idx = new Uint32Array(counts[id] * 3)
-			for (let j = start[id], o = 0; j < start[id + 1]; j++) for (let c = 0; c < 3; c++) {
-				const v = I[order[j] * 3 + c]
-				if (stamp[v] !== id) { stamp[v] = id; remap[v] = nv; used[nv++] = v }
-				idx[o++] = remap[v]
-			}
-			geo.setIndex(new THREE.BufferAttribute(nv > 65535 ? idx : new Uint16Array(idx), 1))
-		} else {
-			for (let j = start[id]; j < start[id + 1]; j++) for (let c = 0; c < 3; c++) used[nv++] = order[j] * 3 + c
-		}
-		for (const [name, a] of attrs) {
-			const n = a.itemSize, src = a.array, dst = new src.constructor(nv * n)
-			for (let i = 0; i < nv; i++) { const s = used[i] * n; for (let k = 0; k < n; k++) dst[i * n + k] = src[s + k] }
-			geo.setAttribute(name, new THREE.BufferAttribute(dst, n, a.normalized))
-		}
-		geo.computeBoundingSphere()
+		if (t.index) geo.setIndex(new THREE.BufferAttribute(t.index, 1))
+		for (const [name, a] of t.attributes) geo.setAttribute(name, new THREE.BufferAttribute(a.array, a.itemSize, a.normalized))
+		const [x, y, z, r] = t.sphere
+		geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, y, z), r)
 		if (free) for (const a of [...Object.values(geo.attributes), geo.index]) if (a) a.onUpload(function () { this.array = null })
 		const m = new THREE.Mesh(geo, mesh.material)
 		for (const k of ['castShadow', 'receiveShadow', 'renderOrder', 'customDepthMaterial', 'customDistanceMaterial', 'onBeforeRender']) m[k] = mesh[k]
 		m.matrixAutoUpdate = false
-		m.userData.tile = names[id]
+		m.userData.tile = t.key
 		// drawn (so uploaded) in the first frame wherever it is: no upload hitch when it first comes into view
 		m.frustumCulled = false
 		m.onAfterRender = () => { m.frustumCulled = true; m.onAfterRender = () => {} }
@@ -70,7 +47,6 @@ export function tileMesh(mesh, { size = 2000, free = false, origin = [0, 0] } = 
 	empty.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0)
 	mesh.geometry = empty
 	mesh.layers.disableAll() // its own (empty) draw is skipped by every camera; the children still render
-	g.dispose()
 	return tiles
 }
 

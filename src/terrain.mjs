@@ -7,6 +7,7 @@
 //  - TERRAIN_OFF: not at all (the sea, objects placed on the CPU with ground() already added)
 // ground(x, z) on the CPU is the same bilinear lookup as the shader's, for cameras, labels and picking.
 import * as THREE from 'three'
+import { makeGround } from './groundSample.mjs?v=1'
 
 const GLSL_COMMON = `
 uniform highp sampler2D uTerrain;
@@ -85,15 +86,10 @@ export async function loadTerrain(url = './data/terrain') {
 	const tex = new THREE.DataTexture(data, W, Hh, THREE.RedFormat, THREE.FloatType)
 	tex.minFilter = tex.magFilter = THREE.NearestFilter
 	tex.needsUpdate = true
-	function ground(x, z) {
-		if (!on) return 0
-		const fx = (x - x0) / step, fz = (z - z0) / step
-		if (!(fx >= 0 && fz >= 0 && fx <= W - 1 && fz <= Hh - 1)) return 0
-		const i = Math.min(Math.floor(fx), W - 2), j = Math.min(Math.floor(fz), Hh - 2), a = fx - i, b = fz - j, k = j * W + i
-		return (data[k] * (1 - a) + data[k + 1] * a) * (1 - b) + (data[k + W] * (1 - a) + data[k + W + 1] * a) * b
-	}
+	const grid = { x0, z0, step, w: W, h: Hh }
+	const ground = makeGround(grid, data, on)
 	const uniforms = { uTerrain: { value: tex }, uTerrainGrid: { value: new THREE.Vector4(x0, z0, 1 / step, on ? 1 : 0) } }
-	return { on, ground, uniforms, tex, grid: { x0, z0, step, w: W, h: Hh } }
+	return { on, ground, uniforms, tex, grid, data }
 }
 
 // patch the shared chunks and hand the terrain uniforms to every built-in shader (call before the first render)
