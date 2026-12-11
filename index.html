@@ -1234,6 +1234,7 @@
 		}
 		if (terrain.on) liftBounds(scene, ground)
 		freeze(balconies.group, streetTrees.mesh, parkTrees.group, groundLod && groundLod.group, streetSurf.group, streetsFar && streetsFar.group, buildingMesh, green.mesh)
+		warmUp()
 		document.getElementById('loading').remove()
 		document.getElementById('hud').hidden = false
 		// collapsible panel, collapsed from the start on phones; the clock stays in its title row
@@ -1276,11 +1277,71 @@
 			gbaFar.receiveShadow = true
 			gbaLod = distanceLod(near, tileMesh(gbaFar, { free: true }), { size: 2000, dist: GBA_FAR })
 			if (terrain.on) { liftBounds(gbaMesh, ground); liftBounds(gbaFar, ground) }
-			scene.add(gbaMesh, gbaFar)
-			freeze(gbaMesh, gbaFar)
-			walk.resetColliders()
-			streetTrees.hideNear(gbaColliders(gbaHouses))
+			const both = new THREE.Group().add(gbaMesh, gbaFar)
+			compileLater(both).catch(() => {}).then(() => {
+				scene.add(gbaMesh, gbaFar)
+				freeze(gbaMesh, gbaFar)
+				walk.resetColliders()
+				streetTrees.hideNear(gbaColliders(gbaHouses))
+			})
 		}, 300))
+
+		// Behind the loading screen: compile every shader the day/night cycle will need and upload every
+		// tile, instead of freezing the first frame and the first dusk or dawn for ~0.5-1 s.
+		// The cycle passes through three lighting states, and each lit material has a shader per state:
+		// night (no sun shadows, no sky reflection), dusk (reflection only) and day (both). In that order,
+		// as at dawn: see warmUp.
+		function inLightStates(fn) {
+			const LIGHT_STATES = [[false, false], [false, true], [true, true]] // [sun shadows, sky reflection]
+			const cast = sun.castShadow, skyOn = sky.visible, env = scene.environment
+			sky.visible = true
+			const tmp = pmrem.fromScene(sky) // builds the reflection's own shaders too
+			for (const [shadows, reflect] of LIGHT_STATES) {
+				sun.castShadow = shadows; sky.visible = reflect; scene.environment = reflect ? tmp.texture : null
+				// against the composer's target, as RenderPass draws: against the screen they'd be other
+				// variants (tone mapping, colour space), never used
+				renderer.setRenderTarget(composer.readBuffer)
+				fn()
+				renderer.setRenderTarget(null)
+			}
+			sun.castShadow = cast; sky.visible = skyOn; scene.environment = env
+			tmp.dispose()
+		}
+		function warmUp() {
+			updateSun(new Date(virtual))
+			const glow = bloom.enabled
+			bloom.enabled = true
+			// nothing culled, so every object's shaders get built, shadow pass included
+			const culled = []
+			scene.traverse(o => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false } })
+			// A draw, besides the compile: the GPU driver finishes a shader (Metal: its pipeline) on first use,
+			// and the tiles upload. Two: three.js draws a frame's shadows before it updates the light count,
+			// which the shadow shaders are keyed on, so the first frame of day draws them with the last
+			// state's count (no shadows) and later frames with its own.
+			inLightStates(() => {
+				renderer.shadowMap.needsUpdate = true
+				if (sun.castShadow) composer.render()
+				renderer.compile(scene, camera) // every material, hidden ones included
+				renderer.shadowMap.needsUpdate = true
+				composer.render()
+			})
+			for (const o of culled) o.frustumCulled = true
+			bloom.enabled = glow; renderer.shadowMap.needsUpdate = true
+			// the first frame's simulation: every running trip's timetable and its road's elevation profile
+			const date = new Date(virtual)
+			for (const b of busesAt(net, date, { headwayMin: 6, keep: keepTrip })) { elev.along(b.path, b.dist); elev.along(b.path, b.dist + 4) }
+			trainsAt(metroNet, date); trainsAt(railNet, date)
+			// and wait for the GPU to finish the draws above, so that isn't the first frame's wait either
+			const gl = renderer.getContext()
+			gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+		}
+		// shaders for objects added later, in every lighting state, compiled off the main thread where the
+		// browser can (KHR_parallel_shader_compile); resolves when they're ready to draw
+		function compileLater(obj) {
+			const jobs = []
+			inLightStates(() => jobs.push(renderer.compileAsync(obj, camera, scene)))
+			return Promise.all(jobs)
+		}
 
 		const labelView = new Float64Array(34)
 		function labelsStale() {
