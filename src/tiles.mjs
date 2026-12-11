@@ -83,7 +83,7 @@ export function distanceLod(near, far, { size, origin = [0, 0], dist }) {
 // geometry, tiles beyond `lodDist` (+ half the camera height) draw `lodGeometry`, beyond `far` nothing.
 // Tiles within `shadowDist` cast shadows. update(cameraPosition) returns true when the set of
 // shadow casters changed (a cached shadow map is then stale).
-export function tileInstances(mesh, { size = 500, lodGeometry, lodDist = 1200, far = Infinity, shadowDist = Infinity } = {}) {
+export function tileInstances(mesh, { size = 500, lodGeometry, lodDist = 1200, far = Infinity, shadowDist = Infinity, coarse = 4 } = {}) {
 	const group = new THREE.Group(), buckets = new Map(), m = new THREE.Matrix4()
 	for (let i = 0; i < mesh.count; i++) {
 		mesh.getMatrixAt(i, m)
@@ -102,9 +102,46 @@ export function tileInstances(mesh, { size = 500, lodGeometry, lodDist = 1200, f
 		near.computeBoundingSphere()
 		const lod = lodGeometry ? lodOf(near, lodGeometry) : null
 		group.add(near); if (lod) group.add(lod)
-		list.push({ near, lod, x: (tx + 0.5) * size, z: (tz + 0.5) * size })
+		list.push({ near, lod, x: (tx + 0.5) * size, z: (tz + 0.5) * size, tx, tz })
 	}
-	return { group, update: cam => updateLod(list, cam, lodDist, far, shadowDist), tiles: list }
+	// Far off, a few hundred trees per tile make hundreds of tiny draws (a third of the overview's). Each
+	// block of coarse x coarse tiles also gets one far mesh with all their trees, drawn in place of its
+	// tiles' own far meshes whenever every one of them would draw its far mesh.
+	const blocks = new Map()
+	if (lodGeometry && coarse > 1) {
+		for (const t of list) {
+			const k = Math.floor(t.tx / coarse) + ',' + Math.floor(t.tz / coarse)
+			let b = blocks.get(k); if (!b) blocks.set(k, b = { tiles: [] }); b.tiles.push(t)
+		}
+		for (const b of blocks.values()) {
+			if (b.tiles.length < 2) continue
+			const n = b.tiles.reduce((a, t) => a + t.near.count, 0)
+			const lod = new THREE.InstancedMesh(lodGeometry, mesh.material, n)
+			let j = 0
+			for (const t of b.tiles) for (let i = 0; i < t.near.count; i++, j++) {
+				t.near.getMatrixAt(i, m); lod.setMatrixAt(j, m)
+				if (t.near.instanceColor) { t.near.getColorAt(i, c); lod.setColorAt(j, c) }
+			}
+			lod.computeBoundingSphere()
+			lod.receiveShadow = mesh.receiveShadow
+			lod.visible = false
+			group.add(lod)
+			b.lod = lod
+		}
+	}
+	let useBlocks = true
+	function update(cam) {
+		const changed = updateLod(list, cam, lodDist, far, shadowDist)
+		for (const b of blocks.values()) {
+			if (!b.lod) continue
+			const all = useBlocks && b.tiles.every(t => t.lod.visible)
+			b.lod.visible = all
+			if (all) for (const t of b.tiles) t.lod.visible = false
+		}
+		return changed
+	}
+	// blocks(false): tests, each tile its own far mesh as before
+	return { group, update, tiles: list, blocks: v => { useBlocks = v } }
 }
 
 // a far version of an instanced tile: same instances (shared GPU buffers), cheaper geometry, no shadows
