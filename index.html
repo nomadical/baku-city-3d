@@ -203,7 +203,7 @@
 			<h3>On the map</h3>
 			<dl id="legendLines"></dl>
 			<dl style="margin-top:6px">
-				<dt><span class="box" style="background:#d8a"></span> boxes</dt><dd>buses, one colour per route; simulated from timetables, real size up close</dd>
+				<dt><span class="box" style="background:#d8a"></span> boxes</dt><dd>buses, one colour per route; simulated from timetables, modelled buses up close</dd>
 				<dt><span class="sw" style="background:linear-gradient(90deg,transparent,#e8b14a)"></span> trails</dt><dd>the last few hundred metres of each vehicle's route</dd>
 				<dt><span class="box" style="border:1px solid #e8322b;background:#05070b"></span> labels</dt><dd>metro stations, in their line's colour</dd>
 				<dt><span class="box" style="border:2px solid #ffb840;border-radius:50%"></span> ring</dt><dd>the vehicle you follow</dd>
@@ -273,10 +273,13 @@
 		import { createNav } from './src/nav.mjs?v=1'
 		import { buildGreen, buildTrees, treeLodGeometry } from './src/groundLayers.mjs?v=6'
 		import { tileMesh, adoptTiles, tileInstances, distanceLod } from './src/tiles.mjs?v=7'
+		import { batchTiles, batching } from './src/batch.mjs?v=1'
+		const BATCH = !new URLSearchParams(location.search).has('nobatch') // ?nobatch: one draw per tile, for comparison
 		import { makePalette } from './src/palette.mjs?v=1'
-		import { buildTerrainLod } from './src/terrainLod.mjs?v=1'
+		import { buildTerrainLod } from './src/terrainLod.mjs?v=2'
 		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=11'
 		import { buildFountains } from './src/fountains.mjs?v=2'
+		import { buildBusModel } from './src/busModel.mjs?v=1'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=8'
 		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=37'
@@ -892,6 +895,13 @@
 		buses.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
 		buses.count = 0
 		scene.add(buses)
+		// within BUS_NEAR of the camera a bus is drawn as the modelled bus instead (busModel.mjs); the box
+		// is already at real size there, so the swap doesn't jump
+		const BUS_NEAR = 140, MAXN = 400
+		const busNear = buildBusModel(MAXN, uNight)
+		busNear.mesh.count = 1 // one instance far below ground, so warmUp draws (and finishes) its shaders
+		busNear.mesh.instanceMatrix.array[13] = -1e4
+		scene.add(busNear.mesh)
 		const dummy = new THREE.Object3D()
 		const tmpCol = new THREE.Color()
 
@@ -1218,6 +1228,12 @@
 			for (const t of ts) if (!groundLod.attach(t.userData.tile, far ? [] : [t], far ? [t] : [])) t.visible = !far
 		}
 		if (terrain.on) liftBounds(scene, ground)
+		// tiles sharing a material drawn as one (batch.mjs): visible ranges in a single multi-draw
+		if (BATCH) {
+			const tiles = []
+			for (const o of [buildingMesh, green.mesh, streets.group, streetSurf.group, streetsFar && streetsFar.group, groundLod && groundLod.group]) if (o) o.traverse(m => { if (m.isMesh && m.userData.tile !== undefined) tiles.push(m) })
+			batchTiles(tiles)
+		}
 		freeze(balconies.group, streetTrees.mesh, parkTrees.group, groundLod && groundLod.group, streetSurf.group, streetsFar && streetsFar.group, buildingMesh, green.mesh)
 		warmUp()
 		document.getElementById('loading').remove()
@@ -1261,6 +1277,7 @@
 			gbaFar.receiveShadow = true
 			gbaLod = distanceLod(near, adoptTiles(gbaFar, r.far, { free: true }), { size: 2000, dist: GBA_FAR })
 			if (terrain.on) { liftBounds(gbaMesh, ground); liftBounds(gbaFar, ground) }
+			if (BATCH) batchTiles([...gbaMesh.children, ...gbaFar.children])
 			const both = new THREE.Group().add(gbaMesh, gbaFar)
 			compileLater(both).catch(() => {}).then(() => {
 				scene.add(gbaMesh, gbaFar)
@@ -1298,6 +1315,7 @@
 			// nothing culled, so every object's shaders get built, shadow pass included
 			const culled = []
 			scene.traverse(o => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false } })
+			batching.all = true
 			// A draw, besides the compile: the GPU driver finishes a shader (Metal: its pipeline) on first use,
 			// and the tiles upload. Two: three.js draws a frame's shadows before it updates the light count,
 			// which the shadow shaders are keyed on, so the first frame of day draws them with the last
@@ -1310,6 +1328,7 @@
 				composer.render()
 			})
 			for (const o of culled) o.frustumCulled = true
+			batching.all = false
 			bloom.enabled = glow; renderer.shadowMap.needsUpdate = true
 			// the first frame's simulation: every running trip's timetable and its road's elevation profile
 			const date = new Date(virtual)
@@ -1346,6 +1365,8 @@
 
 			const list = busesAt(net, date, { headwayMin: 6, keep: keepTrip })
 			const n = Math.min(list.length, MAX)
+			const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z
+			let nf = 0, nn = 0
 			for (let i = 0; i < n; i++) {
 				const b = list[i]
 				const rad = b.bearing * Math.PI / 180
@@ -1354,10 +1375,19 @@
 				const [x, z] = proj(b.lon, b.lat)
 				// on a bridge or ramp: ride the deck, pitched along the slope
 				const h = elev.along(b.path, b.dist), h2 = elev.along(b.path, b.dist + 4)
-				facing(buses.instanceMatrix.array, i, x, 3 + h, z, Math.sin(rad), (h2 - h) / 4, -Math.cos(rad))
-				buses.setColorAt(i, routeColor(b.route))
+				const dx = x - cx, dz = z - cz
+				let near = nn < MAXN && dx * dx + dz * dz < BUS_NEAR * BUS_NEAR
+				if (near) { const dy = 3 + h + ground(x, z) - cy; near = dx * dx + dy * dy + dz * dz < BUS_NEAR * BUS_NEAR }
+				if (near) {
+					facing(busNear.mesh.instanceMatrix.array, nn, x, 3 + h, z, Math.sin(rad), (h2 - h) / 4, -Math.cos(rad))
+					busNear.setRoute(nn++, b.route)
+				} else {
+					facing(buses.instanceMatrix.array, nf, x, 3 + h, z, Math.sin(rad), (h2 - h) / 4, -Math.cos(rad))
+					buses.setColorAt(nf++, routeColor(b.route))
+				}
 			}
-			buses.count = n
+			buses.count = nf
+			busNear.commit(nn)
 
 			const tl = trainsAt(metroNet, date)
 			const nt = Math.min(tl.length, MAXT)
@@ -1454,7 +1484,7 @@
 			composer.setSize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>

@@ -31,6 +31,7 @@ export function buildTerrainLod(terrain, material, { base = 1, cells = 64, level
 			const m = new THREE.Mesh(geo, material)
 			m.receiveShadow = true
 			m.userData.noLift = true // bounds already on the ground (see liftBounds)
+			m.userData.tile = ti + ',' + tj
 			m.matrixAutoUpdate = false
 			m.visible = l === 0
 			group.add(m)
