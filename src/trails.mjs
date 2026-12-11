@@ -4,10 +4,11 @@
 // after load, after scrubbing and in time-lapse.
 import * as THREE from 'three'
 
-// projected copy of a path's points, cached on the path object
+// projected copy of a path's points, cached on the path object (a bus route's lane when it has one:
+// busSim.attachLanes, with laneD the route distance of each lane point)
 function xz(path, proj) {
-	if (!path._xz) path._xz = path.pts.map(([lon, lat]) => proj(lon, lat))
-	return path._xz
+	if (!path._trailXz) path._trailXz = (path.lane || path.pts).map(([lon, lat]) => proj(lon, lat))
+	return path._trailXz
 }
 
 export function createTrails(proj, maxQuads = 60000) {
@@ -36,7 +37,7 @@ export function createTrails(proj, maxQuads = 60000) {
 	function add(v, length, width, y, colour, head, lift = null) {
 		const path = v.path
 		if (!path || v.dist == null) return
-		const P = xz(path, proj), cum = path.cum
+		const P = xz(path, proj), cum = path.laneD || path.cum
 		const d1 = v.dist, d0 = Math.max(0, d1 - length)
 		if (d1 - d0 < 1) return
 		// binary search: last vertex at or before d1

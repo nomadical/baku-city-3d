@@ -390,6 +390,123 @@ export function attachSignals(network, nodes, proj, { cycle = 60, green = 27, bu
 	return lights
 }
 
+// --- lanes: where on the street a bus drives ---
+// Route polylines follow street centre lines (AYNA's geometry runs close to OSM's, but sparser). A bus
+// keeps to the kerb lane on its right: every few metres along the route the parallel carriageway it runs
+// along is looked up (carriageways: [{ p: [[lon, lat]...], hw }], hw = drawn half width), and the bus
+// centre goes hw - laneW / 2 right of that carriageway's centre line (on a one-lane one-way street: on it).
+// dir.lane is that offset polyline, dir.laneD the route distance of each of its points: distances along
+// (signals, stops, elevation, trails) stay the route's.
+export function attachLanes(network, carriageways, proj, { laneW = 3.4, near = 12, step = 8, fallback = 1.7 } = {}) {
+	const CELL = 40, grid = new Map()
+	for (const c of carriageways) {
+		const P = c.p.map(([lon, lat]) => proj(lon, lat))
+		for (let i = 1; i < P.length; i++) {
+			const [ax, az] = P[i - 1], [bx, bz] = P[i], l = Math.hypot(bx - ax, bz - az)
+			if (l < 0.01) continue
+			const s = { ax, az, ux: (bx - ax) / l, uz: (bz - az) / l, l, hw: c.hw }
+			for (let gx = Math.floor((Math.min(ax, bx) - near) / CELL); gx <= Math.floor((Math.max(ax, bx) + near) / CELL); gx++)
+				for (let gz = Math.floor((Math.min(az, bz) - near) / CELL); gz <= Math.floor((Math.max(az, bz) + near) / CELL); gz++) {
+					const k = gx * 100003 + gz
+					if (!grid.has(k)) grid.set(k, [])
+					grid.get(k).push(s)
+				}
+		}
+	}
+	// offset (m, right of the route) that puts a bus at (x, z) heading (ux, uz) into its kerb lane, or null
+	function laneOffset(x, z, ux, uz) {
+		let best = null, bd = near
+		for (const s of grid.get(Math.floor(x / CELL) * 100003 + Math.floor(z / CELL)) || []) {
+			if (Math.abs(s.ux * ux + s.uz * uz) < 0.9) continue // crossing street
+			const t = Math.max(0, Math.min(s.l, (x - s.ax) * s.ux + (z - s.az) * s.uz))
+			const px = s.ax + s.ux * t, pz = s.az + s.uz * t, d = Math.hypot(x - px, z - pz)
+			if (d >= bd) continue
+			bd = d
+			// route point's position right of the carriageway centre (right of travel = (-uz, ux))
+			best = Math.max(0, s.hw - laneW / 2) - ((x - px) * -uz + (z - pz) * ux)
+		}
+		return best
+	}
+	// lon/lat per projected metre near the city (proj is linear enough over a few metres)
+	const o = network.routes[0]?.dirs[0]?.pts[0]
+	if (!o) return 0
+	const p0 = proj(o[0], o[1]), sx = (proj(o[0] + 1e-3, o[1])[0] - p0[0]) / 1e-3, sz = (proj(o[0], o[1] + 1e-3)[1] - p0[1]) / 1e-3
+	let matched = 0, total = 0
+	for (const route of network.routes) for (const dir of route.dirs) {
+		const P = dir.pts.map(p => proj(p[0], p[1])), n = P.length
+		// lane points: every route vertex (where the offset lines of its two segments meet) and every
+		// `step` metres in between; each looks up its own offset, so the lane follows a road that curves
+		// under a long straight route segment
+		const pts = [] // { x, z, d, n1, n2, o1, o2 } n = right normals of the segments before / after
+		let prevU = [1, 0]
+		const U = []
+		for (let i = 1; i < n; i++) {
+			const [ax, az] = P[i - 1], [bx, bz] = P[i], l = Math.hypot(bx - ax, bz - az)
+			U[i] = l > 0.01 ? [(bx - ax) / l, (bz - az) / l] : prevU
+			prevU = U[i]
+		}
+		U[0] = U[1]; U[n] = U[n - 1]
+		const off = (x, z, u) => { total++; const v = laneOffset(x, z, u[0], u[1]); if (v != null) matched++; return v }
+		for (let i = 0; i < n; i++) {
+			const [x, z] = P[i], u1 = U[Math.max(i, 1)], u2 = U[Math.min(i + 1, n - 1)]
+			// offsets just before / after the vertex, along each segment
+			const o1 = off(x - u1[0], z - u1[1], u1), o2 = off(x + u2[0], z + u2[1], u2)
+			pts.push({ x, z, d: dir.cum[i], u1, u2, o1, o2 })
+			if (i === n - 1) break
+			const [bx, bz] = P[i + 1], l = dir.cum[i + 1] - dir.cum[i], k = Math.floor(l / step)
+			for (let j = 1; j < k; j++) {
+				const f = j / k, px = x + (bx - x) * f, pz = z + (bz - z) * f, v = off(px, pz, u2)
+				pts.push({ x: px, z: pz, d: dir.cum[i] + l * f, u1: u2, u2, o1: v, o2: v })
+			}
+		}
+		// unmatched (inside junctions, unmapped links): the nearest matched value along the route
+		const V = pts.flatMap(p => [p.o1, p.o2]), m = V.length, prev = new Array(m), next = new Array(m)
+		for (let q = 0, at = -1; q < m; q++) { if (V[q] != null) at = q; prev[q] = at }
+		for (let q = m - 1, at = -1; q >= 0; q--) { if (V[q] != null) at = q; next[q] = at }
+		const fill = V.map((v, q) => v != null ? v
+			: prev[q] < 0 ? (next[q] < 0 ? fallback : V[next[q]])
+			: next[q] < 0 || q - prev[q] <= next[q] - q ? V[prev[q]] : V[next[q]])
+		pts.forEach((p, i) => { p.o1 = fill[2 * i]; p.o2 = fill[2 * i + 1] })
+		const lane = [], laneD = []
+		for (const p of pts) {
+			const n1x = -p.u1[1], n1z = p.u1[0], n2x = -p.u2[1], n2z = p.u2[0], o1 = p.o1, o2 = p.o2
+			let dx = (n1x * o1 + n2x * o2) / 2, dz = (n1z * o1 + n2z * o2) / 2
+			const det = n1x * n2z - n1z * n2x
+			if (Math.abs(det) > 0.05) {
+				const mx = (o1 * n2z - n1z * o2) / det, mz = (n1x * o2 - o1 * n2x) / det
+				if (Math.hypot(mx, mz) < 2 * Math.max(Math.abs(o1), Math.abs(o2)) + 1) { dx = mx; dz = mz }
+			}
+			const [lon, lat] = [p.x + dx, p.z + dz]
+			lane.push([o[0] + (lon - p0[0]) / sx, o[1] + (lat - p0[1]) / sz])
+			laneD.push(p.d)
+		}
+		dir.lane = lane
+		dir.laneD = laneD
+	}
+	return total ? matched / total : 0
+}
+
+// point on a direction's lane (or its centre line without lanes) at distance d along the route
+function laneAt(dir, d) {
+	const D = dir.laneD || dir.cum, pts = dir.lane || dir.pts, last = D.length - 1
+	d = Math.min(Math.max(d, 0), dir.total)
+	let lo = 1, hi = last
+	while (lo < hi) { const mid = (lo + hi) >> 1; if (D[mid] < d) lo = mid + 1; else hi = mid }
+	const t = (d - D[lo - 1]) / (D[lo] - D[lo - 1] || 1), a = pts[lo - 1], b = pts[lo]
+	return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+}
+// heading of a bus centred at d on its lane: along the chord between its axles, so it swings through
+// corners instead of snapping to each segment's bearing
+const AXLE_HALF = 3
+function laneBearing(dir, d) {
+	return bearing(laneAt(dir, d - AXLE_HALF), laneAt(dir, d + AXLE_HALF))
+}
+// position + heading at distance d (for tests and tools): on the lane when `lanes`, else the centre line
+export function pointAt(dir, d, lanes = true) {
+	if (lanes && dir.lane) { const [lon, lat] = laneAt(dir, d); return { lon, lat, bearing: laneBearing(dir, d) } }
+	return positionAlong(dir, d / dir.total)
+}
+
 // heading of each segment of a direction's polyline (segment i ends at point i), computed once
 function segBearing(dir, i) {
 	const B = dir._bear || (dir._bear = new Float64Array(dir.pts.length).fill(NaN))
@@ -476,7 +593,13 @@ function placeAlong(dir, frac, c) {
 		}
 	}
 	c.seg = i
-	const t = (target - cum[i - 1]) / (cum[i] - cum[i - 1] || 1), a = pts[i - 1], b = pts[i], bus = c.bus
+	const bus = c.bus
+	if (dir.lane) {
+		const [lon, lat] = laneAt(dir, target)
+		bus.lon = lon; bus.lat = lat; bus.bearing = laneBearing(dir, target)
+		return bus
+	}
+	const t = (target - cum[i - 1]) / (cum[i] - cum[i - 1] || 1), a = pts[i - 1], b = pts[i]
 	bus.lon = a[0] + (b[0] - a[0]) * t; bus.lat = a[1] + (b[1] - a[1]) * t; bus.bearing = segBearing(dir, i)
 	return bus
 }

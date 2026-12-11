@@ -263,7 +263,7 @@
 		import { Sky } from 'three/addons/objects/Sky.js'
 		import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
-		import { buildNetwork, busesAt, attachSignals } from './src/busSim.mjs?v=10'
+		import { buildNetwork, busesAt, attachSignals, attachLanes } from './src/busSim.mjs?v=11'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
 		import { buildGbaTiles, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=8'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
@@ -285,9 +285,9 @@
 		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=37'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=12'
 		import { createWeather } from './src/weather.mjs?v=2'
-		import { createTrails } from './src/trails.mjs?v=3'
+		import { createTrails } from './src/trails.mjs?v=4'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=13'
-		import { buildStreets } from './src/streets.mjs?v=10'
+		import { buildStreets, hwOf } from './src/streets.mjs?v=10'
 		import { buildElevation } from './src/elevation.mjs?v=6'
 		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=9'
 		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots } from './src/buildingGeo.mjs?v=7'
@@ -876,6 +876,8 @@
 		// buses as instanced glowing boxes
 		const net = buildNetwork(routesDoc)
 		attachSignals(net, signals.nodes, proj, { cycle: SIG_CYCLE, green: SIG_GREEN })
+		// buses drive in the kerb lane of the carriageway under them (drawn widths), not on the centre line
+		attachLanes(net, [...roadsDoc.roads.map(r => ({ p: r.p, hw: hwOf(r) })), ...(roadsDoc.minor || []).map(m => ({ p: m.p, hw: 2.2 }))], proj)
 		const hasBuses = routesDoc.routes.length > 0
 		const MAX = 6000
 		const busGeo = new THREE.BoxGeometry(9, 7, 22) // long axis = +z (travel), oversized to read from above
@@ -1068,7 +1070,6 @@
 		marker.visible = false
 		scene.add(marker)
 		let fleet = { bus: [], metro: [], rail: [] }
-		const BUS_LANE_OFFSET = 3.2 // m right of the centre line
 		const VEH_Y = { bus: 3, metro: 6, rail: 5 }
 		const pv = new THREE.Vector3()
 		// nearest vehicle to a screen point, within a finger-sized radius
@@ -1370,8 +1371,6 @@
 			for (let i = 0; i < n; i++) {
 				const b = list[i]
 				const rad = b.bearing * Math.PI / 180
-				// keep right: routes follow the street centre line, buses drive in the right-hand lane
-				b.lon += Math.cos(rad) * BUS_LANE_OFFSET / KX; b.lat -= Math.sin(rad) * BUS_LANE_OFFSET / KY
 				const [x, z] = proj(b.lon, b.lat)
 				// on a bridge or ramp: ride the deck, pitched along the slope
 				const h = elev.along(b.path, b.dist), h2 = elev.along(b.path, b.dist + 4)
