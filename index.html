@@ -275,7 +275,7 @@
 		import { tileMesh, adoptTiles, tileInstances, distanceLod } from './src/tiles.mjs?v=6'
 		import { makePalette } from './src/palette.mjs?v=1'
 		import { buildTerrainLod } from './src/terrainLod.mjs?v=1'
-		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=9'
+		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=10'
 		import { buildFountains } from './src/fountains.mjs?v=2'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=8'
@@ -1266,7 +1266,7 @@
 				scene.add(gbaMesh, gbaFar)
 				freeze(gbaMesh, gbaFar)
 				walk.resetColliders()
-				streetTrees.hideNear(gbaColliders(gbaHouses))
+				streetTrees.hideInHouses(gbaHouses)
 			})
 		}, 300))
 

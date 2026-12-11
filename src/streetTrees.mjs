@@ -126,8 +126,8 @@ export function streetTreeSpots(roadsDoc, footprints, osmTrees, proj, { centre, 
 // instanced street trees sharing the park trees' geometry and material, in 500 m tiles: tiles beyond
 // FAR are hidden (a tree there is under a pixel), those beyond LOD draw lodGeometry (a few pixels tall),
 // only those within SHADOW cast shadows.
-// hideNear(footprints) drops the trees a late-loaded set of buildings (the GlobalBuildingAtlas houses)
-// turns out to stand on.
+// hideInHouses(houses) drops the trees a late-loaded set of buildings (the GlobalBuildingAtlas houses,
+// decodeGba's flat { n, start, xz }) turns out to stand on.
 const TILE = 500, FAR = 2600, SHADOW = 900, LOD = 1200
 export function buildStreetTrees(spots, geometry, material, lodGeometry = null) {
 	const group = new THREE.Group(), tiles = new Map()
@@ -158,10 +158,34 @@ export function buildStreetTrees(spots, geometry, material, lodGeometry = null) 
 		mesh: group, count: spots.length,
 		// true when the set of shadow casters changed (the cached shadow map is stale)
 		update: cam => updateLod(list, cam, LOD, FAR, SHADOW),
-		hideNear(footprints) {
-			const blocked = footprintTest(footprints, 1.5), zero = new THREE.Matrix4().makeScale(0, 0, 0)
+		// the trees within 1.5 m of a house (footprintTest's rule), found the other way round: trees in a
+		// grid, each house tests the few near it, straight from the flat arrays. Indexing ~175k houses to
+		// test the trees took ~140 ms on the main thread.
+		hideInHouses({ n: N, start, xz }) {
+			const clear = 1.5, C = 50, cells = new Map(), key = (i, j) => (i + 32768) * 65536 + (j + 32768)
+			spots.forEach(([x, z], i) => { const k = key(Math.floor(x / C), Math.floor(z / C)); let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(i) })
+			const hidden = new Uint8Array(spots.length)
+			for (let b = 0; b < N; b++) {
+				let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
+				for (let v = start[b]; v < start[b + 1]; v++) { const x = xz[v * 2], z = xz[v * 2 + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z }
+				let P = null
+				for (let ci = Math.floor((x0 - clear) / C); ci <= Math.floor((x1 + clear) / C); ci++)
+					for (let cj = Math.floor((z0 - clear) / C); cj <= Math.floor((z1 + clear) / C); cj++) {
+						const a = cells.get(key(ci, cj)); if (!a) continue
+						for (const i of a) {
+							if (hidden[i]) continue
+							const [x, z] = spots[i]
+							if (x < x0 - clear || x > x1 + clear || z < z0 - clear || z > z1 + clear) continue
+							if (!P) { P = []; for (let v = start[b]; v < start[b + 1]; v++) P.push([xz[v * 2], xz[v * 2 + 1]]) }
+							let hit = inside(x, z, P)
+							for (let e = 0; !hit && e < P.length; e++) hit = segDist(x, z, P[e], P[(e + 1) % P.length]) < clear
+							if (hit) hidden[i] = 1
+						}
+					}
+			}
+			const zero = new THREE.Matrix4().makeScale(0, 0, 0)
 			let n = 0
-			spots.forEach(([x, z], i) => { if (blocked(x, z)) { const [ms, j] = where[i]; ms.setMatrixAt(j, zero); ms.instanceMatrix.needsUpdate = true; n++ } })
+			hidden.forEach((h, i) => { if (h) { const [ms, j] = where[i]; ms.setMatrixAt(j, zero); ms.instanceMatrix.needsUpdate = true; n++ } })
 			return n
 		},
 	}
