@@ -1,10 +1,11 @@
 // Streets from the Geofabrik extract (osmium export -f geojsonseq of highways + crossing/signal nodes).
 // roads: drivable streets by rank with lanes/oneway; minor: service lanes and tracks; paths: footways,
 // steps, cycleways; plazas: pedestrian areas; crossings and signals: node positions (zebras, stop lines).
-// Bridges carry their layer in b (roads) or b: 1 (footbridges). Tunnels are dropped (underground). Usage: node build_roads.mjs hw.geojsonseq data/roads.json
+// Bridges carry their layer in b (roads) or b: 1 (footbridges). Tunnels are not drawn; drivable ones go to
+// tunnels (centre lines only), so buses can be hidden underground. Usage: node build_roads.mjs hw.geojsonseq data/roads.json
 import fs from 'fs'
 const [,, inp, out] = process.argv
-const RANK = { motorway: 0, trunk: 0, motorway_link: 1, trunk_link: 1, primary: 1, primary_link: 1, secondary: 2, secondary_link: 2, tertiary: 2, tertiary_link: 2, residential: 3, unclassified: 3, living_street: 3 }
+const RANK = { motorway: 0, trunk: 0, motorway_link: 1, trunk_link: 1, primary: 1, primary_link: 1, secondary: 2, secondary_link: 2, tertiary: 2, tertiary_link: 2, residential: 3, unclassified: 3, living_street: 3, busway: 3 }
 const MINOR = new Set(['service', 'track'])
 const PATH = new Set(['footway', 'path', 'steps', 'cycleway', 'pedestrian', 'bridleway'])
 // squares OSM does not map as pedestrian areas: Freedom Square between the House of Government and
@@ -13,7 +14,7 @@ const MANUAL_PLAZAS = [
 	[[49.851618, 40.373169], [49.853989, 40.373975], [49.854433, 40.373206], [49.852062, 40.3724], [49.851618, 40.373169]],
 ]
 const r6 = c => [+c[0].toFixed(6), +c[1].toFixed(6)]
-const roads = [], minor = [], paths = [], plazas = [], crossings = [], signals = []
+const roads = [], minor = [], paths = [], plazas = [], crossings = [], signals = [], tunnels = []
 for (const line of fs.readFileSync(inp, 'utf8').split('\n')) {
 	const s = line.replace(/^\x1e/, '').trim()
 	if (!s) continue
@@ -23,7 +24,10 @@ for (const line of fs.readFileSync(inp, 'utf8').split('\n')) {
 		else if (t.highway === 'traffic_signals') signals.push(r6(g.coordinates))
 		continue
 	}
-	if (t.tunnel && t.tunnel !== 'no') continue
+	if (t.tunnel && t.tunnel !== 'no') {
+		if (t.highway in RANK && g.type === 'LineString' && g.coordinates.length > 1) tunnels.push({ p: g.coordinates.map(r6) })
+		continue
+	}
 	if (t.indoor === 'yes' || t.level?.startsWith('-')) continue
 	if ((g.type === 'Polygon' || g.type === 'MultiPolygon') && (t.highway === 'pedestrian' || t.area === 'yes')) {
 		const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates
@@ -54,5 +58,5 @@ for (const line of fs.readFileSync(inp, 'utf8').split('\n')) {
 }
 for (const r of MANUAL_PLAZAS) plazas.push({ r, i: [] })
 const cnt = [0, 0, 0, 0]; roads.forEach(r => cnt[r.k]++)
-fs.writeFileSync(out, JSON.stringify({ source: 'OpenStreetMap contributors (ODbL)', roads, minor, paths, plazas, crossings, signals }))
-console.log('roads', roads.length, cnt, 'minor', minor.length, 'paths', paths.length, 'plazas', plazas.length, 'crossings', crossings.length, 'signals', signals.length, 'bytes', fs.statSync(out).size)
+fs.writeFileSync(out, JSON.stringify({ source: 'OpenStreetMap contributors (ODbL)', roads, minor, paths, plazas, crossings, signals, tunnels }))
+console.log('roads', roads.length, cnt, 'minor', minor.length, 'paths', paths.length, 'plazas', plazas.length, 'crossings', crossings.length, 'signals', signals.length, 'tunnels', tunnels.length, 'bytes', fs.statSync(out).size)

@@ -7,12 +7,13 @@
 import * as THREE from 'three'
 import earcut from 'https://esm.sh/earcut@2.2.4'
 import { NOISE } from './surfaceDetail.mjs?v=13'
+import { forkGores } from './gores.mjs?v=1'
 
 const LANE_W = 3.4
 const LANES_TWO_WAY = [6, 4, 4, 2], LANES_ONE_WAY = [3, 2, 2, 1]
 const SIDEWALK_W = [4, 4.5, 3.5, 2.5]
 // carriageway heights by rank: wider streets lie on top where they cross (log depth keeps cm apart)
-const ROAD_Y = [0.3, 0.28, 0.26, 0.24], MINOR_Y = 0.21, WALK_Y = 0.18, PATH_Y = 0.16, PLAZA_Y = 0.14
+const ROAD_Y = [0.3, 0.28, 0.26, 0.24], GORE_Y = 0.22, MINOR_Y = 0.21, WALK_Y = 0.18, PATH_Y = 0.16, PLAZA_Y = 0.14
 const JUNCTION_PAD = 1.5, CLR_MAX = 2, DC_MAX = 5
 
 export const key = ([lon, lat]) => lon + ',' + lat
@@ -234,6 +235,9 @@ export function buildStreets(doc, proj, elev = null, { far = false, mats = null 
 			pave.strip(S, offs, ys(WALK_Y), (i, j) => ({ aPv: [us[i], as[j], 0] }))
 		}
 	}
+	// asphalt between carriageways that split or merge at a shallow angle (gores.mjs); not on ramps
+	for (const g of forkGores(roads.filter(r => !elev?.of(r)), proj, hwOf))
+		asphalt.poly(g, [], GORE_Y, () => ({ aRd: [0, 0, 3, -1], aRx: [DC_MAX, 1, 0, -1] }))
 	for (const m of doc.minor || []) {
 		if (m.p.length < 2) continue
 		const P = m.p.map(([lon, lat]) => proj(lon, lat)), cum = cumulative(P)

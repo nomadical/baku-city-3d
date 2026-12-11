@@ -397,20 +397,41 @@ export function attachSignals(network, nodes, proj, { cycle = 60, green = 27, bu
 // centre goes hw - laneW / 2 right of that carriageway's centre line (on a one-lane one-way street: on it).
 // dir.lane is that offset polyline, dir.laneD the route distance of each of its points: distances along
 // (signals, stops, elevation, trails) stay the route's.
-export function attachLanes(network, carriageways, proj, { laneW = 3.4, near = 12, step = 8, fallback = 1.7 } = {}) {
-	const CELL = 40, grid = new Map()
+// tunnels: [{ p }] centre lines of drivable tunnels; route stretches running along one go to dir.under
+// ([[d0, d1]...]) and buses there get bus.under = true (the renderer hides them, like the metro).
+export function attachLanes(network, carriageways, proj, { laneW = 3.4, near = 12, step = 8, fallback = 1.7, tunnels = [] } = {}) {
+	const CELL = 40, grid = new Map(), tgrid = new Map()
+	const put = (g, s, pad) => {
+		for (let gx = Math.floor((Math.min(s.ax, s.ax + s.ux * s.l) - pad) / CELL); gx <= Math.floor((Math.max(s.ax, s.ax + s.ux * s.l) + pad) / CELL); gx++)
+			for (let gz = Math.floor((Math.min(s.az, s.az + s.uz * s.l) - pad) / CELL); gz <= Math.floor((Math.max(s.az, s.az + s.uz * s.l) + pad) / CELL); gz++) {
+				const k = gx * 100003 + gz
+				if (!g.has(k)) g.set(k, [])
+				g.get(k).push(s)
+			}
+	}
+	for (const c of tunnels) {
+		const P = c.p.map(([lon, lat]) => proj(lon, lat))
+		for (let i = 1; i < P.length; i++) {
+			const [ax, az] = P[i - 1], [bx, bz] = P[i], l = Math.hypot(bx - ax, bz - az)
+			if (l > 0.01) put(tgrid, { ax, az, ux: (bx - ax) / l, uz: (bz - az) / l, l }, 6)
+		}
+	}
+	// distance from (x, z) to the nearest segment parallel to (ux, uz) in grid g, up to `max`
+	function nearestAlong(g, x, z, ux, uz, max) {
+		let bd = max
+		for (const s of g.get(Math.floor(x / CELL) * 100003 + Math.floor(z / CELL)) || []) {
+			if (Math.abs(s.ux * ux + s.uz * uz) < 0.8) continue
+			const t = Math.max(0, Math.min(s.l, (x - s.ax) * s.ux + (z - s.az) * s.uz))
+			bd = Math.min(bd, Math.hypot(x - s.ax - s.ux * t, z - s.az - s.uz * t))
+		}
+		return bd
+	}
 	for (const c of carriageways) {
 		const P = c.p.map(([lon, lat]) => proj(lon, lat))
 		for (let i = 1; i < P.length; i++) {
 			const [ax, az] = P[i - 1], [bx, bz] = P[i], l = Math.hypot(bx - ax, bz - az)
 			if (l < 0.01) continue
-			const s = { ax, az, ux: (bx - ax) / l, uz: (bz - az) / l, l, hw: c.hw }
-			for (let gx = Math.floor((Math.min(ax, bx) - near) / CELL); gx <= Math.floor((Math.max(ax, bx) + near) / CELL); gx++)
-				for (let gz = Math.floor((Math.min(az, bz) - near) / CELL); gz <= Math.floor((Math.max(az, bz) + near) / CELL); gz++) {
-					const k = gx * 100003 + gz
-					if (!grid.has(k)) grid.set(k, [])
-					grid.get(k).push(s)
-				}
+			put(grid, { ax, az, ux: (bx - ax) / l, uz: (bz - az) / l, l, hw: c.hw }, near)
 		}
 	}
 	// offset (m, right of the route) that puts a bus at (x, z) heading (ux, uz) into its kerb lane, or null
@@ -467,6 +488,21 @@ export function attachLanes(network, carriageways, proj, { laneW = 3.4, near = 1
 			: prev[q] < 0 ? (next[q] < 0 ? fallback : V[next[q]])
 			: next[q] < 0 || q - prev[q] <= next[q] - q ? V[prev[q]] : V[next[q]])
 		pts.forEach((p, i) => { p.o1 = fill[2 * i]; p.o2 = fill[2 * i + 1] })
+		// underground: closer to a parallel tunnel centre line than to any surface carriageway
+		if (tgrid.size) {
+			const under = pts.map(q => { const u = q.u2; return nearestAlong(tgrid, q.x, q.z, u[0], u[1], 4) < Math.min(4, nearestAlong(grid, q.x, q.z, u[0], u[1], 4)) })
+			const iv = []
+			for (let i = 0; i < pts.length; i++) {
+				if (!under[i]) continue
+				let j = i
+				while (j + 1 < pts.length && under[j + 1]) j++
+				// from midway to the previous point to midway to the next one
+				const d0 = i > 0 ? (pts[i - 1].d + pts[i].d) / 2 : pts[i].d, d1 = j + 1 < pts.length ? (pts[j].d + pts[j + 1].d) / 2 : pts[j].d
+				if (d1 - d0 >= 12) iv.push([d0, d1])
+				i = j
+			}
+			if (iv.length) dir.under = iv
+		}
 		const lane = [], laneD = []
 		for (const p of pts) {
 			const n1x = -p.u1[1], n1z = p.u1[0], n2x = -p.u2[1], n2z = p.u2[0], o1 = p.o1, o2 = p.o2
@@ -484,6 +520,15 @@ export function attachLanes(network, carriageways, proj, { laneW = 3.4, near = 1
 		dir.laneD = laneD
 	}
 	return total ? matched / total : 0
+}
+
+// is distance d along a direction inside one of its tunnels?
+export function underground(dir, d) {
+	const iv = dir.under
+	if (!iv) return false
+	let lo = 0, hi = iv.length - 1
+	while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (iv[mid][0] <= d) lo = mid; else hi = mid - 1 }
+	return iv[lo][0] <= d && d < iv[lo][1]
 }
 
 // point on a direction's lane (or its centre line without lanes) at distance d along the route
@@ -631,6 +676,7 @@ export function busesForRoute(route, nowSec, headwayMin, keep, out = []) {
 			const bus = placeAlong(dir, frac, c)
 			bus.progress = frac
 			bus.dist = dist // metres along `path`; with path, lets a renderer draw the road behind the bus
+			bus.under = dir.under ? underground(dir, dist) : false // in a tunnel (attachLanes)
 			out.push(bus)
 		}
 	})

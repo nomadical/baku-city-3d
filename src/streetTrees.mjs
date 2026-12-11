@@ -4,7 +4,8 @@
 // A spot is dropped near junctions, crossings, signals, driveways, other carriageways, buildings,
 // bridges and the trees OSM already has.
 import * as THREE from 'three'
-import { hwOf } from './streets.mjs?v=10'
+import { hwOf } from './streets.mjs?v=11'
+import { forkGores } from './gores.mjs?v=1'
 import { lodOf, updateLod } from './tiles.mjs?v=7'
 
 const CELL = 24
@@ -84,6 +85,13 @@ export function streetTreeSpots(roadsDoc, footprints, osmTrees, proj, { centre, 
 	const trees = new Grid()
 	for (const [x, z] of osmTrees) trees.add(x, z, x, z, [x, z])
 	const blocked = footprintTest(footprints, 2.2)
+	// the asphalt gores the street renderer fills between forking carriageways
+	const gores = new Grid()
+	for (const G of forkGores(roads.filter(r => !elev?.of(r)), proj, hwOf)) {
+		let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
+		for (const [x, z] of G) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z) }
+		gores.add(x0, z0, x1, z1, G)
+	}
 
 	const out = []
 	roads.forEach((r, ri) => {
@@ -112,6 +120,7 @@ export function streetTreeSpots(roadsDoc, footprints, osmTrees, proj, { centre, 
 					if (rgrid.near(x, z, 20, s => segDist(x, z, s.a, s.b) < s.hw + (s.ri < 0 ? 1.2 : s.ri === ri || Math.abs(s.dx * tx + s.dz * tz) > 0.95 ? 1.0 : 6))) continue
 					if (trees.near(x, z, 5, ([px, pz]) => Math.hypot(x - px, z - pz) < 5)) continue
 					if (blocked(x, z)) continue
+					if (gores.near(x, z, 1, G => inside(x, z, G))) continue
 					trees.add(x, z, x, z, [x, z])
 					out.push([x, z, base * (0.92 + 0.16 * hash(z, x))])
 				}
