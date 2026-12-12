@@ -9,7 +9,7 @@ A 3D model of Baku on the real clock and the real weather: sun, sky, rain, lit w
 ## What's in it
 
 - **City:** about 19,700 OSM buildings plus 177,000 low-rise ones from [GlobalBuildingAtlas](https://github.com/zhu-xlab/GlobalBuildingAtlas), roads, parks, the coastline and real terrain (SRTM). About 275,000 trees placed from a 1 m canopy height map.
-- **Landmarks:** Flame Towers, Heydar Aliyev Center, Crescent Hotel, Maiden Tower, the Old City wall, the funicular, stadiums, about 120 monuments and more, hand-modelled from photos and aerial imagery. The shapes are approximations.
+- **Landmarks:** Flame Towers, Heydar Aliyev Center, Crescent Hotel, Maiden Tower, the Old City wall (its surviving north and west runs) with the Double Gates, the funicular, stadiums, about 120 monuments and more, hand-modelled from photos and aerial imagery. The shapes are approximations.
 - **Transit:** about 160 bus routes, all metro lines and the Absheron suburban trains on OSM geometry. Positions are simulated from timetables, not a live feed. Click a vehicle to follow it.
 - **Time and weather:** live, or a day in 60 seconds (`T`). Weather from [Open-Meteo](https://open-meteo.com), refreshed every 15 minutes.
 - **Cameras:** free orbit (`1`), drone (`2`), ride the metro (`3`), walk (`4`), fly (`5`), and a sightseeing tour of 28 landmarks. `L` shows all controls.

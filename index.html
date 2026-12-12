@@ -291,7 +291,7 @@
 		import { buildFunicular } from './src/funicular.mjs?v=1'
 		import { buildMartyrsLane } from './src/martyrsLane.mjs?v=1'
 		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=40'
-		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=13'
+		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=14'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=4'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=14'
@@ -513,7 +513,7 @@
 			fetch('./data/landmarks.json?v=9').then(r => r.json()),
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
-			fetch('./data/city_detail.json?v=6').then(r => r.ok ? r.json() : {}).catch(() => ({})),
+			fetch('./data/city_detail.json?v=7').then(r => r.ok ? r.json() : {}).catch(() => ({})),
 			fetch('./data/trees.bin?v=1').then(r => r.arrayBuffer())
 		])
 		let gbaHouses = null // decoded footprints, once built
@@ -686,6 +686,7 @@
 		// Old City walls, mosque domes and minarets, Carpet Museum, boats in the bay (simulated)
 		const detail = buildCityDetail(detailDoc, buildingsDoc.buildings, proj, uNight, BAY_LOOPS)
 		baseFromFootprints(detail.group, ground, fpIndex, 4)
+		detail.rebase(ground) // the Old City wall: one level base per piece
 		scene.add(detail.group)
 
 		// real weather (Open-Meteo): clouds, rain/snow, haze, wind for the flag

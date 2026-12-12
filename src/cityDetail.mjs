@@ -3,7 +3,7 @@
 // Positions and outlines are OSM (data/city_detail.json); the forms are generic, hand-modelled.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { buildSightDetail, sightBuildingKeys, sightKey } from './sightDetail.mjs?v=5'
+import { buildSightDetail, sightBuildingKeys, sightKey } from './sightDetail.mjs?v=6'
 
 function pointInRing([x, y], ring) {
 	let inside = false
@@ -73,15 +73,22 @@ function stoneMaterial(uNight) {
 // build_city_detail) there is a 5 m gate under a lintel between two piers. The Shirvanshahs' Palace
 // enclosure is a plain 5.5 m wall with 3 m openings.
 const WALL = { H: 9, T: 3.2, TR: 4.4, TH: 10.5, GW: 5, GH: 5.5, every: 28 }
-function wallLayout(walls, gates, proj) {
-	const G = (gates || []).map(([lon, lat]) => proj(lon, lat))
+// The Double Gates (Qoşa Qala Qapısı, 1877): two round towers ~28.6 m apart (their bumps in the OSM
+// outline, aerial imagery), between them a taller crenellated portal pierced by two pointed arches
+const PORTAL = { half: 14.3, R: 3.6, TH: 13, H: 11, AW: 4.6, AH: 7, AX: 3.6 }
+function wallLayout(walls, gates, proj, sights) {
+	const portals = (sights || []).filter(s => s.style === 'gate-towers').map(s => proj(...s.at))
+	// a street gate at a portal is the portal's own passage
+	const G = (gates || []).map(([lon, lat]) => proj(lon, lat)).filter(([x, z]) => !portals.some(([px, pz]) => Math.hypot(x - px, z - pz) < PORTAL.half + 2))
+		.map(([x, z]) => [x, z, null]).concat(portals.map(([x, z]) => [x, z, 'portal']))
 	const pieces = [], bastions = [], gatehouses = []
-	for (const { k, p } of walls) {
+	for (const { k, p, c } of walls) {
 		const fortress = k === 'fortress'
-		const T = fortress ? WALL.T : 1.4, H = fortress ? WALL.H : 5.5, GW = fortress ? WALL.GW : 3
+		const T = fortress ? WALL.T : 1.4, H = fortress ? WALL.H : 5.5
+		const gw = kind => kind === 'portal' ? PORTAL.half * 2 : fortress ? WALL.GW : 3
 		const P = p.map(([lon, lat]) => proj(lon, lat))
 		const closed = p.length > 2 && p[0][0] === p.at(-1)[0] && p[0][1] === p.at(-1)[1]
-		const C = centroid(closed ? P.slice(0, -1) : P)
+		const C = c ? proj(...c) : centroid(closed ? P.slice(0, -1) : P)
 		let since = WALL.every / 2
 		for (let i = 0; i < P.length - 1; i++) {
 			const [x0, z0] = P[i], [x1, z1] = P[i + 1]
@@ -93,20 +100,24 @@ function wallLayout(walls, gates, proj) {
 			if ((mx + nx - C[0]) ** 2 + (mz + nz - C[1]) ** 2 < (mx - C[0]) ** 2 + (mz - C[1]) ** 2) { nx = -nx; nz = -nz }
 			const at = s => [x0 + ux * s, z0 + uz * s]
 			// gates on this segment, as distances along it
-			const gs = G.map(([gx, gz]) => {
-				const s = (gx - x0) * ux + (gz - z0) * uz, d = Math.abs((gx - x0) * uz - (gz - z0) * ux)
-				return s > -GW / 2 && s < L + GW / 2 && d < 4 ? s : null
-			}).filter(s => s !== null).sort((a, b) => a - b)
+			const gs = G.map(([gx, gz, kind]) => {
+				const s = (gx - x0) * ux + (gz - z0) * uz, d = Math.abs((gx - x0) * uz - (gz - z0) * ux), W = gw(kind)
+				if (s > -W / 2 && s < L + W / 2 && d < 4) return { s, kind, W, gx, gz }
+				// a portal also swallows the short wiggles of the outline round its towers
+				if (kind && Math.hypot((x0 + x1) / 2 - gx, (z0 + z1) / 2 - gz) < W / 2 + 1) return { s: L / 2, kind: 'swallow', W: 2 * L + 2 }
+				return null
+			}).filter(Boolean).sort((a, b) => a.s - b.s)
 			let s0 = 0, ext0 = true
 			const seg = (a, b, e0, e1) => {
 				if (b - a < 0.3) return
 				pieces.push({ a: at(a), b: at(b), ux, uz, nx, nz, T, H, fortress, e0, e1 })
 			}
-			for (const g of gs) {
-				seg(s0, g - GW / 2, ext0, false)
-				const [gx, gz] = at(Math.min(Math.max(g, 0), L))
-				if (!gatehouses.some(h => Math.hypot(h.x - gx, h.z - gz) < 4)) gatehouses.push({ x: gx, z: gz, ux, uz, nx, nz, T, H, GW, fortress })
-				s0 = Math.max(s0, g + GW / 2); ext0 = false
+			for (const { s: g, kind, W, gx: px, gz: pz } of gs) {
+				seg(s0, g - W / 2, ext0, false)
+				const [gx, gz] = kind ? [px, pz] : at(Math.min(Math.max(g, 0), L))
+				if (kind !== 'swallow' && !gatehouses.some(h => Math.hypot(h.x - gx, h.z - gz) < (kind ? W / 2 : 4)))
+					gatehouses.push({ x: gx, z: gz, ux, uz, nx, nz, T, H, GW: W, fortress, kind })
+				s0 = Math.max(s0, g + W / 2); ext0 = false
 			}
 			seg(s0, L, ext0, true)
 			if (!fortress) continue
@@ -114,7 +125,7 @@ function wallLayout(walls, gates, proj) {
 			let last = -since
 			for (let s = last + WALL.every; s < L; s += WALL.every) {
 				last = s
-				if (gs.some(g => Math.abs(g - s) < GW / 2 + WALL.TR + 1)) continue
+				if (gs.some(g => Math.abs(g.s - s) < g.W / 2 + WALL.TR + 1)) continue
 				const [bx, bz] = at(s)
 				bastions.push({ x: bx, z: bz, nx, nz })
 			}
@@ -124,9 +135,32 @@ function wallLayout(walls, gates, proj) {
 	return { pieces, bastions, gatehouses }
 }
 
-function buildWalls(walls, gates, proj, uNight) {
-	const { pieces, bastions, gatehouses } = wallLayout(walls, gates, proj)
-	const parts = []
+// a pointed (two-centred) arch, as a THREE.Path opening at x = cx, w wide, h high
+function pointedArch(path, cx, w, h) {
+	const sp = h - w * 0.55
+	path.moveTo(cx - w / 2, 0); path.lineTo(cx + w / 2, 0); path.lineTo(cx + w / 2, sp)
+	path.quadraticCurveTo(cx + w / 2, h - w * 0.12, cx, h); path.quadraticCurveTo(cx - w / 2, h - w * 0.12, cx - w / 2, sp)
+	path.lineTo(cx - w / 2, 0)
+	return path
+}
+// a slab in the wall's plane (x along the wall, y up) with pointed arches cut through, d thick
+function archedSlab(x0, x1, h, d, arches) {
+	const shape = new THREE.Shape([new THREE.Vector2(x0, 0), new THREE.Vector2(x1, 0), new THREE.Vector2(x1, h), new THREE.Vector2(x0, h)])
+	for (const [cx, w, ah] of arches) shape.holes.push(pointedArch(new THREE.Path(), cx, w, ah))
+	return new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false, curveSegments: 6 }).translate(0, 0, -d / 2)
+}
+
+// The wall stands on the ground as one piece per segment, bastion or gate: each gets the lowest ground
+// under it as its base (aTBase, see rebase), not the per-vertex footprint bases the rest of the city
+// detail takes, which tilted pieces that touch a house at one end.
+function buildWalls(walls, gates, proj, uNight, sights) {
+	const { pieces, bastions, gatehouses } = wallLayout(walls, gates, proj, sights)
+	const parts = [], feet = []
+	let tagged = 0
+	const footing = pts => { // close a group: the parts added since the last call stand on pts
+		for (; tagged < parts.length; tagged++) parts[tagged].userData.group = feet.length
+		feet.push(pts)
+	}
 	const merlonsAlong = (x0, z0, x1, z1, y, ox, oz) => {
 		const L = Math.hypot(x1 - x0, z1 - z0), n = Math.floor(L / 2.4), ang = -Math.atan2(z1 - z0, x1 - x0)
 		for (let k = 0; k < n; k++) {
@@ -140,13 +174,18 @@ function buildWalls(walls, gates, proj, uNight) {
 		const b = [w.b[0] + (w.e1 ? w.ux * w.T / 4 : 0), w.b[1] + (w.e1 ? w.uz * w.T / 4 : 0)]
 		const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = -Math.atan2(w.uz, w.ux)
 		const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2
+		const foot = []
+		for (let k = 0, n = Math.max(1, Math.ceil(L / 3)); k <= n; k++) foot.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n])
 		if (!w.fortress) {
 			parts.push(place(new THREE.BoxGeometry(L, w.H, w.T), mx, w.H / 2, mz, ang))
 			parts.push(place(new THREE.BoxGeometry(L + 0.3, 0.35, w.T + 0.4), mx, w.H + 0.15, mz, ang))
+			footing(foot)
 			continue
 		}
-		parts.push(place(new THREE.BoxGeometry(L, w.H, w.T), mx, w.H / 2, mz, ang))
+		// the curtain reaches 1.5 m below its base, so it meets ground that rises along it
+		parts.push(place(new THREE.BoxGeometry(L, w.H + 1.5, w.T), mx, (w.H - 1.5) / 2, mz, ang))
 		merlonsAlong(a[0], a[1], b[0], b[1], w.H, w.nx * (w.T / 2 - 0.4), w.nz * (w.T / 2 - 0.4))
+		footing(foot)
 	}
 	const { TR, TH } = WALL
 	for (const { x, z, nx, nz } of bastions) {
@@ -156,9 +195,11 @@ function buildWalls(walls, gates, proj, uNight) {
 			const a = phi - Math.PI / 2 + ((k + 0.5) / 7) * Math.PI
 			parts.push(place(new THREE.BoxGeometry(1.2, 1.3, 0.7), x + Math.sin(a) * (TR - 0.35), TH + 0.65, z + Math.cos(a) * (TR - 0.35), a))
 		}
+		footing([[x, z], [x + nx * TR, z + nz * TR]])
 	}
 	for (const g of gatehouses) {
 		if (!g.fortress) continue
+		if (g.kind === 'portal') { portal(g); continue }
 		const ang = -Math.atan2(g.uz, g.ux), half = g.GW / 2
 		// two piers standing proud of the wall, a lintel over the opening, battlements on top
 		for (const sgn of [-1, 1]) {
@@ -169,11 +210,56 @@ function buildWalls(walls, gates, proj, uNight) {
 		parts.push(place(new THREE.BoxGeometry(g.GW + 0.2, lh, g.T), g.x, WALL.GH + lh / 2, g.z, ang))
 		parts.push(place(new THREE.BoxGeometry(g.GW + 0.6, 0.5, g.T + 0.6), g.x, WALL.GH, g.z, ang)) // moulded impost band
 		merlonsAlong(g.x - g.ux * half, g.z - g.uz * half, g.x + g.ux * half, g.z + g.uz * half, g.H, g.nx * (g.T / 2 - 0.4), g.nz * (g.T / 2 - 0.4))
+		footing([[g.x - g.ux * (half + 2.6), g.z - g.uz * (half + 2.6)], [g.x, g.z], [g.x + g.ux * (half + 2.6), g.z + g.uz * (half + 2.6)]])
+	}
+	// the Double Gates: two round towers, between them a taller portal with two pointed arches, each
+	// arch in a shallow frame on the outer face, a cornice and battlements over the whole
+	function portal(g) {
+		const { half, R, TH: PT, H: PH, AW, AH, AX } = PORTAL
+		const ang = -Math.atan2(g.uz, g.ux), T = g.T + 0.8, x1 = half - R * 0.5
+		const at = (u, n = 0) => [g.x + g.ux * u + g.nx * n, g.z + g.uz * u + g.nz * n]
+		const arches = [[-AX, AW, AH], [AX, AW, AH]]
+		parts.push(place(archedSlab(-x1, x1, PH, T, arches), g.x, 0, g.z, ang))
+		for (const [cx] of arches) { // the frames, standing proud of the outer face
+			const [fx, fz] = at(0, T / 2 + 0.2)
+			parts.push(place(archedSlab(cx - AW / 2 - 0.8, cx + AW / 2 + 0.8, AH + 1.2, 0.4, [[cx, AW, AH]]), fx, 0, fz, ang))
+		}
+		parts.push(place(new THREE.BoxGeometry(2 * x1 + 0.4, 0.5, T + 0.6), g.x, PH + 0.25, g.z, ang)) // cornice
+		const [m0x, m0z] = at(-x1), [m1x, m1z] = at(x1)
+		merlonsAlong(m0x, m0z, m1x, m1z, PH + 0.5, g.nx * (T / 2 - 0.4), g.nz * (T / 2 - 0.4))
+		merlonsAlong(m0x, m0z, m1x, m1z, PH + 0.5, -g.nx * (T / 2 - 0.4), -g.nz * (T / 2 - 0.4))
+		const foot = [at(-x1), at(0), at(x1)]
+		for (const sgn of [-1, 1]) {
+			const [tx, tz] = at(sgn * half, 0.6)
+			parts.push(place(new THREE.CylinderGeometry(R, R * 1.1, PT + 1.5, 20), tx, (PT - 1.5) / 2, tz))
+			parts.push(place(new THREE.CylinderGeometry(R + 0.45, R, 0.9, 20), tx, PT + 0.45, tz)) // corbelled parapet
+			for (let k = 0; k < 10; k++) {
+				const a = k / 10 * Math.PI * 2
+				parts.push(place(new THREE.BoxGeometry(1.2, 1.3, 0.7), tx + Math.sin(a) * (R + 0.1), PT + 1.55, tz + Math.cos(a) * (R + 0.1), a))
+			}
+			foot.push([tx, tz])
+		}
+		footing(foot)
 	}
 	if (!parts.length) return null
-	const m = new THREE.Mesh(merge(parts), stoneMaterial(uNight))
+	// merge, carrying each part's group as a vertex attribute for rebase
+	const flat = parts.map(p => {
+		const grp = p.userData.group
+		p.deleteAttribute('uv'); const q = p.index ? p.toNonIndexed() : p
+		q.setAttribute('aGroup', new THREE.BufferAttribute(new Float32Array(q.attributes.position.count).fill(grp), 1))
+		return q
+	})
+	const m = new THREE.Mesh(mergeGeometries(flat), stoneMaterial(uNight))
 	m.castShadow = true; m.receiveShadow = true
+	m.userData.feet = feet
 	return m
+}
+// one base per wall group: the lowest ground under its footing
+function rebaseWalls(m, ground) {
+	const base = m.userData.feet.map(pts => Math.min(...pts.map(([x, z]) => ground(x, z))))
+	const g = m.geometry, grp = g.attributes.aGroup.array, a = new Float32Array(grp.length)
+	for (let i = 0; i < grp.length; i++) a[i] = base[grp[i]]
+	g.setAttribute('aTBase', new THREE.BufferAttribute(a, 1))
 }
 
 // ---------- mosques: dome on a drum over the prayer hall, a minaret at the far corner ----------
@@ -451,7 +537,7 @@ function buildBoats(loops, proj, uNight) {
 
 export function buildCityDetail(doc, buildings, proj, uNight, loops) {
 	const group = new THREE.Group()
-	const walls = buildWalls(doc.walls || [], doc.gates, proj, uNight)
+	const walls = buildWalls(doc.walls || [], doc.gates, proj, uNight, doc.sights)
 	if (walls) group.add(walls)
 	const mosques = buildMosques(doc.mosques || [], buildings, proj, uNight)
 	if (mosques) group.add(mosques)
@@ -464,15 +550,36 @@ export function buildCityDetail(doc, buildings, proj, uNight, loops) {
 	// sightseeing stops re-modelled from photos (src/sightDetail.mjs)
 	const sights = buildSightDetail(doc, proj, uNight, stoneMaterial(uNight))
 	group.add(sights.group)
-	return { group, boats: boats.fleet, update: t => { boats.update(t); sights.update() } }
+	// after the page's per-vertex footprint bases (baseFromFootprints), stand the wall pieces level
+	const rebase = ground => { if (walls) rebaseWalls(walls, ground) }
+	return { group, boats: boats.fleet, rebase, update: t => { boats.update(t); sights.update() } }
 }
 
 // is a building replaced by a model here (Carpet Museum, glass pyramids)?
 export function makeDetailFilter(doc) {
 	const rings = [doc.carpet, ...(doc.pyramids || []).map(p => p.r)].filter(Boolean)
 	const sightKeys = sightBuildingKeys(doc)
+	// OSM maps stretches of the fortress wall as thin buildings along it (one spans the Double Gates):
+	// the wall model stands there instead. Thin = area under 1.5 m per metre of outline.
+	const M = 111320 * Math.cos(40.37 * Math.PI / 180), N = 110540
+	const wall = (doc.walls || []).filter(w => w.k === 'fortress').map(w => w.p.map(([lon, lat]) => [lon * M, lat * N]))
+	const wallStrip = r => {
+		if (!wall.length) return false
+		const Q = r.map(([lon, lat]) => [lon * M, lat * N])
+		let A = 0, L = 0
+		for (let i = 0; i + 1 < Q.length; i++) { A += Q[i][0] * Q[i + 1][1] - Q[i + 1][0] * Q[i][1]; L += Math.hypot(Q[i + 1][0] - Q[i][0], Q[i + 1][1] - Q[i][1]) }
+		if (!L || Math.abs(A) / 2 / L > 1.5) return false
+		const near = (x, z) => wall.some(P => P.some((p, i) => {
+			if (i + 1 === P.length) return false
+			const [x1, z1] = p, dx = P[i + 1][0] - x1, dz = P[i + 1][1] - z1, L2 = dx * dx + dz * dz || 1
+			const t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / L2))
+			return Math.hypot(x - x1 - dx * t, z - z1 - dz * t) < 4
+		}))
+		return Q.filter(([x, z]) => near(x, z)).length >= Q.length / 2
+	}
 	return b => {
 		if (sightKeys.has(sightKey(b))) return true
+		if (Math.abs(b.r[0][0] - 49.835) < 0.006 && Math.abs(b.r[0][1] - 40.367) < 0.006 && wallStrip(b.r)) return true
 		if (doc.carpet && sharesEdges(b, doc.carpet)) return true
 		const c = centroid(openRing(b.r)); return rings.some(r => pointInRing(c, r))
 	}
@@ -493,7 +600,7 @@ export function walkColliders(doc, buildings, proj) {
 		out.push({ P: r.map(pr), holes: (b.i || []).map(h => openRing(h).map(pr)), bottom: b.mh || b.foot || 0, top: b.h, base: b.base })
 	}
 	const rect = (a, b, nx, nz, t) => [[a[0] + nx * t, a[1] + nz * t], [b[0] + nx * t, b[1] + nz * t], [b[0] - nx * t, b[1] - nz * t], [a[0] - nx * t, a[1] - nz * t]]
-	const { pieces, bastions, gatehouses } = wallLayout(doc.walls || [], doc.gates, proj)
+	const { pieces, bastions, gatehouses } = wallLayout(doc.walls || [], doc.gates, proj, doc.sights)
 	for (const w of pieces) out.push({ P: rect(w.a, w.b, w.nx, w.nz, w.T / 2), holes: [], bottom: 0, top: w.H + (w.fortress ? 1.4 : 0.35) })
 	for (const { x, z, nx, nz } of bastions) {
 		const phi = Math.atan2(nx, nz), P = []
@@ -503,7 +610,17 @@ export function walkColliders(doc, buildings, proj) {
 	for (const g of gatehouses) {
 		const half = g.GW / 2
 		const a = [g.x - g.ux * half, g.z - g.uz * half], b = [g.x + g.ux * half, g.z + g.uz * half]
-		if (g.fortress) {
+		if (g.kind === 'portal') { // the piers between and beside the arches, the attic over them, the towers
+			const { R, H: PH, AW, AH, AX } = PORTAL, x1 = half - R * 0.5, T = g.T + 0.8
+			const at = u => [g.x + g.ux * u, g.z + g.uz * u]
+			for (const [u0, u1] of [[-x1, -AX - AW / 2], [-AX + AW / 2, AX - AW / 2], [AX + AW / 2, x1]]) out.push({ P: rect(at(u0), at(u1), g.nx, g.nz, T / 2), holes: [], bottom: 0, top: PH + 1.8 })
+			out.push({ P: rect(at(-x1), at(x1), g.nx, g.nz, T / 2), holes: [], bottom: AH - 0.2, top: PH + 1.8 })
+			for (const sgn of [-1, 1]) {
+				const [cx, cz] = at(sgn * half), P = []
+				for (let k = 0; k < 10; k++) { const t = k / 10 * Math.PI * 2; P.push([cx + g.nx * 0.6 + Math.sin(t) * (R + 0.5), cz + g.nz * 0.6 + Math.cos(t) * (R + 0.5)]) }
+				out.push({ P, holes: [], bottom: 0, top: PORTAL.TH + 2.2 })
+			}
+		} else if (g.fortress) {
 			out.push({ P: rect(a, b, g.nx, g.nz, g.T / 2), holes: [], bottom: WALL.GH - 0.25, top: g.H + 1.4 }) // lintel: walk under it
 			for (const sgn of [-1, 1]) {
 				const c = [g.x + g.ux * sgn * (half + 1.3), g.z + g.uz * sgn * (half + 1.3)]

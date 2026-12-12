@@ -12,6 +12,22 @@ const inBB = ([lon, lat]) => lat > BB.s && lat < BB.n && lon > BB.w && lon < BB.
 const centroid = r => { const n = r.length - (r.length > 1 && r[0][0] === r.at(-1)[0] && r[0][1] === r.at(-1)[1] ? 1 : 0); return r.slice(0, n).reduce((a, p) => [a[0] + p[0] / n, a[1] + p[1] / n], [0, 0]) }
 const outer = g => g.type === 'Polygon' ? g.coordinates[0] : g.type === 'MultiPolygon' ? g.coordinates[0][0] : null
 
+// The outline follows the whole medieval circuit, but only the north and west walls still stand: the
+// seaward south and east walls came down in the 19th century, and the Maiden Tower now stands in the
+// open. Keep the arc between the two ends of the surviving wall (aerial imagery): the north-east
+// corner past the Double Gates, and the south-west corner below the Old City's lower gate. The
+// centroid of the whole circuit stays with the arc, so the renderer still knows which side is outside.
+const WALL_ENDS = [[49.836804, 40.368772], [49.832644, 40.364289]], MAIDEN = [49.83716, 40.36613]
+function survivingWall(ring) {
+	const R = ring.length > 1 && ring[0][0] === ring.at(-1)[0] && ring[0][1] === ring.at(-1)[1] ? ring.slice(0, -1) : ring
+	const near = q => R.reduce((b, p, i) => (Math.hypot(p[0] - q[0], p[1] - q[1]) < Math.hypot(R[b][0] - q[0], R[b][1] - q[1]) ? i : b), 0)
+	const [a, b] = WALL_ENDS.map(near), m = near(MAIDEN)
+	const arc = (i, j) => { const out = []; for (let k = i; ; k = (k + 1) % R.length) { out.push(R[k]); if (k === j) return out } }
+	const c = centroid(R).map(r6)
+	// of the two arcs between the ends, keep the one away from the Maiden Tower
+	const ab = arc(a, b), keep = ab.some(p => p === R[m]) ? arc(b, a) : ab
+	return { k: 'fortress', p: keep, c }
+}
 const walls = [], mosques = [], pyramids = [], seen = new Set()
 let carpet = null
 for (const f of JSON.parse(fs.readFileSync(inp)).features) {
@@ -21,7 +37,7 @@ for (const f of JSON.parse(fs.readFileSync(inp)).features) {
 	if (t.barrier === 'city_wall' || oldCity) {
 		// k: 'fortress' = the Old City's outer wall with bastions; 'enclosure' = a plain inner wall
 		// (the Shirvanshahs' Palace is the one barrier=city_wall in town)
-		if (oldCity && outer(g)) { walls.push({ k: 'fortress', p: outer(g).map(p => p.map(r6)) }); continue }
+		if (oldCity && outer(g)) { walls.push(survivingWall(outer(g).map(p => p.map(r6)))); continue }
 		// closed walls come out both as a line and as an area: keep the line
 		if (g.type === 'LineString' && g.coordinates.some(inBB)) walls.push({ k: 'enclosure', p: g.coordinates.map(p => p.map(r6)) })
 		continue

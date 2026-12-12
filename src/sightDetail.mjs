@@ -372,36 +372,6 @@ function fountains(s, proj, parts) {
 	return spots
 }
 
-function gateTowers(s, proj, walls, parts) {
-	// the wall direction at the gate: the nearest fortress wall segment
-	const [gx, gz] = proj(...s.at)
-	let best = null, bd = Infinity
-	for (const w of walls) {
-		if (w.k && w.k !== 'fortress') continue
-		const pts = (w.p || w).map(([lon, lat]) => proj(lon, lat))
-		for (let i = 0; i + 1 < pts.length; i++) {
-			const [x1, z1] = pts[i], [x2, z2] = pts[i + 1], dx = x2 - x1, dz = z2 - z1, L2 = dx * dx + dz * dz || 1
-			const t = Math.max(0, Math.min(1, ((gx - x1) * dx + (gz - z1) * dz) / L2))
-			const d = Math.hypot(gx - x1 - dx * t, gz - z1 - dz * t)
-			if (d < bd) { bd = d; const L = Math.sqrt(L2); best = [dx / L, dz / L] }
-		}
-	}
-	if (!best || bd > 40) return []
-	const out = []
-	for (const k of [-1, 1]) {
-		const x = gx + best[0] * 6.5 * k, z = gz + best[1] * 6.5 * k
-		out.push({ x, z })
-		// round towers standing clear of the 9 m wall, a corbelled parapet and merlons
-		parts.push(paint(place(new THREE.CylinderGeometry(4.2, 4.6, 15, 24), x, 7.5, z), 0xa58a63))
-		parts.push(paint(place(new THREE.CylinderGeometry(4.8, 4.2, 1.2, 24), x, 15.6, z), 0xa58a63))
-		for (let m = 0; m < 12; m++) {
-			const a = m / 12 * Math.PI * 2
-			parts.push(paint(place(new THREE.BoxGeometry(1.4, 1.5, 0.9), x + Math.cos(a) * 4.4, 16.9, z + Math.sin(a) * 4.4, -a + Math.PI / 2), 0xa58a63))
-		}
-	}
-	return out
-}
-
 // buildings re-modelled here, keyed by their first vertex (for the OSM extrusion filter)
 const key = r => r[0][0].toFixed(6) + ',' + r[0][1].toFixed(6)
 export function sightBuildingKeys(doc) {
@@ -418,7 +388,7 @@ export function buildSightDetail(doc, proj, uNight, stoneMat) {
 		const st = STYLE[s.style]
 		if (s.style === 'stadium') { stadium(s, proj, facades, parts); continue }
 		if (s.style === 'fountains') { jets.push(...fountains(s, proj, parts)); continue }
-		if (s.style === 'gate-towers') { gateTowers(s, proj, doc.walls || [], stone); continue }
+		if (s.style === 'gate-towers') continue // the Double Gates are drawn with the Old City wall (cityDetail.mjs)
 		for (const b of s.b) {
 			const P = openRing(b.r).map(([lon, lat]) => proj(lon, lat))
 			if (s.style === 'pavilion') { flames.push(pavilion(P, parts)); continue }
