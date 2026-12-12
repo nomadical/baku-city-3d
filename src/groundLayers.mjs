@@ -123,7 +123,13 @@ export function buildTrees(t, keep = () => true) {
 		const i = pts[j]
 		// the model: crown radius 3.2 m, 9.8 m tall; OSM trees of unknown size get a random one
 		let kx, ky
-		if (t.h[i]) { kx = Math.min(Math.max(t.r[i] * 1.15, 1.4), 7.5) / 3.2; ky = Math.min(Math.max(t.h[i], 3), 28) / 9.8 }
+		// canopy area overstates a crown in groves and hedges: its radius is capped by the height (a 6 m
+		// tree reaches 3.9 m), and the crown stays at least half as tall as it is wide
+		if (t.h[i]) {
+			const h = Math.min(Math.max(t.h[i], 3), 28)
+			kx = Math.min(Math.max(t.r[i] * 1.15, 1.4), 0.45 * h + 1.2, 7.5) / 3.2
+			ky = Math.max(h / 9.8, kx * 3.2 * 0.55 / 3.8)
+		}
 		else { kx = 0.65 + rnd() * 0.7; ky = kx * (0.85 + rnd() * 0.3) }
 		q.setFromAxisAngle(up, rnd() * Math.PI * 2)
 		m.compose(v.set(t.x[i], 0, t.z[i]), q, s.set(kx, ky, kx))
