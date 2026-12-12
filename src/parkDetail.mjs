@@ -106,7 +106,7 @@ function obb(P) {
 }
 const SURF = { soccer: 0x3f7f3a, football: 0x3f7f3a, futsal: 0x3c6e8f, tennis: 0x9e4a32, basketball: 0x8a5a3c, volleyball: 0xb07c45, multi: 0x456b8a, chess: 0x8f8a80, skateboard: 0x8f8a80 }
 
-export function buildParkDetail(doc, { paths, roads, proj, hwOf, ground, avoid = () => false }) {
+export function buildParkDetail(doc, { paths, roads, proj, hwOf, ground, green = [], sea = null, avoid = () => false }) {
 	const P2 = ([lon, lat]) => proj(lon, lat)
 	// parks (leisure=park/garden) in a grid for "is this point in a park"
 	const parkGrid = new Grid(100)
@@ -123,10 +123,11 @@ export function buildParkDetail(doc, { paths, roads, proj, hwOf, ground, avoid =
 	const pathQ = paths.map(p => p.p.map(P2))
 	pathQ.forEach((Q, i) => segs(Q, paths[i].s ? 1.6 : PATH_HW, i))
 	for (const r of roads) segs(r.p.map(P2), hwOf(r) + 0.6, -1)
-	const areas = [...doc.play, ...doc.gyms, ...doc.pitches.map(p => p.r)].map(r => r.slice(0, -1).map(P2))
+	const areas = [...doc.play, ...doc.gyms, ...doc.pitches.map(p => p.r), ...(doc.ponds || [])].map(r => r.slice(0, -1).map(P2))
 	const areaGrid = new Grid(50)
 	for (const A of areas) { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of A) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z) } areaGrid.add(x0, z0, x1, z1, A) }
-	const clear = (x, z, own) => !block.any(x, z, 3, s => s.tag !== own && segDist(x, z, s.a, s.b) < s.hw + 0.35) && !areaGrid.any(x, z, 0, A => inRing([x, z], A)) && !avoid(x, z)
+	// own: the path a spot belongs to (it may stand by that one); 'promenade': paths don't count, only streets
+	const clear = (x, z, own) => !block.any(x, z, 3, s => s.tag !== own && !(own === 'promenade' && s.tag >= 0) && segDist(x, z, s.a, s.b) < s.hw + 0.35) && !areaGrid.any(x, z, 0, A => inRing([x, z], A)) && !avoid(x, z)
 
 	// ---- furniture spots: [x, z, heading] ----
 	const lamps = [], benches = [], bins = [], posts = []
@@ -148,6 +149,43 @@ export function buildParkDetail(doc, { paths, roads, proj, hwOf, ground, avoid =
 	}
 	for (const p of doc.bins) { const [x, z] = P2(p); bins.push([x, z, 0]) }
 	for (const p of doc.water) { const [x, z] = P2(p); posts.push([x, z, hash(x, z) * 6.28]) }
+	// parks paved between their lawns (the Seaside Boulevard, green.json k 3): benches only along a lawn's
+	// edge there, backs to the grass; and a seafront row along the coast, facing the water
+	const paved = new Grid(100), lawns = new Grid(30)
+	const bbox = R => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of R) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z) } return [x0, z0, x1, z1] }
+	const pavedRings = green.filter(p => p.k === 3).map(p => p.r.slice(0, -1).map(P2))
+	for (const R of pavedRings) paved.add(...bbox(R), R)
+	const inPaved = (x, z) => paved.any(x, z, 0, R => inRing([x, z], R))
+	for (const p of green) {
+		if (p.k !== 0) continue
+		const R = p.r.slice(0, -1).map(P2)
+		if (R.length < 3 || !inPaved(R[0][0], R[0][1])) continue
+		const [x0, z0, x1, z1] = bbox(R)
+		for (let i = 0; i < R.length; i++) lawns.add(Math.min(R[i][0], R[(i + 1) % R.length][0]) - 3, Math.min(R[i][1], R[(i + 1) % R.length][1]) - 3, Math.max(R[i][0], R[(i + 1) % R.length][0]) + 3, Math.max(R[i][1], R[(i + 1) % R.length][1]) + 3, { a: R[i], b: R[(i + 1) % R.length], R })
+	}
+	const byLawn = (x, z) => lawns.any(x, z, 3, e => segDist(x, z, e.a, e.b) < 1.6) && !lawns.any(x, z, 3, e => inRing([x, z], e.R))
+	if (sea && pavedRings.length) {
+		const S = sea.map(P2), inSea = (x, z) => inRing([x, z], S), near = (x, z) => paved.any(x, z, 45, R => inRing([x, z], R) || R.some(([px, pz]) => Math.hypot(px - x, pz - z) < 45))
+		let dl = 0, db = 6
+		for (let i = 1; i < S.length; i++) {
+			const a = S[i - 1], b = S[i], L = Math.hypot(b[0] - a[0], b[1] - a[1])
+			if (L < 1e-6) continue
+			const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2
+			if (L > 400 || !paved.any(mx, mz, 60, () => true) || !near(mx, mz)) { dl = 0; db = 6; continue }
+			const tx = (b[0] - a[0]) / L, tz = (b[1] - a[1]) / L
+			// inland: the side whose point 6 m off is not in the sea
+			const side = inSea(mx - tz * 6, mz + tx * 6) ? -1 : 1, nx = -tz * side, nz = tx * side
+			for (; dl < L; dl += 24) {
+				const x = a[0] + tx * dl + nx * 3.5, z = a[1] + tz * dl + nz * 3.5
+				if (near(x, z) && clear(x, z, 'promenade') && !inSea(x, z)) lamps.push([x, z, 0])
+			}
+			for (; db < L; db += 12) {
+				const x = a[0] + tx * db + nx * 6.5, z = a[1] + tz * db + nz * 6.5
+				if (near(x, z) && clear(x, z, 'promenade') && !inSea(x, z)) benches.push([x, z, Math.atan2(-nx, -nz)])
+			}
+			dl -= L; db -= L
+		}
+	}
 	// procedural: along footpaths in parks (not steps or bridges), where OSM maps no lamps / benches nearby
 	pathQ.forEach((Q, pi) => {
 		const path = paths[pi]
@@ -167,6 +205,7 @@ export function buildParkDetail(doc, { paths, roads, proj, hwOf, ground, avoid =
 				const side = nb % 4 < 2 ? 1 : -1, [x, z] = at(db, side * (PATH_HW + 0.75))
 				if (Math.abs(((db % LAMP_GAP) + LAMP_GAP) % LAMP_GAP - LAMP_GAP / 2) > LAMP_GAP / 2 - 2.5) continue // not at a lamp
 				if (hash(x, z) < 0.25 || !inPark(x, z) || mappedB.any(x, z, 12, () => true) || !clear(x, z, pi)) continue
+				if (inPaved(x, z) && !byLawn(x, z)) continue
 				const h = Math.atan2(-side * -tz, -side * tx) // local +z toward the path
 				benches.push([x, z, h])
 				if (nb % 3 === 0) { const [bx, bz] = at(db + 1.4, side * (PATH_HW + 0.5)); if (clear(bx, bz, pi)) bins.push([bx, bz, 0]) }
@@ -292,6 +331,31 @@ export function buildParkDetail(doc, { paths, roads, proj, hwOf, ground, avoid =
 			const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2
 			place([[box(0.7, 0.9, L + 0.3), hedgeCol]], mx, mz, Math.atan2(b[0] - a[0], b[1] - a[1]))
 		}
+	}
+	// ponds: still water, level at the lowest ground on the shore (the banks rise round it)
+	const pondGeo = []
+	for (const r of doc.ponds || []) {
+		const R = r.slice(0, -1).map(P2)
+		if (R.length < 3) continue
+		const tri = earcut(R.flat()), pos = []
+		let base = Infinity
+		for (const [x, z] of R) base = Math.min(base, ground(x, z))
+		for (let i = 0; i < tri.length; i += 3) {
+			let [a, b, c] = [R[tri[i]], R[tri[i + 1]], R[tri[i + 2]]]
+			if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0) [b, c] = [c, b]
+			pos.push(a[0], 0.2, a[1], b[0], 0.2, b[1], c[0], 0.2, c[1])
+		}
+		const g = new THREE.BufferGeometry()
+		g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+		g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3))
+		g.setAttribute('aTBase', new THREE.BufferAttribute(new Float32Array(pos.length / 3).fill(base), 1))
+		pondGeo.push(g)
+	}
+	if (pondGeo.length) {
+		const ponds = new THREE.Mesh(mergeGeometries(pondGeo), new THREE.MeshStandardMaterial({ color: 0x2c5f6e, roughness: 0.18, metalness: 0.25, envMapIntensity: 0.7 }))
+		ponds.receiveShadow = true
+		terrainMode(ponds, 'base')
+		group.add(ponds)
 	}
 	const surfaces = surf.length ? new THREE.Mesh(mergeGeometries(surf), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, envMapIntensity: 0.3 })) : null
 	if (surfaces) { surfaces.receiveShadow = true; group.add(surfaces) }

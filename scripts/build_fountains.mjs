@@ -19,9 +19,9 @@ if (extraPath) {
 	for (const p of ex.points || []) points.push([...p.at.map(r6), p.r])
 	for (const q of ex.circles || []) {
 		const ring = []
-		for (let i = 0; i <= 32; i++) { const a = (i % 32) / 32 * Math.PI * 2; ring.push([r6(q.at[0] + Math.cos(a) * q.r / KX), r6(q.at[1] + Math.sin(a) * q.r / KY)]) }
+		for (let i = 0; i <= 48; i++) { const a = (i % 48) / 48 * Math.PI * 2, r = q.lobes ? q.r * (0.75 + 0.25 * Math.cos(q.lobes * a)) : q.r; ring.push([r6(q.at[0] + Math.cos(a) * r / KX), r6(q.at[1] + Math.sin(a) * r / KY)]) }
 		basins.push({ r: ring })
-		for (let i = 0; i < (q.jets || 0); i++) { const a = (i + 0.5) / q.jets * Math.PI * 2; points.push([r6(q.at[0] + Math.cos(a) * q.r * 0.7 / KX), r6(q.at[1] + Math.sin(a) * q.r * 0.7 / KY), 0, 1.6]) }
+		for (let i = 0; i < (q.jets || 0); i++) { const a = (q.lobes ? i : i + 0.5) / q.jets * Math.PI * 2; points.push([r6(q.at[0] + Math.cos(a) * q.r * 0.7 / KX), r6(q.at[1] + Math.sin(a) * q.r * 0.7 / KY), 0, 1.6]) }
 	}
 	for (const q of ex.rects || []) {
 		const a = (q.rot || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), ring = []

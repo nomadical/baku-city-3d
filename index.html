@@ -283,7 +283,7 @@
 		import { fitTrees } from './src/treeFit.mjs?v=1'
 		import { buildFountains } from './src/fountains.mjs?v=4'
 		import { buildMonuments } from './src/monuments.mjs?v=3'
-		import { buildParkDetail } from './src/parkDetail.mjs?v=1'
+		import { buildParkDetail } from './src/parkDetail.mjs?v=2'
 		import { buildBusModel } from './src/busModel.mjs?v=1'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=9'
@@ -493,7 +493,7 @@
 
 		// --- load data, build geometry ---
 		// GlobalBuildingAtlas houses OSM lacks (optional): fetched alongside, built after the city is on screen
-		const parkDetailReq = fetch('./data/park_detail.json?v=2').then(r => r.ok ? r.json() : null).catch(() => null)
+		const parkDetailReq = fetch('./data/park_detail.json?v=3').then(r => r.ok ? r.json() : null).catch(() => null)
 		const monumentsReq = fetch('./data/monuments.json?v=3').then(r => r.ok ? r.json() : {}).catch(() => ({}))
 		const terrainReq = loadTerrain(new URLSearchParams(location.search).has('flat') ? null : './data/terrain') // ?flat: the old flat city, for comparison
 		// the GBA houses: downloaded, parsed and built into tiles by a worker (gbaWorker.mjs), started now
@@ -744,7 +744,7 @@
 		}
 		// lamp posts, benches and bins along the park paths; playgrounds, pitches, outdoor gyms, hedges
 		const parkDetailDoc = await parkDetailReq
-		const parkDetail = parkDetailDoc ? buildParkDetail(parkDetailDoc, { paths: roadsDoc.paths, roads: roadsDoc.roads, proj, hwOf, ground, avoid: nearMonument }) : null
+		const parkDetail = parkDetailDoc ? buildParkDetail(parkDetailDoc, { green: greenDoc.parks, sea: waterDoc.sea, paths: roadsDoc.paths, roads: roadsDoc.roads, proj, hwOf, ground, avoid: nearMonument }) : null
 		if (parkDetail) scene.add(parkDetail.group)
 		// real trees: crowns from the Meta / WRI canopy height map and OSM's mapped trees (scripts/build_trees.mjs)
 		// crowns moved off the carriageways and trimmed at the walls (src/treeFit.mjs)
@@ -764,7 +764,7 @@
 		const parkedCars = buildParkedCars(parkedCarSpots(roadsDoc, proj, { centre: CENTRE, reach: SMALL ? 3500 : 9000, elev }))
 		scene.add(parkedCars.mesh)
 		// fountains from OSM (Fountains Square has its own, modelled from photos)
-		const fountains = buildFountains(await fetch('./data/fountains.json?v=4').then(r => r.ok ? r.json() : {}).catch(() => ({})), proj,
+		const fountains = buildFountains(await fetch('./data/fountains.json?v=5').then(r => r.ok ? r.json() : {}).catch(() => ({})), proj,
 			{ exclude: (detailDoc.sights || []).filter(s => s.style === 'fountains').map(s => s.ring) })
 		scene.add(fountains.group)
 		// rooftop clutter (AC units, stair housings, water tanks); landmark models keep clean roofs

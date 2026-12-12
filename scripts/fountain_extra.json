@@ -1,5 +1,5 @@
 {
-	"note": "fountains OSM lacks, traced from Esri World Imagery z19 (reference only). Points: round basins of radius r (m); rects: w x d m basins turned rot degrees, jets false for still pools. Circles: a round basin of radius r with `jets` jets in a ring at 0.7 r (a statue stands in the middle).",
+	"note": "fountains OSM lacks, traced from Esri World Imagery z19 (reference only). Points: round basins of radius r (m); rects: w x d m basins turned rot degrees, jets false for still pools. Circles: a round basin of radius r with `jets` jets in a ring at 0.7 r (a statue stands in the middle). lobes: a lobed outline (r * (0.75 + 0.25 cos(lobes * angle))).",
 	"points": [
 		{
 			"where": "Mərkəzi Park, plaza over Ziya Bünyadov avenue (west)",
@@ -16,6 +16,14 @@
 				40.374357
 			],
 			"r": 3.9
+		},
+		{
+			"where": "Governor's (Philharmonic) Garden, round fountain on the central terrace",
+			"at": [
+				49.832382,
+				40.36306
+			],
+			"r": 4.5
 		}
 	],
 	"rects": [
@@ -29,6 +37,26 @@
 			"d": 17,
 			"rot": 0,
 			"jets": false
+		},
+		{
+			"where": "Zivarbey Ahmadbeyov park, the cascade pool behind the statue",
+			"at": [
+				49.830039,
+				40.379585
+			],
+			"w": 8.4,
+			"d": 27,
+			"rot": 0
+		},
+		{
+			"where": "Prezident Parkı, sunken pool",
+			"at": [
+				49.829594,
+				40.364813
+			],
+			"w": 11,
+			"d": 10,
+			"rot": 15
 		}
 	],
 	"circles": [
@@ -40,6 +68,25 @@
 			],
 			"r": 7.4,
 			"jets": 8
+		},
+		{
+			"where": "Şəlalə Parkı, trefoil fountain at the north end",
+			"at": [
+				49.828031,
+				40.363965
+			],
+			"r": 5.5,
+			"lobes": 3,
+			"jets": 3
+		},
+		{
+			"where": "Şəlalə Parkı, the cascade's pool",
+			"at": [
+				49.827964,
+				40.363243
+			],
+			"r": 7.2,
+			"jets": 4
 		}
 	]
 }
