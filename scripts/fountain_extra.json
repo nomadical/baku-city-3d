@@ -1,0 +1,10 @@
+{
+	"note": "fountains OSM lacks, traced from Esri World Imagery z19 (reference only). Points: round basins of radius r (m); rects: w x d m basins turned rot degrees, jets false for still pools.",
+	"points": [
+		{ "where": "Mərkəzi Park, plaza over Ziya Bünyadov avenue (west)", "at": [49.827909, 40.374585], "r": 3.9 },
+		{ "where": "Mərkəzi Park, plaza over Ziya Bünyadov avenue (east)", "at": [49.828268, 40.374357], "r": 3.9 }
+	],
+	"rects": [
+		{ "where": "Mərkəzi Park, reflecting pool in the parterre", "at": [49.828466, 40.373168], "w": 17, "d": 17, "rot": 0, "jets": false }
+	]
+}

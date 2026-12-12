@@ -281,7 +281,8 @@
 		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=16'
 		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=2'
 		import { fitTrees } from './src/treeFit.mjs?v=1'
-		import { buildFountains } from './src/fountains.mjs?v=2'
+		import { buildFountains } from './src/fountains.mjs?v=3'
+		import { buildMonuments } from './src/monuments.mjs?v=2'
 		import { buildBusModel } from './src/busModel.mjs?v=1'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=9'
@@ -491,6 +492,7 @@
 
 		// --- load data, build geometry ---
 		// GlobalBuildingAtlas houses OSM lacks (optional): fetched alongside, built after the city is on screen
+		const monumentsReq = fetch('./data/monuments.json?v=2').then(r => r.ok ? r.json() : {}).catch(() => ({}))
 		const terrainReq = loadTerrain(new URLSearchParams(location.search).has('flat') ? null : './data/terrain') // ?flat: the old flat city, for comparison
 		// the GBA houses: downloaded, parsed and built into tiles by a worker (gbaWorker.mjs), started now
 		const GBA_URL = new URL('./data/buildings_gba.json?v=4', location.href).href
@@ -726,16 +728,28 @@
 		const green = buildGreen(greenDoc, proj)
 		scene.add(green.mesh)
 		detailGrass(green.mesh.material)
+		// statues, busts and memorials in the parks and squares (OSM points, forms researched from photos)
+		const monuments = buildMonuments(await monumentsReq, proj, ground)
+		scene.add(monuments.group)
+		// no trunk on a pedestal: trees within its reach + 1.5 m go (spots bucketed in 20 m cells)
+		const monCells = new Map()
+		for (const sp of monuments.spots) { const k = Math.floor(sp.x / 20) + ',' + Math.floor(sp.z / 20); monCells.set(k, [...(monCells.get(k) || []), sp]) }
+		const nearMonument = (x, z) => {
+			const cx = Math.floor(x / 20), cz = Math.floor(z / 20)
+			for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const sp of monCells.get((cx + i) + ',' + (cz + j)) || [])
+				if (Math.hypot(sp.x - x, sp.z - z) < sp.r + 1.5) return true
+			return false
+		}
 		// real trees: crowns from the Meta / WRI canopy height map and OSM's mapped trees (scripts/build_trees.mjs)
 		// crowns moved off the carriageways and trimmed at the walls (src/treeFit.mjs)
 		const treeDoc = decodeTrees(treesBuf), treeFit = fitTrees(treeDoc, roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj), proj, hwOf), isTree = canopyTest(treeDoc)
 		// tree rows along the avenues (phones: trunk and primary roads only), only where the canopy map
 		// has trees: they stand in for the crowns along the kerb, in a tidy row
 		const rowSpots = streetTreeSpots(roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj),
-			greenDoc.trees.map(([lon, lat]) => proj(lon, lat)), proj, { centre: CENTRE, minorRows: !SMALL, elev }).filter(([x, z]) => isTree(x, z))
+			greenDoc.trees.map(([lon, lat]) => proj(lon, lat)), proj, { centre: CENTRE, minorRows: !SMALL, elev }).filter(([x, z]) => isTree(x, z) && !nearMonument(x, z))
 		const rowAt = canopyTest({ n: rowSpots.length, x: rowSpots.map(s => s[0]), z: rowSpots.map(s => s[1]), h: rowSpots.map(() => 0), r: [] }, { near: 4 })
 		// every other crown, but on phones only the larger ones
-		const trees = buildTrees(treeDoc, i => !treeFit.drop[i] && !rowAt(treeDoc.x[i], treeDoc.z[i]) && (!SMALL || treeDoc.h[i] >= 12 || treeDoc.r[i] >= 5)), treeLod = treeLodGeometry()
+		const trees = buildTrees(treeDoc, i => !treeFit.drop[i] && !nearMonument(treeDoc.x[i], treeDoc.z[i]) && !rowAt(treeDoc.x[i], treeDoc.z[i]) && (!SMALL || treeDoc.h[i] >= 12 || treeDoc.r[i] >= 5)), treeLod = treeLodGeometry()
 		// in 500 m tiles: octahedra beyond ~1.2 km, shadows within 1.5 km
 		const parkTrees = tileInstances(trees.mesh, { lodGeometry: treeLod, lodDist: 1200, shadowDist: 1500 })
 		const streetTrees = buildStreetTrees(rowSpots, trees.mesh.geometry, trees.mesh.material, treeLod)
@@ -744,7 +758,7 @@
 		const parkedCars = buildParkedCars(parkedCarSpots(roadsDoc, proj, { centre: CENTRE, reach: SMALL ? 3500 : 9000, elev }))
 		scene.add(parkedCars.mesh)
 		// fountains from OSM (Fountains Square has its own, modelled from photos)
-		const fountains = buildFountains(await fetch('./data/fountains.json').then(r => r.ok ? r.json() : {}).catch(() => ({})), proj,
+		const fountains = buildFountains(await fetch('./data/fountains.json?v=2').then(r => r.ok ? r.json() : {}).catch(() => ({})), proj,
 			{ exclude: (detailDoc.sights || []).filter(s => s.style === 'fountains').map(s => s.ring) })
 		scene.add(fountains.group)
 		// rooftop clutter (AC units, stair housings, water tanks); landmark models keep clean roofs
@@ -1516,7 +1530,7 @@
 			composer.setSize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { monuments, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>

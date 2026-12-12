@@ -32,7 +32,11 @@ node scripts/build_roads.mjs raw/highways.geojsonseq data/roads.json
 # fountains (basins and points)
 osmium tags-filter raw/city.osm.pbf nwr/amenity=fountain -o raw/fountains.osm.pbf --overwrite
 osmium export raw/fountains.osm.pbf -f geojson -a type,id -o raw/fountains.geojson --overwrite
-node scripts/build_fountains.mjs raw/fountains.geojson data/fountains.json
+node scripts/build_fountains.mjs raw/fountains.geojson data/fountains.json scripts/fountain_extra.json
+# statues, busts and memorials (forms and sizes from scripts/monument_specs.json)
+osmium tags-filter raw/city.osm.pbf n/historic=memorial,monument n/tourism=artwork n/man_made=obelisk -o raw/monuments.osm.pbf --overwrite
+osmium export raw/monuments.osm.pbf -f geojson -a type,id -o raw/monuments.geojson --overwrite
+node scripts/build_monuments.mjs raw/monuments.geojson data/roads.json scripts/monument_specs.json data/monuments.json
 osmium tags-filter raw/baku.osm.pbf w/railway=rail r/route=train -o raw/rail.osm.pbf --overwrite
 osmium cat raw/rail.osm.pbf -f opl -o raw/rail.opl --overwrite
 node scripts/build_rail.mjs raw/rail.opl data/rail.json

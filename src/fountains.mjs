@@ -41,6 +41,7 @@ export function buildFountains(doc, proj, { exclude = [] } = {}) {
 		const A = signedArea(P)
 		if (Math.abs(A) < 4 || skip(P[0])) continue
 		if (A < 0) P = P.reverse() // counter-clockwise in x/z as earcut sees it
+		if (b.still) P.jets = -1 // a still pool
 		basins.push(P)
 		// outward offset (miter, clamped) for the rim's outer edge
 		const n = P.length, O = []
@@ -72,12 +73,13 @@ export function buildFountains(doc, proj, { exclude = [] } = {}) {
 	}
 	// points: in a mapped basin they are its jets; elsewhere a round basin of their own
 	const own = []
-	for (const [lon, lat] of doc.points || []) {
+	for (const [lon, lat, r] of doc.points || []) {
 		const p = proj(lon, lat)
+		p.r = r || POINT_R
 		if (skip(p)) continue
 		const b = basins.find(P => inside(p, P))
-		if (b) { b.jets = (b.jets || 0) + 1; jets.push({ x: p[0], z: p[1], h: 3 }) }
-		else { own.push(p); jets.push({ x: p[0], z: p[1], h: 2.6 }) }
+		if (b) { if (b.jets !== -1) { b.jets = (b.jets || 0) + 1; jets.push({ x: p[0], z: p[1], h: 3 }) } }
+		else { own.push(p); jets.push({ x: p[0], z: p[1], h: 1.4, y: 2.4 }) }
 	}
 	// mapped basins without jet points: spread jets over them, clear of the rim
 	for (const P of basins) {
@@ -104,12 +106,17 @@ export function buildFountains(doc, proj, { exclude = [] } = {}) {
 		const ring = BufferGeometryUtils.mergeGeometries([
 			new THREE.CylinderGeometry(POINT_R + RIM_W, POINT_R + RIM_W + 0.05, RIM_TOP, 28, 1, true).translate(0, RIM_TOP / 2, 0),
 			new THREE.RingGeometry(POINT_R, POINT_R + RIM_W, 28).rotateX(-Math.PI / 2).translate(0, RIM_TOP, 0),
-			new THREE.CylinderGeometry(0.5, 0.7, 1.1, 10).translate(0, 0.55, 0), // pedestal for the jet
+			new THREE.RingGeometry(POINT_R + RIM_W, POINT_R + RIM_W + 1.6, 28).rotateX(-Math.PI / 2).translate(0, 0.15, 0), // paving around it
+			// a tiered centrepiece: a stem, a wide bowl at 1.3 m, a smaller one at 2.1 m
+			new THREE.CylinderGeometry(0.28, 0.5, 1.3, 10).translate(0, 0.65, 0),
+			new THREE.LatheGeometry([[0.12, 0], [0.9, 0.18], [1.15, 0.34], [1.1, 0.38], [0.3, 0.22]].map(([r, y]) => new THREE.Vector2(r, y)), 14).translate(0, 1.18, 0),
+			new THREE.CylinderGeometry(0.12, 0.2, 0.7, 8).translate(0, 1.85, 0),
+			new THREE.LatheGeometry([[0.08, 0], [0.45, 0.12], [0.58, 0.24], [0.54, 0.27], [0.15, 0.14]].map(([r, y]) => new THREE.Vector2(r, y)), 12).translate(0, 2.15, 0),
 		].map(g => g.toNonIndexed()))
 		const disc = new THREE.CircleGeometry(POINT_R, 28).rotateX(-Math.PI / 2).translate(0, WATER_Y, 0)
 		const rims = new THREE.InstancedMesh(ring, stone, own.length), pools = new THREE.InstancedMesh(disc, waterMat, own.length)
 		const m = new THREE.Matrix4()
-		own.forEach(([x, z], i) => { m.makeTranslation(x, 0, z); rims.setMatrixAt(i, m); pools.setMatrixAt(i, m) })
+		own.forEach(([x, z], i) => { const k = own[i].r / POINT_R; m.makeScale(k, 1, k).setPosition(x, 0, z); rims.setMatrixAt(i, m); pools.setMatrixAt(i, m) })
 		rims.castShadow = rims.receiveShadow = true
 		group.add(rims, pools)
 	}
@@ -124,9 +131,9 @@ export function buildFountains(doc, proj, { exclude = [] } = {}) {
 		const t = (performance.now() - t0) / 1000
 		jets.forEach((j, i) => {
 			const h = j.h * (0.8 + 0.2 * Math.sin(t * 0.9 + i * 1.7))
-			col.setMatrixAt(i, m.compose(v.set(j.x, WATER_Y, j.z), q, s.set(1, h, 1)))
+			col.setMatrixAt(i, m.compose(v.set(j.x, j.y ?? WATER_Y, j.z), q, s.set(j.y ? 0.4 : 1, h, j.y ? 0.4 : 1)))
 			const r = 0.5 + j.h * 0.22
-			crown.setMatrixAt(i, m.compose(v.set(j.x, WATER_Y + h - r * 0.4, j.z), q, s.set(r, r * 1.2, r)))
+			crown.setMatrixAt(i, m.compose(v.set(j.x, (j.y ?? WATER_Y) + h - r * 0.4, j.z), q, s.set(r, r * 1.2, r)))
 		})
 		col.instanceMatrix.needsUpdate = crown.instanceMatrix.needsUpdate = true
 		jetMat.emissiveIntensity = 0.9 * night
