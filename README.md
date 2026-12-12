@@ -4,7 +4,7 @@ A 3D model of Baku on the real clock and the real weather: sun, sky, rain, lit w
 
 **Live demo:** https://nomadical.github.io/baku-city-3d/
 
-![Flame Towers at dusk](docs/flame-towers.png)
+![The Seaside Boulevard, House of Government and Port Baku towers](docs/skyline.png)
 
 ## What's in it
 
