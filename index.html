@@ -136,6 +136,7 @@
 			<ul>
 				<li>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL)</li>
 				<li>Building heights: <a href="https://doi.org/10.5194/essd-17-6647-2025" target="_blank" rel="noopener">GlobalBuildingAtlas</a> (CC BY-NC 4.0)</li>
+				<li>Trees: <a href="https://registry.opendata.aws/dataforgood-fb-forests/" target="_blank" rel="noopener">Meta / WRI canopy height</a> (CC BY 4.0)</li>
 				<li>Terrain: SRTM (NASA) via <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Terrain Tiles</a> on AWS Open Data</li>
 				<li>Weather: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0)</li>
 				<li>Maiden Tower model: <a href="https://github.com/nasraddinzade/maiden-tower-simulator" target="_blank" rel="noopener">Ramin Nəsrəddinzadə</a></li>
@@ -268,10 +269,10 @@
 		import { buildGbaTiles, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=8'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=5'
-		import { createCinematic } from './src/cinematic.mjs?v=9'
+		import { createCinematic } from './src/cinematic.mjs?v=10'
 		import { createWalk } from './src/walk.mjs?v=7'
 		import { createNav } from './src/nav.mjs?v=1'
-		import { buildGreen, buildTrees, treeLodGeometry } from './src/groundLayers.mjs?v=6'
+		import { buildGreen, buildTrees, decodeTrees, canopyTest, treeLodGeometry } from './src/groundLayers.mjs?v=7'
 		import { tileMesh, adoptTiles, tileInstances, distanceLod } from './src/tiles.mjs?v=7'
 		import { batchTiles, batching } from './src/batch.mjs?v=1'
 		const BATCH = !new URLSearchParams(location.search).has('nobatch') // ?nobatch: one draw per tile, for comparison
@@ -282,7 +283,7 @@
 		import { buildBusModel } from './src/busModel.mjs?v=1'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=8'
-		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=37'
+		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=39'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=12'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=4'
@@ -488,7 +489,7 @@
 		const GBA_URL = new URL('./data/buildings_gba.json?v=4', location.href).href
 		let gbaWorker = null
 		try { gbaWorker = new Worker(new URL('./src/gbaWorker.mjs?v=1', location.href), { type: 'module' }); gbaWorker.postMessage({ fetch: GBA_URL }) } catch (e) { gbaWorker = null }
-		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc] = await Promise.all([
+		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, treesBuf] = await Promise.all([
 			fetch('./data/buildings.json?v=7').then(r => r.json()),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
 			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
@@ -498,10 +499,11 @@
 			fetch('./data/metro.json').then(r => r.json()),
 			fetch('./data/roads.json?v=4').then(r => r.json()),
 			fetch('./data/green.json?v=2').then(r => r.json()),
-			fetch('./data/landmarks.json?v=7').then(r => r.json()),
+			fetch('./data/landmarks.json?v=8').then(r => r.json()),
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
-			fetch('./data/city_detail.json?v=6').then(r => r.ok ? r.json() : {}).catch(() => ({}))
+			fetch('./data/city_detail.json?v=6').then(r => r.ok ? r.json() : {}).catch(() => ({})),
+			fetch('./data/trees.bin?v=1').then(r => r.arrayBuffer())
 		])
 		let gbaHouses = null // decoded footprints, once built
 		let gbaLod = null; const GBA_FAR = 3500 // houses: roofs standing in for them beyond this (m, + half the camera height)
@@ -640,7 +642,7 @@
 		scene.add(flames.group)
 
 		// TV Tower, flagpole, Baku Eye, Crystal Hall, Heydar Aliyev Center, aviation lights
-		const landmarks = buildLandmarks(landmarksDoc, buildingsDoc.buildings, proj, uNight, uTime, (x, z) => fpIndex.at(x, z, 3) ?? ground(x, z))
+		const landmarks = buildLandmarks(landmarksDoc, buildingsDoc.buildings, proj, uNight, uTime, (x, z) => fpIndex.at(x, z, 3) ?? ground(x, z), ground)
 		{
 			// each model stands level on the lowest ground under its own outline (or around its mast)
 			const lm = new FootprintIndex(200)
@@ -708,12 +710,18 @@
 		const green = buildGreen(greenDoc, proj)
 		scene.add(green.mesh)
 		detailGrass(green.mesh.material)
-		const trees = buildTrees(greenDoc, green.rings, proj), treeLod = treeLodGeometry()
-		// park trees in 500 m tiles: octahedra beyond ~1.2 km, shadows within 1.5 km
+		// real trees: crowns from the Meta / WRI canopy height map and OSM's mapped trees (scripts/build_trees.mjs)
+		const treeDoc = decodeTrees(treesBuf), isTree = canopyTest(treeDoc)
+		// tree rows along the avenues (phones: trunk and primary roads only), only where the canopy map
+		// has trees: they stand in for the crowns along the kerb, in a tidy row
+		const rowSpots = streetTreeSpots(roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj),
+			greenDoc.trees.map(([lon, lat]) => proj(lon, lat)), proj, { centre: CENTRE, minorRows: !SMALL, elev }).filter(([x, z]) => isTree(x, z))
+		const rowAt = canopyTest({ n: rowSpots.length, x: rowSpots.map(s => s[0]), z: rowSpots.map(s => s[1]), h: rowSpots.map(() => 0), r: [] }, { near: 4 })
+		// every other crown, but on phones only the larger ones
+		const trees = buildTrees(treeDoc, i => !rowAt(treeDoc.x[i], treeDoc.z[i]) && (!SMALL || treeDoc.h[i] >= 12 || treeDoc.r[i] >= 5)), treeLod = treeLodGeometry()
+		// in 500 m tiles: octahedra beyond ~1.2 km, shadows within 1.5 km
 		const parkTrees = tileInstances(trees.mesh, { lodGeometry: treeLod, lodDist: 1200, shadowDist: 1500 })
-		// tree rows along the avenues (phones: trunk and primary roads only)
-		const streetTrees = buildStreetTrees(streetTreeSpots(roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj),
-			greenDoc.trees.map(([lon, lat]) => proj(lon, lat)), proj, { centre: CENTRE, minorRows: !SMALL, elev }), trees.mesh.geometry, trees.mesh.material, treeLod)
+		const streetTrees = buildStreetTrees(rowSpots, trees.mesh.geometry, trees.mesh.material, treeLod)
 		scene.add(streetTrees.mesh)
 		// fountains from OSM (Fountains Square has its own, modelled from photos)
 		const fountains = buildFountains(await fetch('./data/fountains.json').then(r => r.ok ? r.json() : {}).catch(() => ({})), proj,

@@ -29,3 +29,7 @@ used in data/buildings.json and data/buildings_gba.json, are licensed under
 CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/): non-commercial use only,
 with attribution. The footprints in data/buildings_gba.json are from Microsoft Global ML
 Building Footprints and OpenStreetMap via GlobalBuildingAtlas, ODbL 1.0.
+
+Tree positions and sizes in data/trees.bin are derived from the Meta / WRI High Resolution
+Canopy Height Maps (Tolan et al. 2024, doi:10.1016/j.rse.2023.113888), licensed under
+CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), and from OpenStreetMap (ODbL 1.0).

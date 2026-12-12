@@ -1,6 +1,6 @@
 // build_landmarks.mjs — the few OSM objects that get hand-made models -> data/landmarks.json
 //
-//   osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 w357399633 w152193991 w997697649 \
+//   osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 w357399633 w152193991 w997697649 w153131528 r2864616 w674677959 \
 //     -o raw/landmarks.osm.pbf --overwrite
 //   osmium export raw/landmarks.osm.pbf -f geojson -a type,id -o raw/landmarks.geojson --overwrite
 //   node scripts/build_landmarks.mjs raw/landmarks.geojson data/landmarks.json
@@ -74,6 +74,23 @@ const out = {
 		const ring = outer(pick('way', 153131528, 'MultiPolygon'))
 		return { ring, podium: 16, prongs: [[1, 2, 0, 3], [5, 6, 4, 7], [9, 10, 8, 11]], back: [11, 0], heights: [130, 130, 130] }
 	})(),
+	// Tofiq Bahramov Republican Stadium: OSM's building multipolygon gives the roof's outer edge and the
+	// stands' front (inner ring). The main stand's separate roof (corners: inner west, inner east, outer
+	// east, outer west), the clock tower and the north entrance block are traced from Esri aerial imagery.
+	bahramovStadium: (() => {
+		const f = pick('relation', 2864616)
+		const r = ring => ring.map(([x, y]) => [r6(x), r6(y)])
+		return {
+			ring: r(f.geometry.coordinates[0][0]), inner: r(f.geometry.coordinates[0][1]),
+			stand: [[49.851996, 40.396733], [49.85306, 40.396968], [49.853162, 40.396757], [49.8521, 40.396533]],
+			tower: [49.85192, 40.396686],
+			north: [[49.851679, 40.398436], [49.852242, 40.398494], [49.852283, 40.398253], [49.851719, 40.398191]],
+		}
+	})(),
+	// Ganjlik Mall (Chapman Taylor, 2017): OSM outline, 6 levels; the body is ~22 m (shadow in imagery),
+	// the canopy over the top-floor terrace ~31 m. front: the outline's vertices at the ends of the
+	// Fatali Khan Khoyski Avenue side
+	ganjlikMall: { ring: outer(pick('way', 674677959, 'MultiPolygon')), h: 22, front: [9, 0] },
 	crescent: (() => { const f = pick('way', 901738189, 'MultiPolygon'); return { ring: outer(f), at: centroid(outer(f)), h: +f.properties.height || 166 } })(),
 }
 fs.writeFileSync(outPath, JSON.stringify(out))

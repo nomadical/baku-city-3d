@@ -28,5 +28,6 @@ export const SIGHTS = [
 	{ id: 'crescent', name: 'Crescent Hotel', note: 'glass horseshoe on the bay', at: [49.85843, 40.371799], y: 60, r: 300, up: 30 },
 	{ id: 'port-baku-towers', name: 'Port Baku Towers', note: 'towers on the bay', at: [49.85994, 40.37578], y: 30, r: 220, up: 35 },
 	{ id: 'heydar-aliyev-center', name: 'Heydar Aliyev Center', note: 'Zaha Hadid Architects, 2012', at: [49.867417, 40.395873], y: 25, r: 280, up: 45 },
+	{ id: 'bahramov-stadium', name: 'Tofiq Bahramov Stadium', note: 'opened 1951, rebuilt 2012; Ganjlik Mall beside it', at: [49.85238, 40.39757], y: 15, r: 300, up: 40 },
 	{ id: 'olympic-stadium', name: 'Baku Olympic Stadium', note: 'built for the 2015 European Games', at: [49.91951, 40.43003], y: 20, r: 380, up: 90 },
 ]

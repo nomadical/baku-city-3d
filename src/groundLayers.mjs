@@ -47,19 +47,9 @@ export function buildRoadSurfaces(doc, proj) {
 
 const GREEN = [new THREE.Color().setHSL(0.25, 0.48, 0.14), new THREE.Color().setHSL(0.29, 0.5, 0.10), new THREE.Color().setHSL(0.2, 0.25, 0.16)]
 
-function ringArea(P) { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1] } return Math.abs(a) / 2 }
-function inside(pt, P) {
-	let ins = false
-	for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
-		const [xi, zi] = P[i], [xj, zj] = P[j]
-		if ((zi > pt[1]) !== (zj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - zi) / (zj - zi) + xi) ins = !ins
-	}
-	return ins
-}
-
-// parks as flat green polygons; returns the projected rings too so trees can be scattered inside them
+// parks as flat green polygons
 export function buildGreen(doc, proj) {
-	const geos = [], rings = []
+	const geos = []
 	for (const p of doc.parks) {
 		if (p.k === 3) continue // paved between mapped lawns: drawn as paving (streets), the lawns on top
 		const P = p.r.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
@@ -75,33 +65,49 @@ export function buildGreen(doc, proj) {
 		g.setAttribute('color', new THREE.BufferAttribute(col, 3))
 		g.setIndex(faceUp(pos, tris))
 		geos.push(g)
-		rings.push({ P, k: p.k, area: ringArea(P) })
 	}
 	const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1, envMapIntensity: 0.3 })
 	const mesh = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(geos, false), mat)
 	mesh.position.y = 0.1
 	mesh.receiveShadow = true
-	return { mesh, material: mat, rings }
+	return { mesh, material: mat }
 }
 
-// low-poly instanced trees: mapped OSM trees plus a scatter inside parks (forest denser, cemeteries sparser)
-export function buildTrees(doc, rings, proj, maxTrees = 70000) {
-	const pts = doc.trees.map(([lon, lat]) => proj(lon, lat))
+// data/trees.bin (scripts/build_trees.mjs): crowns from the Meta / WRI canopy height map plus OSM's mapped
+// trees -> { n, x, z, h, r } in scene metres (h = 0: an OSM tree of unknown size)
+export function decodeTrees(buf) {
+	const dv = new DataView(buf)
+	if (dv.getUint32(0, true) !== 0x31455254) throw new Error('trees.bin: bad magic')
+	const n = dv.getUint32(4, true), x0 = dv.getFloat32(8, true), z0 = dv.getFloat32(12, true)
+	const xz = new Uint16Array(buf, 16, n * 2), hb = new Uint8Array(buf, 16 + n * 4, n), rb = new Uint8Array(buf, 16 + n * 5, n)
+	const x = new Float32Array(n), z = new Float32Array(n), h = new Float32Array(n), r = new Float32Array(n)
+	for (let i = 0; i < n; i++) { x[i] = x0 + xz[i * 2] / 2; z[i] = z0 + xz[i * 2 + 1] / 2; h[i] = hb[i] / 4; r[i] = rb[i] / 10 }
+	return { n, x, z, h, r }
+}
+
+// a "does a real tree stand here" test over decodeTrees' crowns: within the crown (+ slack), or within
+// `near` m of an OSM tree
+export function canopyTest(t, { slack = 1.5, near = 3 } = {}) {
+	const C = 16, cells = new Map(), key = (i, j) => (i + 32768) * 65536 + (j + 32768)
+	for (let i = 0; i < t.n; i++) { const k = key(Math.floor(t.x[i] / C), Math.floor(t.z[i] / C)); let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(i) }
+	return (x, z, hit) => {
+		const ci = Math.floor(x / C), cj = Math.floor(z / C)
+		for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+			const a = cells.get(key(i, j)); if (!a) continue
+			for (const k of a) if (Math.hypot(t.x[k] - x, t.z[k] - z) < (t.h[k] ? t.r[k] + slack : near)) { if (!hit || hit(k)) return true }
+		}
+		return false
+	}
+}
+
+// real trees, one instance each: crown width from the canopy the tree covers, height from the canopy
+// height map; `keep(i)` filters (phones, trees a street-row tree already stands for)
+export function buildTrees(t, keep = () => true) {
 	let seed = 7
 	const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-	const perM2 = [1 / 140, 1 / 70, 1 / 260]
-	for (const { P, k, area } of rings) {
-		let n = Math.min(Math.round(area * perM2[k]), 4000)
-		if (!n) continue
-		let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
-		for (const [x, z] of P) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z) }
-		for (let tries = 0; n > 0 && tries < n * 4; tries++) {
-			const p = [minX + rnd() * (maxX - minX), minZ + rnd() * (maxZ - minZ)]
-			if (inside(p, P)) { pts.push(p); n-- }
-		}
-		if (pts.length >= maxTrees) break
-	}
-	const count = Math.min(pts.length, maxTrees)
+	const pts = []
+	for (let i = 0; i < t.n; i++) if (keep(i)) pts.push(i)
+	const count = pts.length
 	const canopy = new THREE.IcosahedronGeometry(1, 0)
 	canopy.scale(3.2, 3.8, 3.2); canopy.translate(0, 6, 0)
 	const trunk = new THREE.CylinderGeometry(0.25, 0.35, 3, 5)
@@ -113,12 +119,16 @@ export function buildTrees(doc, rings, proj, maxTrees = 70000) {
 	const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, flatShading: true, envMapIntensity: 0.3 })
 	const mesh = new THREE.InstancedMesh(geo, mat, count)
 	const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0)
-	for (let i = 0; i < count; i++) {
-		const k = 0.65 + rnd() * 0.7
+	for (let j = 0; j < count; j++) {
+		const i = pts[j]
+		// the model: crown radius 3.2 m, 9.8 m tall; OSM trees of unknown size get a random one
+		let kx, ky
+		if (t.h[i]) { kx = Math.min(Math.max(t.r[i] * 1.15, 1.4), 7.5) / 3.2; ky = Math.min(Math.max(t.h[i], 3), 28) / 9.8 }
+		else { kx = 0.65 + rnd() * 0.7; ky = kx * (0.85 + rnd() * 0.3) }
 		q.setFromAxisAngle(up, rnd() * Math.PI * 2)
-		m.compose(v.set(pts[i][0], 0, pts[i][1]), q, s.set(k, k * (0.85 + rnd() * 0.3), k))
-		mesh.setMatrixAt(i, m)
-		mesh.setColorAt(i, c.setHSL(0.22 + rnd() * 0.1, 0.45 + rnd() * 0.2, 0.11 + rnd() * 0.07))
+		m.compose(v.set(t.x[i], 0, t.z[i]), q, s.set(kx, ky, kx))
+		mesh.setMatrixAt(j, m)
+		mesh.setColorAt(j, c.setHSL(0.22 + rnd() * 0.1, 0.45 + rnd() * 0.2, 0.11 + rnd() * 0.07))
 	}
 	mesh.castShadow = true
 	mesh.receiveShadow = true

@@ -118,6 +118,28 @@ function blur(a, sigma) {
 }
 g = blur(g, 2) // ~60 m
 
+// --- level pads: a stadium's pitch is flat whatever the hill around it does. Cells inside the ring take
+// the ring's mean height, cells within PAD m of it blend back to the surrounding ground.
+// Tofiq Bahramov Stadium: the stands' front (data/landmarks.json, from OSM)
+{
+	const lm = JSON.parse(fs.readFileSync('data/landmarks.json', 'utf8')), PAD = 60
+	for (const ring of [lm.bahramovStadium?.inner].filter(Boolean)) {
+		const P = ring.map(([lon, lat]) => [(lon - LON0) * KX, -(lat - LAT0) * KY])
+		const inRing = (x, z) => { let s = false; for (let a = 0, b = P.length - 1; a < P.length; b = a++) { const [xa, za] = P[a], [xb, zb] = P[b]; if ((za > z) !== (zb > z) && x < (xb - xa) * (z - za) / (zb - za) + xa) s = !s } return s }
+		const edge = (x, z) => { let d = Infinity; for (let a = 0; a < P.length; a++) { const p = P[a], q = P[(a + 1) % P.length], dx = q[0] - p[0], dz = q[1] - p[1], t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (z - p[1]) * dz) / (dx * dx + dz * dz || 1))); d = Math.min(d, Math.hypot(x - p[0] - dx * t, z - p[1] - dz * t)) } return d }
+		const cells = []
+		let sum = 0, n = 0
+		for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+			const x = x0 + i * STEP, z = z0 + j * STEP, inside = inRing(x, z), d = inside ? 0 : edge(x, z)
+			if (d > PAD) continue
+			cells.push([j * W + i, d]); if (inside) { sum += g[j * W + i]; n++ }
+		}
+		const level = n ? sum / n : g[cells[0][0]]
+		for (const [k, d] of cells) { const t = d / PAD, w = 1 - t * t * (3 - 2 * t); g[k] = g[k] * (1 - w) + level * w }
+		console.log('level pad', n, 'cells at', level.toFixed(1), 'm')
+	}
+}
+
 // --- down to 0 at the water and the grid's edge: height capped by distance (chamfer transform)
 const dist = new Float32Array(W * H).fill(1e9)
 for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (water[j * W + i] || i === 0 || j === 0 || i === W - 1 || j === H - 1) dist[j * W + i] = 0

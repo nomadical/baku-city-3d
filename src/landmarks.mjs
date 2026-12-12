@@ -4,6 +4,7 @@
 import { isFlameTower, flameTips } from './nightLayers.mjs?v=7'
 import * as THREE from 'three'
 import { terrainMode } from './terrain.mjs?v=5'
+import { bahramovStadium, ganjlikMall } from './stadiumMall.mjs?v=4'
 
 const DEG = Math.PI / 180
 
@@ -22,7 +23,7 @@ const ringCentroid = r => {
 
 // buildings whose generic extrusion is replaced by a landmark model
 export function makeLandmarkFilter(doc) {
-	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent, doc.maidenTower, doc.socarTower, ...(doc.portBaku || [])].filter(Boolean).map(x => x.ring)
+	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent, doc.maidenTower, doc.socarTower, doc.bahramovStadium, doc.ganjlikMall, ...(doc.portBaku || [])].filter(Boolean).map(x => x.ring)
 	// the residence comb is matched by its exact outline: the mall interlocking with it has its centroid inside
 	const res = doc.portBakuResidence && doc.portBakuResidence.ring
 	const isRes = b => res && b.r.length === res.length && b.r[0][0] === res[0][0] && b.r[0][1] === res[0][1]
@@ -842,7 +843,7 @@ function aviationLights(points, uNight) {
 }
 
 // baseAt(x, z): ground height under a point (a building's base where one stands), for the aviation lights
-export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () => 0) {
+export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () => 0, ground = null) {
 	const group = new THREE.Group()
 	const tv = tvTower(doc.tvTower.at, doc.tvTower.h, proj, uNight, uTime)
 	group.add(tv.mesh)
@@ -859,6 +860,8 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 	if (socar.mesh) group.add(socar.mesh)
 	const pbt = (doc.portBaku || []).map(t => wedgeTower(t, proj, uNight))
 	for (const t of pbt) group.add(t.mesh)
+	if (doc.bahramovStadium) group.add(bahramovStadium(doc.bahramovStadium, proj, uNight, ground))
+	if (doc.ganjlikMall) group.add(ganjlikMall(doc.ganjlikMall, proj, uNight))
 	if (doc.maidenTower) group.add(maidenTower(doc.maidenTower, proj, uNight, new URL('../data/models/maiden_tower.bin?v=2', import.meta.url)))
 
 	// obstruction lights: TV tower (tip + pod), flagpole, every roof above 75 m

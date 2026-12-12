@@ -3,7 +3,7 @@
 // 'sight' — fly to a landmark and circle it slowly, and 'walk' — first person on foot (walk.mjs).
 // Any mouse/touch input on the canvas hands control back to the free orbit camera, except in walk.
 import * as THREE from 'three'
-import { SIGHTS } from './sights.mjs?v=3'
+import { SIGHTS } from './sights.mjs?v=4'
 
 // [camera position, look-at] keyframes in scene metres (x east, z south, y up).
 // Bay -> Flame Towers -> Old City -> boulevard -> White City -> high over the city -> back over the bay.
