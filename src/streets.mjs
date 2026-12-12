@@ -7,7 +7,7 @@
 import * as THREE from 'three'
 import earcut from 'https://esm.sh/earcut@2.2.4'
 import { NOISE } from './surfaceDetail.mjs?v=13'
-import { forkGores, junctionAsphalt } from './gores.mjs?v=2'
+import { forkGores, sweptWidening, junctionAsphalt } from './gores.mjs?v=4'
 
 // Widths by rank (motorway/trunk, primary, secondary/tertiary, residential), checked against Esri
 // imagery of Baku: lane widths per the Soviet/Azerbaijani street norms (3.75 m on trunk roads down to
@@ -295,9 +295,10 @@ export function buildStreets(doc, proj, elev = null, { far = false, mats = null 
 			pave.strip(S, i => as.map(a => side > 0 ? rw + a : -(lw[i] + a)), ys(WALK_Y), (i, j) => ({ aPv: [us[i], as[j], 0] }))
 		}
 	}
-	// asphalt between carriageways that split or merge at a shallow angle and the rounded kerbs at
-	// junction corners (gores.mjs; far away: the gores only); not on ramps
-	for (const g of far ? forkGores(roads.filter(r => !elev?.of(r)), proj, hwOf) : junctionAsphalt(roads.filter(r => !elev?.of(r)), proj, hwOf, doc.minor || []))
+	// asphalt between carriageways that split or merge at a shallow angle, the rounded kerbs at junction
+	// corners and the outside of tight curves widened for buses (gores.mjs; far away: no corners); not on ramps
+	const ground = roads.filter(r => !elev?.of(r))
+	for (const g of far ? [...forkGores(ground, proj, hwOf), ...sweptWidening(ground, proj, hwOf, kerbLaneOf)] : junctionAsphalt(ground, proj, hwOf, doc.minor || [], kerbLaneOf))
 		asphalt.poly(g, [], GORE_Y, () => ({ aRd: [0, 0, 3, -1], aRx: [DC_MAX, 1, 0, -1] }))
 	for (const m of doc.minor || []) {
 		if (m.p.length < 2) continue

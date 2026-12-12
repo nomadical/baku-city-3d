@@ -4,8 +4,8 @@
 // A spot is dropped near junctions, crossings, signals, driveways, other carriageways, buildings,
 // bridges and the trees OSM already has.
 import * as THREE from 'three'
-import { hwOf } from './streets.mjs?v=13'
-import { junctionAsphalt } from './gores.mjs?v=2'
+import { hwOf, kerbLaneOf } from './streets.mjs?v=15'
+import { junctionAsphalt } from './gores.mjs?v=4'
 import { lodOf, updateLod } from './tiles.mjs?v=7'
 
 const CELL = 24
@@ -87,7 +87,7 @@ export function streetTreeSpots(roadsDoc, footprints, osmTrees, proj, { centre, 
 	const blocked = footprintTest(footprints, 2.2)
 	// the asphalt the street renderer adds at forks and junction corners
 	const gores = new Grid()
-	for (const G of junctionAsphalt(roads.filter(r => !elev?.of(r)), proj, hwOf, roadsDoc.minor || [])) {
+	for (const G of junctionAsphalt(roads.filter(r => !elev?.of(r)), proj, hwOf, roadsDoc.minor || [], kerbLaneOf)) {
 		let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
 		for (const [x, z] of G) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z) }
 		gores.add(x0, z0, x1, z1, G)

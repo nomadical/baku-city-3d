@@ -278,8 +278,8 @@
 		const BATCH = !new URLSearchParams(location.search).has('nobatch') // ?nobatch: one draw per tile, for comparison
 		import { makePalette } from './src/palette.mjs?v=1'
 		import { buildTerrainLod } from './src/terrainLod.mjs?v=2'
-		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=14'
-		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=1'
+		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=16'
+		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=2'
 		import { fitTrees } from './src/treeFit.mjs?v=1'
 		import { buildFountains } from './src/fountains.mjs?v=2'
 		import { buildBusModel } from './src/busModel.mjs?v=1'
@@ -293,10 +293,10 @@
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=4'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=14'
-		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=13'
-		import { junctionAsphalt } from './src/gores.mjs?v=2'
-		import { buildElevation } from './src/elevation.mjs?v=8'
-		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=11'
+		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=15'
+		import { junctionAsphalt } from './src/gores.mjs?v=4'
+		import { buildElevation } from './src/elevation.mjs?v=10'
+		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=13'
 		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots } from './src/buildingGeo.mjs?v=8'
 		import { standOn } from './src/stand.mjs?v=1'
 		import { buildBalconies } from './src/balconies.mjs?v=2'
@@ -907,7 +907,7 @@
 		// buses drive in the kerb lane of the carriageway under them (drawn widths), not on the centre line,
 		// and are hidden in tunnels
 		attachLanes(net, [...roadsDoc.roads.map(r => ({ p: r.p, hw: hwOf(r), lo: kerbLaneOf(r) })), ...(roadsDoc.minor || []).map(m => ({ p: m.p, hw: 2.2 }))], proj,
-			{ tunnels: roadsDoc.tunnels || [], areas: junctionAsphalt(roadsDoc.roads.filter(r => r.p.length > 1 && !elev?.of(r)), proj, hwOf, roadsDoc.minor || []) })
+			{ tunnels: roadsDoc.tunnels || [], areas: junctionAsphalt(roadsDoc.roads.filter(r => r.p.length > 1 && !elev?.of(r)), proj, hwOf, roadsDoc.minor || [], kerbLaneOf) })
 		const hasBuses = routesDoc.routes.length > 0
 		const MAX = 6000
 		const busGeo = new THREE.BoxGeometry(9, 7, 22) // long axis = +z (travel), oversized to read from above

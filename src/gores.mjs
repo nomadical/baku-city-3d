@@ -76,13 +76,61 @@ export function forkGores(roads, proj, hwOf, { maxDeg = 40, minDeg = 3, gap = 3,
 	return gores
 }
 
+// Small round loops: turning circles at the end of a road or a terminal, mini roundabouts. OSM draws
+// them as a few short ways closing a ring; returns each ring once as { ways: [road...], P: [[x, z]...] }
+// (closed, in order), for rings of at most `maxWays` ways and `maxLen` m that are round: every point
+// within `round` of the mean distance from their centre (a square block of service lanes is not).
+export function smallLoops(roads, proj, { maxWays = 6, maxLen = 150, round = 0.25 } = {}) {
+	const ways = roads.filter(r => r.p.length > 1 && !r.b).map(r => {
+		const P = r.p.map(([lon, lat]) => proj(lon, lat))
+		let len = 0
+		for (let i = 1; i < P.length; i++) len += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])
+		return { r, P, a: key(r.p[0]), b: key(r.p[r.p.length - 1]), len }
+	}).filter(w => w.len < maxLen)
+	const at = new Map()
+	ways.forEach((w, i) => { for (const k of [w.a, w.b]) { if (!at.has(k)) at.set(k, []); at.get(k).push(i) } })
+	const out = [], seen = new Set()
+	ways.forEach((w, i) => {
+		// paths from w's end back to its start, through other ways, shortest first is not needed: any ring
+		const stack = [[i, w.b, [[i, 1]], w.len]]
+		while (stack.length) {
+			const [cur, node, path, len] = stack.pop()
+			if (node === w.a) {
+				const ids = path.map(([j]) => j).sort((x, y) => x - y).join()
+				if (seen.has(ids)) continue
+				seen.add(ids)
+				const P = []
+				for (const [j, dir] of path) { const Q = dir > 0 ? ways[j].P : ways[j].P.slice().reverse(); P.push(...(P.length ? Q.slice(1) : Q)) }
+				let cx = 0, cz = 0
+				for (const [x, z] of P) { cx += x; cz += z }
+				cx /= P.length; cz /= P.length
+				const ds = P.map(([x, z]) => Math.hypot(x - cx, z - cz)), mean = ds.reduce((a, b) => a + b, 0) / ds.length
+				if (mean > 2 && ds.every(d => Math.abs(d - mean) <= round * mean)) out.push({ ways: path.map(([j]) => ways[j].r), P })
+				continue
+			}
+			if (path.length >= maxWays) continue
+			for (const j of at.get(node) || []) {
+				if (path.some(([q]) => q === j)) continue
+				const nl = len + ways[j].len
+				if (nl > maxLen) continue
+				const dir = ways[j].a === node ? 1 : -1
+				stack.push([j, dir > 0 ? ways[j].b : ways[j].a, [...path, [j, dir]], nl])
+			}
+		}
+	})
+	return out
+}
+
 // Corner fillets: at a junction OSM's centre lines meet at a point and each street is drawn as its own
 // strip, so the kerb between two streets turns a sharp corner. Real kerbs are rounded (about 6 m on
 // residential streets, 9 m on secondary, 12 m on the avenues) and a bus turning the corner uses that
 // asphalt. For each pair of neighbouring arms at a node meeting at 35-150 deg, the corner between their
 // near edges and a kerb arc of radius R tangent to both is returned as a polygon ([[x, z]...]).
-const KERB_R = [12, 12, 9, 6]
-export function cornerFillets(roads, proj, hwOf, { minDeg = 35, maxDeg = 150, maxT = 18, step = 15 } = {}) {
+const KERB_R = [12, 12, 9, 6], COS_RUN_ON = Math.cos(100 * Math.PI / 180)
+export function cornerFillets(roads, proj, hwOf, { minDeg = 35, maxDeg = 150, maxT = 18, step = 15, loops = smallLoops(roads, proj) } = {}) {
+	// the ring of a turning circle has no corners where its pieces meet
+	const loopOf = new Map()
+	loops.forEach((L, i) => { for (const r of L.ways) loopOf.set(r, i) })
 	const arms = new Map()
 	for (const r of roads) {
 		if (r.p.length < 2 || r.b) continue
@@ -90,8 +138,9 @@ export function cornerFillets(roads, proj, hwOf, { minDeg = 35, maxDeg = 150, ma
 		r.p.forEach((c, i) => {
 			const k = key(c)
 			if (!arms.has(k)) arms.set(k, [])
-			if (i > 0) arms.get(k).push({ P, i, dir: -1, hw, R })
-			if (i < P.length - 1) arms.get(k).push({ P, i, dir: 1, hw, R })
+			const loop = loopOf.get(r) ?? -1
+			if (i > 0) arms.get(k).push({ P, i, dir: -1, hw, R, o: !!r.o, loop })
+			if (i < P.length - 1) arms.get(k).push({ P, i, dir: 1, hw, R, o: !!r.o, loop })
 		})
 	}
 	// heading towards the point ~8 m out, and how far the arm runs straight-ish (to its first bend over 20 deg, max 40 m)
@@ -132,6 +181,9 @@ export function cornerFillets(roads, proj, hwOf, { minDeg = 35, maxDeg = 150, ma
 			if (cross <= 0) continue // the gap from a to b (counter-clockwise in x/z) is 180 deg or more
 			const c = ha[0] * hb[0] + ha[1] * hb[1]
 			if (c < cosLo || c > cosHi) continue
+			// one one-way street running on into the next (a roundabout ring split at an entry): no corner
+			if (list[a].o && list[b].o && list[a].dir !== list[b].dir && c < COS_RUN_ON) continue
+			if (list[a].loop >= 0 && list[a].loop === list[b].loop) continue
 			const A = list[a], B = list[b], th = Math.acos(c), s = Math.sin(th)
 			// the near edges: A's on its left (towards B), B's on its right (towards A)
 			const nA = [-ha[1], ha[0]], nB = [hb[1], -hb[0]]
@@ -162,17 +214,140 @@ export function cornerFillets(roads, proj, hwOf, { minDeg = 35, maxDeg = 150, ma
 	return out
 }
 
-// all the extra asphalt at junctions: fork gores and corner fillets (minor: service lanes, half width
-// MINOR_HW, corners too). Several modules ask for it with the same (filtered) roads; the result is kept
-// for an array with the same roads at both ends and the same length, and the same minor array.
+// Swept path: a 12 m bus (2.55 m wide) on a curve of radius r sweeps further out than on a straight:
+// its outer front corner reaches sqrt((r + 1.27)^2 + 6^2) - r from the path it follows. Roundabout rings
+// and turning circles are drawn as narrow strips, so the bus overhangs their outer kerb; real ones are
+// built wide enough. Along one-way carriageways (rings, loops, ramps) and small round loops of any kind
+// (turning circles: smallLoops) with a curve under 60 m radius, the outer side is widened to what a bus
+// needs plus 0.3 m, as strips of extra asphalt ([[x, z]...]). On two-way streets elsewhere the bus swings
+// into the other lane; courtyard streets and service lanes are left alone. loOf(road): how far right of
+// the centre line the bus drives.
+const BUS_HALF_W = 1.27, BUS_HALF_L = 6, SWEEP_MARGIN = 0.3, CHUNK = 5 // samples per polygon
+const reach = R => Math.hypot(R + BUS_HALF_W, BUS_HALF_L) - R // outer overhang from the bus's path
+export function sweptWidening(roads, proj, hwOf, loOf = () => 0, { step = 2, arm = 6, maxR = 60, loops = smallLoops(roads, proj) } = {}) {
+	const out = []
+	// widen the stretch [d0, d1] of the line P (closed: a ring); bus lo right of the line (both ways if twoWay)
+	function widen(P, d0, d1, closed, hw, lo, twoWay) {
+		const D = [0]
+		for (let j = 1; j < P.length; j++) D.push(D[j - 1] + Math.hypot(P[j][0] - P[j - 1][0], P[j][1] - P[j - 1][1]))
+		const total = D[D.length - 1]
+		if (d1 - d0 < step || total < 1) return
+		let seg = 1
+		const at = d => {
+			d = closed ? ((d % total) + total) % total : Math.min(Math.max(d, 0), total)
+			while (seg < P.length - 1 && D[seg] < d) seg++
+			while (seg > 1 && D[seg - 1] > d) seg--
+			const t = (d - D[seg - 1]) / (D[seg] - D[seg - 1] || 1), a = P[seg - 1], b = P[seg]
+			return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+		}
+		// samples (and arm beyond each end, for the spreading below): widening wanted on the outer side
+		// (+1: left of the line's direction)
+		const S = [], s0 = closed ? d0 : Math.max(0, d0 - arm), s1 = closed ? d1 : Math.min(total, d1 + arm)
+		for (let d = s0; d <= s1 + 1e-6; d += step) {
+			const a = at(d - arm), c = at(d), b = at(d + arm)
+			const ux = c[0] - a[0], uz = c[1] - a[1], vx = b[0] - c[0], vz = b[1] - c[1]
+			const lu = Math.hypot(ux, uz), lv = Math.hypot(vx, vz)
+			let w = 0, side = 0
+			if (lu > 1 && lv > 1) {
+				const cr = (ux * vz - uz * vx) / (lu * lv), dt = (ux * vx + uz * vz) / (lu * lv)
+				const ang = Math.atan2(cr, dt), R = (lu + lv) / 2 / Math.max(Math.abs(ang), 1e-6)
+				if (R < maxR) {
+					// x/z with z south: cross > 0 turns right (clockwise seen from above), the outer side is the
+					// left; the bus drives lo right of the line, so on a right turn it runs nearer the centre
+					const right = cr > 0
+					let need = right ? reach(R - lo) - lo : reach(R + lo) + lo
+					if (twoWay) need = Math.max(need, right ? reach(R + lo) + lo : reach(R - lo) - lo)
+					w = Math.max(0, need + SWEEP_MARGIN - hw)
+					side = right ? 1 : -1
+				}
+			}
+			S.push({ d, w, side })
+		}
+		// the body reaches half its length past the curve: each sample takes the largest widening within 6 m
+		const m = S.length, W = S.map((s, k) => {
+			let best = s
+			for (let q = -3; q <= 3; q++) {
+				const j = closed ? (k + q + m) % m : k + q
+				if (j >= 0 && j < m && S[j].w > best.w) best = S[j]
+			}
+			return { d: s.d, w: best.w, side: best.side }
+		}).filter(s => s.d >= d0 - 1e-6 && s.d <= d1 + 1e-6)
+		// runs on the same side as polygons: kerb edge out, widened edge back
+		let k = 0
+		while (k < W.length) {
+			if (W[k].w < 0.05) { k++; continue }
+			const side = W[k].side, run = []
+			while (k < W.length && W[k].w >= 0.05 && W[k].side === side) run.push(W[k++])
+			if (run.length < 2) continue
+			const edge = [], outer = []
+			for (const { d, w } of run) {
+				const a = at(d - 0.5), b = at(d + 0.5), c = at(d), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
+				// left normal of the direction (x/z, z south): (dz, -dx)
+				const nx = (b[1] - a[1]) / l * side, nz = -(b[0] - a[0]) / l * side
+				edge.push([c[0] + nx * (hw - 0.05), c[1] + nz * (hw - 0.05)])
+				outer.push([c[0] + nx * (hw + w), c[1] + nz * (hw + w)])
+			}
+			// in short pieces (sharing their end samples): a run round a whole ring as one polygon crosses
+			// itself at the seam, and earcut then fills the island inside with asphalt
+			for (let q = 0; q < edge.length - 1; q += CHUNK - 1) {
+				const e = edge.slice(q, q + CHUNK), o = outer.slice(q, q + CHUNK)
+				out.push([...e, ...o.reverse()])
+			}
+		}
+	}
+	// one-way carriageways: OSM splits rings and ramps at every entry, so each curve is read across the
+	// ways before and after it (the one-way way that runs on most nearly straight)
+	const oneWay = roads.filter(r => r.p.length > 1 && !r.b && r.o && !r.n && !r.minor)
+	const lines = oneWay.map(r => r.p.map(([lon, lat]) => proj(lon, lat)))
+	const starts = new Map(), ends = new Map()
+	oneWay.forEach((r, i) => {
+		const a = key(r.p[0]), b = key(r.p[r.p.length - 1])
+		if (!starts.has(a)) starts.set(a, []); starts.get(a).push(i)
+		if (!ends.has(b)) ends.set(b, []); ends.get(b).push(i)
+	})
+	const dirAt = (P, j0, j1) => { const dx = P[j1][0] - P[j0][0], dz = P[j1][1] - P[j0][1], l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l] }
+	const straightest = (cands, i, u, pick) => {
+		let best = -1, bc = 0.2 // within ~78 deg
+		for (const j of cands) { if (j === i) continue; const v = pick(lines[j]), c = u[0] * v[0] + u[1] * v[1]; if (c > bc) { bc = c; best = j } }
+		return best
+	}
+	oneWay.forEach((r, i) => {
+		const own = lines[i], n0 = own.length
+		const pi = straightest(ends.get(key(r.p[0])) || [], i, dirAt(own, 0, 1), L => dirAt(L, L.length - 2, L.length - 1))
+		const si = straightest(starts.get(key(r.p[n0 - 1])) || [], i, dirAt(own, n0 - 2, n0 - 1), L => dirAt(L, 0, 1))
+		const pre = pi < 0 ? [] : lines[pi].slice(0, -1), post = si < 0 ? [] : lines[si].slice(1)
+		let d0 = 0, d1 = 0
+		for (let j = 1; j <= pre.length && pre.length; j++) { const A = j < pre.length ? pre[j] : own[0]; d0 += Math.hypot(A[0] - pre[j - 1][0], A[1] - pre[j - 1][1]) }
+		d1 = d0
+		for (let j = 1; j < n0; j++) d1 += Math.hypot(own[j][0] - own[j - 1][0], own[j][1] - own[j - 1][1])
+		widen([...pre, ...own, ...post], d0, d1, false, hwOf(r), loOf(r), false)
+	})
+	// small round loops not already one-way: the whole ring, either way round
+	for (const L of loops) {
+		if (L.ways.every(r => r.o && !r.n && !r.minor)) continue
+		const r = L.ways[0]
+		let total = 0
+		for (let j = 1; j < L.P.length; j++) total += Math.hypot(L.P[j][0] - L.P[j - 1][0], L.P[j][1] - L.P[j - 1][1])
+		// past the seam by a few metres, so the strips overlap there instead of leaving a notch
+		widen(L.P, 0, total + 2 * step, true, Math.min(...L.ways.map(hwOf)), r.minor ? 0 : loOf(r), !L.ways.every(w => w.o))
+	}
+	return out
+}
+
+// all the extra asphalt at junctions and curves: fork gores, corner fillets and bus swept-path widening
+// (minor: service lanes, half width MINOR_HW). Several modules ask for
+// it with the same (filtered) roads; the result is kept for an array with the same roads at both ends and
+// the same length, and the same minor array.
 const MINOR_HW = 2.2
 const memo = new WeakMap()
-export function junctionAsphalt(roads, proj, hwOf, minor = []) {
+export function junctionAsphalt(roads, proj, hwOf, minor = [], loOf = () => 0) {
 	if (!roads.length) return []
-	const m = memo.get(roads[0])
-	if (m && m.n === roads.length && m.last === roads[roads.length - 1] && m.minor === minor && m.proj === proj && m.hw === String(hwOf)) return m.out
+	const m = memo.get(roads[0]), sig = String(hwOf) + String(loOf)
+	if (m && m.n === roads.length && m.last === roads[roads.length - 1] && m.minor === minor && m.proj === proj && m.sig === sig) return m.out
 	const all = [...roads, ...minor.filter(w => w.p.length > 1).map(w => ({ p: w.p, minor: 1 }))]
-	const out = [...forkGores(roads, proj, hwOf), ...cornerFillets(all, proj, r => r.minor ? MINOR_HW : hwOf(r))]
-	memo.set(roads[0], { n: roads.length, last: roads[roads.length - 1], minor, proj, hw: String(hwOf), out })
+	const hw = r => r.minor ? MINOR_HW : hwOf(r), lo = r => r.minor ? 0 : loOf(r)
+	const loops = smallLoops(all, proj)
+	const out = [...forkGores(roads, proj, hwOf), ...cornerFillets(all, proj, hw, { loops }), ...sweptWidening(all, proj, hw, lo, { loops })]
+	memo.set(roads[0], { n: roads.length, last: roads[roads.length - 1], minor, proj, sig, out })
 	return out
 }
