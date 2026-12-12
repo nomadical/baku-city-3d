@@ -3,7 +3,7 @@
 // array per vertex, so everything stays in flat typed arrays: the decoded, projected footprints, then
 // indexed walls (4 vertices per edge) and an earcut roof, uploaded once and dropped from the CPU.
 import * as THREE from 'three'
-export { decodeGba, gbaColliders, buildGbaArrays, buildGbaTiles } from './gbaCore.mjs?v=1'
+export { decodeGba, gbaColliders, buildGbaArrays, buildGbaTiles } from './gbaCore.mjs?v=2'
 
 // The far houses' material: each roof stands in for the whole house. Its corners on the camera's side
 // drop to the ground, so the roof covers the house's silhouette (top and the walls facing the viewer),

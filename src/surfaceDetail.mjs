@@ -91,6 +91,11 @@ export const FACADE_DAY = `
 	{
 		float k = vB.x, bh = vB.y, seed = vB.z;
 		float wallF = (1.0 - step(0.6, abs(vWNrm.y))) * step(-0.5, k); // k -1: inner parapet faces
+		// no windows or floor slabs on structures that are not buildings to live or work in (class 5: sheds,
+		// garages, open roofs, carports, kiosks, containers) nor on the plinth under a building lifted clear
+		// of a slope (below its floor, y < 0; stand.mjs), which is plain stone
+		float plinth = step(vWPos.y, -0.05) * wallF;
+		float blank = max(step(4.5, k) * step(k, 5.5), plinth);
 		// houses under 8 m: their own storeys (bh split into 2.8 m-ish floors) and narrower bays, and no
 		// windows in the gables above the eaves; the night shader in index.html uses the same grid
 		float house = 1.0 - step(8.0, bh);
@@ -108,12 +113,13 @@ export const FACADE_DAY = `
 		float tower = max(step(45.0, bh) * max(1.0 - step(0.5, k), 1.0 - step(0.5, abs(k - 2.0))), step(5.5, k) * step(k, 6.5));
 		vec3 glass = vec3(0.10, 0.13, 0.17);
 		// slab edge every floor, a touch lighter than the wall
-		float slab = step(0.93, fy) * wallF * (1.0 - tower);
+		float slab = step(0.93, fy) * wallF * (1.0 - tower) * (1.0 - blank);
 		diffuseColor.rgb *= 1.0 + slab * 0.18;
 		// stone plinth at the foot and a cornice under the parapet (shadow line below a lighter band)
 		float plain = wallF * (1.0 - tower) * step(6.0, bh);
 		float para = bh >= 40.0 ? 1.2 : 0.8;
 		diffuseColor.rgb *= 1.0 - 0.28 * plain * step(vWPos.y, 0.8);
+		diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.5, 0.43) * (0.92 + 0.08 * step(0.06, fract(vWPos.y / 0.6))), plinth * 0.85);
 		diffuseColor.rgb *= 1.0 + 0.16 * plain * step(bh - 0.4, vWPos.y);
 		diffuseColor.rgb *= 1.0 - 0.22 * plain * step(bh - para - 0.3, vWPos.y) * step(vWPos.y, bh - para);
 		// roofs: corrugated ribs down the slope of tin roofs, membrane patches on flat ones
@@ -164,7 +170,7 @@ export const FACADE_DAY = `
 			diffuseColor.rgb *= mix(1.0, 0.88 + 0.16 * sdFbm(vec2(u / 9.0, vWPos.y / 14.0) + seed * 7.0), wallF); // weathering
 			diffuseColor.rgb *= 1.0 - 0.18 * wallF * (1.0 - smoothstep(0.4, 2.2, vWPos.y)); // splash grime
 			// --- punched windows; houses get fewer, industry almost none
-			float keep = house > 0.5 ? step(0.45, rr) : (k > 2.5 && k < 3.5 ? step(0.9, rr) : 1.0);
+			float keep = (house > 0.5 ? step(0.45, rr) : (k > 2.5 && k < 3.5 ? step(0.9, rr) : 1.0)) * (1.0 - blank);
 			float shopZone = step(12.0, bh) * step(vWPos.y, 4.2);
 			float win = row * colm * wallF * keep * (1.0 - shopZone);
 			// position inside the opening, 0..1 both ways

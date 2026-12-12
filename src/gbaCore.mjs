@@ -3,10 +3,11 @@
 import earcut from 'https://esm.sh/earcut@2.2.4'
 import { orientedBox } from './footprint.mjs?v=1'
 import { splitTiles } from './tileSplit.mjs?v=1'
+import { standOn } from './stand.mjs?v=1'
 
 // [h dm, x0, y0, dx, dy, ...] (1e-6 deg from centre) -> projected footprints:
 // { n, h: heights, start: first vertex of each house (n + 1 entries), xz: [x, z, x, z, ...],
-//   base: ground height each house stands on (the lowest under its footprint; ground(x, z) from terrain.mjs) }
+//   base: ground height each house's floor stands on, foot: its walls' bottom below that (stand.mjs) }
 export function decodeGba(doc, proj, ground = () => 0) {
 	const [cx, cy] = doc.center, q = doc.q, B = doc.buildings, n = B.length
 	let nv = 0
@@ -24,14 +25,14 @@ export function decodeGba(doc, proj, ground = () => 0) {
 		}
 	}
 	start[n] = v
-	const base = new Float32Array(n)
+	const base = new Float32Array(n), foot = new Float32Array(n)
 	for (let b = 0; b < n; b++) {
-		let m = Infinity, cx = 0, cz = 0
-		const k = start[b + 1] - start[b]
-		for (let i = start[b]; i < start[b + 1]; i++) { m = Math.min(m, ground(xz[i * 2], xz[i * 2 + 1])); cx += xz[i * 2] / k; cz += xz[i * 2 + 1] / k }
-		base[b] = Math.min(m, ground(cx, cz))
+		const P = []
+		for (let i = start[b]; i < start[b + 1]; i++) P.push([xz[i * 2], xz[i * 2 + 1]])
+		const s = standOn(ground, P, h[b])
+		base[b] = s.base; foot[b] = s.foot
 	}
-	return { n, h, start, xz, base }
+	return { n, h, start, xz, base, foot }
 }
 
 // walk/fly colliders for the houses, in the shape walkColliders produces; built on demand (walk mode)
@@ -40,7 +41,7 @@ export function gbaColliders(g) {
 	for (let b = 0; b < g.n; b++) {
 		const P = []
 		for (let v = g.start[b]; v < g.start[b + 1]; v++) P.push([g.xz[v * 2], g.xz[v * 2 + 1]])
-		out[b] = { P, holes: [], bottom: g.base[b], top: g.base[b] + g.h[b] }
+		out[b] = { P, holes: [], bottom: g.base[b] + (g.foot ? g.foot[b] : 0), top: g.base[b] + g.h[b] }
 	}
 	return out
 }
@@ -109,6 +110,7 @@ export function buildGbaArrays(g, { wallColour, roofColour, tinColour: tin }, { 
 	for (let bi = 0; bi < N; bi++) {
 		const s0 = start[bi], n = start[bi + 1] - s0, h = H[bi]
 		curBase = g.base ? g.base[bi] : 0
+		const fy = g.foot ? g.foot[bi] : 0
 		const X = i => xz[(s0 + i) * 2], Z = i => xz[(s0 + i) * 2 + 1]
 		let A = 0 // signed area in the x/z plane: sign tells which side of each edge is outside
 		for (let i = 0; i < n; i++) { const j = (i + 1) % n; A += X(i) * Z(j) - X(j) * Z(i) }
@@ -147,7 +149,7 @@ export function buildGbaArrays(g, { wallColour, roofColour, tinColour: tin }, { 
 			const j = (i + 1) % n, x0 = X(i), z0 = Z(i), x1 = X(j), z1 = Z(j)
 			let nx = (z1 - z0) * sg, nz = -(x1 - x0) * sg
 			const L = Math.hypot(nx, nz) || 1; nx /= L; nz /= L
-			const s = put(x0, 0, z0, nx, nz, lo, h, r1); put(x1, 0, z1, nx, nz, lo, h, r1)
+			const s = put(x0, fy, z0, nx, nz, lo, h, r1); put(x1, fy, z1, nx, nz, lo, h, r1)
 			put(x1, hw, z1, nx, nz, hi, h, r1); put(x0, hw, z0, nx, nz, hi, h, r1)
 			tri(s, s + 1, s + 2, nx, 0, nz); tri(s, s + 2, s + 3, nx, 0, nz)
 		}

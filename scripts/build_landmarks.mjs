@@ -1,6 +1,7 @@
 // build_landmarks.mjs — the few OSM objects that get hand-made models -> data/landmarks.json
 //
-//   osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 w357399633 w152193991 w997697649 w153131528 r2864616 w674677959 \
+//   osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 w357399633 w152193991 w997697649 w153131528 r2864616 w674677959 w687226634 w687226633 \
+//     w178464252 w178464250 w1124802925 w178464251 w1124802926 w1124802924 \
 //     -o raw/landmarks.osm.pbf --overwrite
 //   osmium export raw/landmarks.osm.pbf -f geojson -a type,id -o raw/landmarks.geojson --overwrite
 //   node scripts/build_landmarks.mjs raw/landmarks.geojson data/landmarks.json
@@ -91,6 +92,35 @@ const out = {
 	// the canopy over the top-floor terrace ~31 m. front: the outline's vertices at the ends of the
 	// Fatali Khan Khoyski Avenue side
 	ganjlikMall: { ring: outer(pick('way', 674677959, 'MultiPolygon')), h: 22, front: [9, 0] },
+	// Flame Towers podium (HOK, 2012): OSM's two podium outlines (3 levels and the north wing). The plaza
+	// pools, the glass skylight and the atrium roof between the towers are traced from Esri aerial imagery.
+	flamePodium: {
+		ring: outer(pick('way', 687226634, 'MultiPolygon')), north: outer(pick('way', 687226633, 'MultiPolygon')),
+		pools: [
+			[[49.826588, 40.360143], [49.826682, 40.360092], [49.826763, 40.35999], [49.826816, 40.359928], [49.826789, 40.359898], [49.826709, 40.359918], [49.826642, 40.35999], [49.826588, 40.360072]],
+			[[49.82636, 40.359438], [49.826427, 40.359407], [49.826427, 40.359346], [49.826387, 40.359295], [49.826334, 40.359264], [49.826285, 40.359274], [49.826334, 40.359336], [49.826334, 40.359387]],
+		],
+		glass: [
+			[[49.826159, 40.359601], [49.826307, 40.359612], [49.826334, 40.359509], [49.826266, 40.359438], [49.826146, 40.359448]],
+			[[49.826575, 40.359771], [49.826771, 40.359608], [49.826583, 40.359554]],
+		],
+	},
+	// Baku Funicular: top station (Martyrs' Lane) to bottom (Bahram Gur), through the short tunnel under
+	// the hill, the two cars passing on the loop halfway. a / b: each car's track, top to bottom; tunnel: its
+	// span along them (m from the top). Timings (simulated): Wikipedia's 4 min trip and 10 min headway,
+	// hours from funicular.az.
+	funicular: (() => {
+		const line = id => pick('way', id, 'LineString').geometry.coordinates.map(([x, y]) => [r6(x), r6(y)])
+		const join = (...ls) => ls.reduce((a, l) => a.concat(a.length && a.at(-1)[0] === l[0][0] && a.at(-1)[1] === l[0][1] ? l.slice(1) : l), [])
+		const head = join(line(178464252), line(178464250), line(1124802925)), tail = line(1124802924)
+		const a = join(head, line(178464251), tail), b = join(head, line(1124802926).reverse(), tail)
+		const kx = Math.cos(40.36 * Math.PI / 180) * 111320, ky = 110540, len = P => P.slice(1).reduce((s, p, i) => s + Math.hypot((p[0] - P[i][0]) * kx, (p[1] - P[i][1]) * ky), 0)
+		const t0 = len(line(178464252)), t1 = t0 + len(line(178464250))
+		return { a, b, tunnel: [+t0.toFixed(1), +t1.toFixed(1)] }
+	})(),
+	// Martyrs' Lane: the main walkway (axis traced from Esri imagery, ends at the Eternal Flame), lined by
+	// the graves
+	martyrsLane: { walk: [[49.827468, 40.357942], [49.829475, 40.356143]], width: 15 },
 	crescent: (() => { const f = pick('way', 901738189, 'MultiPolygon'); return { ring: outer(f), at: centroid(outer(f)), h: +f.properties.height || 166 } })(),
 }
 fs.writeFileSync(outPath, JSON.stringify(out))

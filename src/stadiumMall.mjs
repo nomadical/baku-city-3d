@@ -14,7 +14,7 @@ import { baseOf } from './terrain.mjs?v=5'
 const C3 = hex => { const c = new THREE.Color(hex); return [c.r, c.g, c.b] }
 
 // one non-indexed mesh: per-vertex colour, night glow and a pattern (aW = kind, u, v; see the shader)
-class Mesher {
+export class Mesher {
 	constructor() { this.pos = []; this.col = []; this.em = []; this.w = [] }
 	v(p, c, em, w) { this.pos.push(p[0], p[1], p[2]); this.col.push(...c); this.em.push(...em); this.w.push(...w) }
 	// triangle / quad; uv per corner, in metres along the surface (pattern units)
@@ -74,8 +74,8 @@ class Mesher {
 }
 
 // pattern kinds: 1 sandstone with scattered square windows, 2 curtain glass, 3 louvres, 4 pitch,
-// 5 stone with a regular window grid, 6 seating rows
-function material(uNight) {
+// 5 stone with a regular window grid, 6 seating rows, 7 paving
+export function material(uNight) {
 	const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.02, envMapIntensity: 0.4, side: THREE.DoubleSide })
 	mat.onBeforeCompile = sh => {
 		sh.uniforms.uNight = uNight
@@ -121,6 +121,11 @@ function material(uNight) {
 					lit = win * step(0.55, h21(cell)); litC = vec3(1.0, 0.82, 0.55) * 0.5;
 				} else if (kind == 6.0) {
 					diffuseColor.rgb *= 0.9 + 0.1 * step(0.5, fract(q.x / 0.85));
+				} else if (kind == 7.0) {
+					// stone paving: 1.2 m slabs, a little tone from slab to slab, joints
+					vec2 cell = floor(q / 1.2), f = fract(q / 1.2);
+					diffuseColor.rgb *= 0.9 + 0.14 * h21(cell);
+					diffuseColor.rgb *= 1.0 - 0.18 * (step(f.x, 0.03) + step(f.y, 0.03));
 				}`)
 			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 				totalEmissiveRadiance += (vEm + litC * lit) * uNight;`)

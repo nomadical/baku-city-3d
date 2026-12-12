@@ -481,7 +481,8 @@ export function makeDetailFilter(doc) {
 // ---------- walk mode: what a walker bumps into ----------
 // Solid prisms in scene metres: outline P [[x, z]], courtyard holes, bottom and top heights. Buildings
 // (except the plaza OSM maps round the metro pyramid), the Old City wall with its gates and bastions,
-// and the pyramid itself.
+// and the pyramid itself. A building carries its floor's height (base) once the page has set it, and
+// its walls' plinth below that (foot, stand.mjs).
 export function walkColliders(doc, buildings, proj) {
 	const out = []
 	const pr = ([lon, lat]) => proj(lon, lat)
@@ -489,7 +490,7 @@ export function walkColliders(doc, buildings, proj) {
 	for (const b of buildings) {
 		const r = openRing(b.r)
 		if (plazas.some(pl => pointInRing(centroid(r), pl))) continue
-		out.push({ P: r.map(pr), holes: (b.i || []).map(h => openRing(h).map(pr)), bottom: b.mh || 0, top: b.h })
+		out.push({ P: r.map(pr), holes: (b.i || []).map(h => openRing(h).map(pr)), bottom: b.mh || b.foot || 0, top: b.h, base: b.base })
 	}
 	const rect = (a, b, nx, nz, t) => [[a[0] + nx * t, a[1] + nz * t], [b[0] + nx * t, b[1] + nz * t], [b[0] - nx * t, b[1] - nz * t], [a[0] - nx * t, a[1] - nz * t]]
 	const { pieces, bastions, gatehouses } = wallLayout(doc.walls || [], doc.gates, proj)

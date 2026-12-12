@@ -12,7 +12,8 @@ export { orientedBox } // moved to footprint.mjs (no three.js there: the house w
 
 export class BuildingWriter {
 	// base: ground height the next shells stand on (aTBase, added in the vertex shader; see terrain.mjs)
-	constructor() { this.pos = []; this.nrm = []; this.col = []; this.ab = []; this.tb = []; this.base = 0 }
+	// foot: how far the next building's walls run below its floor (a plinth down a slope; stand.mjs)
+	constructor() { this.pos = []; this.nrm = []; this.col = []; this.ab = []; this.tb = []; this.base = 0; this.foot = 0 }
 	// one triangle; flipped if needed so its front face looks along n
 	tri(a, b, c, n, ca, cb, cc, ab) {
 		const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]
@@ -49,13 +50,15 @@ export class BuildingWriter {
 	building(P, holes, h, mh, k, seed, wall, roof, tiers = null) {
 		const ab = [k, h, seed], abIn = [-1, h, seed]
 		let base = mh
+		const from = mh > 0 ? mh : Math.min(0, this.foot) // the first walls' bottom
 		if (tiers) {
 			const pc = new THREE.Color(wall.r * 0.72, wall.g * 0.72, wall.b * 0.72)
 			const terrace = new THREE.Color(roof.colour.r * 1.6 + 0.04, roof.colour.g * 1.6 + 0.04, roof.colour.b * 1.6 + 0.04)
 			for (const t of tiers) {
 				const o = signedArea(P) > 0 ? 1 : -1, top = t.y + 1.1
-				this.walls(P, o, base, top, wall, h, ab)
-				for (const H of holes) this.walls(H, signedArea(H) > 0 ? -1 : 1, base, top, wall, h, ab)
+				const y0 = t === tiers[0] ? from : base
+				this.walls(P, o, y0, top, wall, h, ab)
+				for (const H of holes) this.walls(H, signedArea(H) > 0 ? -1 : 1, y0, top, wall, h, ab)
 				this.cap(P, [...holes, t.ring], t.y, terrace, ab)
 				this.walls(P, o, t.y, top, pc, 0, abIn, true)
 				P = t.ring; holes = []; base = t.y
@@ -63,8 +66,9 @@ export class BuildingWriter {
 		}
 		const sa = signedArea(P), outward = sa > 0 ? 1 : -1
 		const parapet = roof.kind === 'flat' && h - base >= 5 ? (h >= 40 ? 1.2 : 0.8) : 0
-		this.walls(P, outward, base, h, wall, h, ab)
-		for (const H of holes) this.walls(H, signedArea(H) > 0 ? -1 : 1, base, h, wall, h, ab)
+		const y0 = tiers && tiers.length ? base : from
+		this.walls(P, outward, y0, h, wall, h, ab)
+		for (const H of holes) this.walls(H, signedArea(H) > 0 ? -1 : 1, y0, h, wall, h, ab)
 		if (mh > 0 && !tiers) this.cap(P, holes, mh, BuildingWriter.shade(wall, 0, h), ab, false)
 		if (roof.kind === 'flat') {
 			this.cap(P, holes, h - parapet, roof.colour, ab)

@@ -266,7 +266,7 @@
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
 		import { buildNetwork, busesAt, attachSignals, attachLanes } from './src/busSim.mjs?v=14'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
-		import { buildGbaTiles, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=8'
+		import { buildGbaTiles, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=9'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=5'
 		import { createCinematic } from './src/cinematic.mjs?v=10'
@@ -284,17 +284,21 @@
 		import { buildFountains } from './src/fountains.mjs?v=2'
 		import { buildBusModel } from './src/busModel.mjs?v=1'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
-		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=8'
-		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=39'
-		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=12'
+		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=9'
+		import { podiumTop } from './src/flamePodium.mjs?v=1'
+		import { buildFunicular } from './src/funicular.mjs?v=1'
+		import { buildMartyrsLane } from './src/martyrsLane.mjs?v=1'
+		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=40'
+		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=13'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=4'
-		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=13'
+		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=14'
 		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=13'
 		import { junctionAsphalt } from './src/gores.mjs?v=2'
 		import { buildElevation } from './src/elevation.mjs?v=8'
 		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=11'
-		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots } from './src/buildingGeo.mjs?v=7'
+		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots } from './src/buildingGeo.mjs?v=8'
+		import { standOn } from './src/stand.mjs?v=1'
 		import { buildBalconies } from './src/balconies.mjs?v=2'
 		import { loadTerrain, installTerrain, terrainMode, baseOf, FootprintIndex, baseFromFootprints, baseConstant, drapeFine, liftBounds } from './src/terrain.mjs?v=5'
 		import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
@@ -491,7 +495,7 @@
 		// the GBA houses: downloaded, parsed and built into tiles by a worker (gbaWorker.mjs), started now
 		const GBA_URL = new URL('./data/buildings_gba.json?v=4', location.href).href
 		let gbaWorker = null
-		try { gbaWorker = new Worker(new URL('./src/gbaWorker.mjs?v=1', location.href), { type: 'module' }); gbaWorker.postMessage({ fetch: GBA_URL }) } catch (e) { gbaWorker = null }
+		try { gbaWorker = new Worker(new URL('./src/gbaWorker.mjs?v=2', location.href), { type: 'module' }); gbaWorker.postMessage({ fetch: GBA_URL }) } catch (e) { gbaWorker = null }
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, treesBuf] = await Promise.all([
 			fetch('./data/buildings.json?v=7').then(r => r.json()),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
@@ -502,7 +506,7 @@
 			fetch('./data/metro.json').then(r => r.json()),
 			fetch('./data/roads.json?v=5').then(r => r.json()),
 			fetch('./data/green.json?v=2').then(r => r.json()),
-			fetch('./data/landmarks.json?v=8').then(r => r.json()),
+			fetch('./data/landmarks.json?v=9').then(r => r.json()),
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
 			fetch('./data/city_detail.json?v=6').then(r => r.ok ? r.json() : {}).catch(() => ({})),
@@ -528,16 +532,17 @@
 				gbaWorker.postMessage({ proj: { KX, KY, LON0, LAT0 }, terrain: terrain.on ? { grid: terrain.grid, data: terrain.data } : null, pitched })
 			})
 		}
-		// every footprint's base (the lowest ground under it), indexed so models and detail meshes on a
-		// footprint stand on the same level as the building; parts above another building take its base
+		// every footprint's base (its floor: the lowest ground under it, lifted on a slope so the roof clears
+		// the hill, with a plinth below; stand.mjs), indexed so models and detail meshes on a footprint
+		// stand on the same level as the building; parts above another building take its base
 		const fpIndex = new FootprintIndex()
 		{
 			const ringOf = b => { const R = b.r.map(([lon, lat]) => proj(lon, lat)); R.pop(); return R }
-			for (const b of buildingsDoc.buildings) if (!b.mh) { const R = ringOf(b); if (R.length < 3) continue; b.base = baseOf(ground, R); fpIndex.add(R, b.base) }
+			for (const b of buildingsDoc.buildings) if (!b.mh) { const R = ringOf(b); if (R.length < 3) continue; const s = standOn(ground, R, b.h); b.base = s.base; b.foot = s.foot; fpIndex.add(R, b.base) }
 			for (const b of buildingsDoc.buildings) if (b.mh) {
 				const R = ringOf(b); if (R.length < 3) continue
 				const c = R.reduce((a, p) => [a[0] + p[0] / R.length, a[1] + p[1] / R.length], [0, 0])
-				b.base = fpIndex.at(c[0], c[1], 1) ?? baseOf(ground, R)
+				b.base = fpIndex.at(c[0], c[1], 1) ?? standOn(ground, R, b.h).base // a free-standing canopy: clear of the slope too
 			}
 		}
 
@@ -565,7 +570,7 @@
 			const pitch = b.g ? null : pitchedRoof(ring, holes, b.h, mh, b.k, r3, Math.hypot(ring[0][0] - CENTRE[0], ring[0][1] - CENTRE[1]))
 			if (pitch) { pitch.colour = tinColour(r1, r2); b.pitch = 1 }
 			const tiers = pitch ? null : setbackTiers(ring, holes, b.h, mh, r3)
-			bw.base = b.base || 0
+			bw.base = b.base || 0; bw.foot = b.foot || 0
 			try { bw.building(ring, holes, b.h, mh, b.g ? GLASS_K : b.k, r1, wall, pitch || { kind: 'flat', colour: roofColour(b, r1, r2) }, tiers) } catch (e) { continue }
 			if (tiers) b.topP = tiers[tiers.length - 1].ring // roof clutter goes on the top tier only
 			// balconies on mid-rise housing (painted on by the facade shader on phones instead)
@@ -581,7 +586,7 @@
 			const wall = new THREE.Color().setHSL(0.095, 0.42, 0.64), roof = new THREE.Color().setHSL(0.08, 0.06, 0.2)
 			const rail = new THREE.Color(0.3, 0.36, 0.38), terrace = new THREE.Color().setHSL(0.09, 0.22, 0.5)
 			const [podium, ...bands] = terracedResidence(landmarksDoc.portBakuResidence, proj)
-			bw.base = baseOf(ground, podium.P)
+			bw.base = baseOf(ground, podium.P); bw.foot = 0
 			bw.building(podium.P, [], podium.h, 0, 1, 0.37, wall, { kind: 'flat', colour: roof })
 			const top = Math.max(...bands.map(p => p.h))
 			for (const p of bands) bw.terraceBand(p.P, p.mh, p.h, wall, rail, terrace, top, 0.37)
@@ -620,6 +625,8 @@
 					+ ' float rd=fract(sin(dot(cell,vec2(41.3,17.9)))*9731.17);' // the day shader's per-cell value: light only real openings
 					+ ' float lit=house>0.5?step(0.45,rd)*step(0.3,rr)*awake:step(0.5,rr);'
 					+ ' float wall=(1.0-step(0.6,abs(vWNrm.y)))*step(-0.5,vB.x);'
+					// none on sheds, garages, roofs, kiosks (class 5) or a slope plinth (below the floor), as by day
+					+ ' wall*=(1.0-step(4.5,vB.x)*step(vB.x,5.5))*step(-0.05,vWPos.y);'
 					+ ' float win=row*colm*lit*wall;'
 					// frames and the mullion stay dark against the light (same opening as the day shader)
 					+ ' vec2 wo=vec2((cx-0.25)/0.55,(fy-0.30)/0.52);'
@@ -640,8 +647,10 @@
 		scene.add(balconies.group)
 
 		// Flame Towers: real footprints lofted to flame tips, LED fire facade at night
-		const flames = buildFlameTowers(flameTowers, proj, uNight, uTime)
-		baseFromFootprints(flames.group, ground, fpIndex, 6)
+		// they rise from their podium's plaza (src/flamePodium.mjs), their walls running on down its terraces
+		const flames = buildFlameTowers(flameTowers, proj, uNight, uTime, { skirt: landmarksDoc.flamePodium ? 20 : 0 })
+		if (landmarksDoc.flamePodium) baseConstant(flames.group, podiumTop(landmarksDoc.flamePodium, proj, ground))
+		else baseFromFootprints(flames.group, ground, fpIndex, 6)
 		scene.add(flames.group)
 
 		// TV Tower, flagpole, Baku Eye, Crystal Hall, Heydar Aliyev Center, aviation lights
@@ -665,6 +674,10 @@
 			}
 		}
 		scene.add(landmarks.group)
+		// Baku Funicular, its two cars on the virtual clock
+		const funicular = landmarksDoc.funicular ? buildFunicular(landmarksDoc.funicular, proj, ground, uNight) : null
+		if (funicular) scene.add(funicular.group)
+		if (landmarksDoc.martyrsLane) scene.add(buildMartyrsLane(landmarksDoc.martyrsLane, proj, ground).group)
 
 		// Old City walls, mosque domes and minarets, Carpet Museum, boats in the bay (simulated)
 		const detail = buildCityDetail(detailDoc, buildingsDoc.buildings, proj, uNight, BAY_LOOPS)
@@ -1045,7 +1058,7 @@
 		const elCross = document.getElementById('cross'), elWalkHelp = document.getElementById('walkHelp')
 		const walk = createWalk({
 			camera, canvas: renderer.domElement, ground,
-			colliders: () => [...walkColliders(detailDoc, buildingsDoc.buildings, proj).map(c => { const b = baseOf(ground, c.P); return { ...c, bottom: c.bottom + b, top: c.top + b } }), ...(gbaHouses ? gbaColliders(gbaHouses) : [])],
+			colliders: () => [...walkColliders(detailDoc, buildingsDoc.buildings, proj).map(c => { const b = c.base ?? baseOf(ground, c.P); return { ...c, bottom: c.bottom + b, top: c.top + b } }), ...(gbaHouses ? gbaColliders(gbaHouses) : [])],
 			onHelp: show => {
 				elWalkHelp.innerHTML = walk.flying
 					? '<b>click to fly</b><br>mouse steer · WASD move · Space/E up · Ctrl/Q down<br>Shift boost · wheel cruise speed · F land<br>Esc releases the mouse · 1 back to the map'
@@ -1424,6 +1437,7 @@
 			if (trains.instanceColor) trains.instanceColor.needsUpdate = true
 			elTrains.textContent = nt
 
+			funicular?.update(date)
 			const rl = trainsAt(railNet, date)
 			const nr = Math.min(rl.length, MAXR)
 			for (let i = 0; i < nr; i++) {
