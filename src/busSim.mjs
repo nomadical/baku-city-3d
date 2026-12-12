@@ -399,7 +399,11 @@ export function attachSignals(network, nodes, proj, { cycle = 60, green = 27, bu
 // (signals, stops, elevation, trails) stay the route's.
 // tunnels: [{ p }] centre lines of drivable tunnels; route stretches running along one go to dir.under
 // ([[d0, d1]...]) and buses there get bus.under = true (the renderer hides them, like the metro).
-export function attachLanes(network, carriageways, proj, { laneW = 3.4, near = 12, step = 8, fallback = 1.7, tunnels = [] } = {}) {
+// areas: [[[x, z]...]] extra drawn asphalt (projected polygons: the fork gores). Turns: wherever the bus
+// footprint (12 x 2.55 m) would leave the drawn asphalt, a few reshapings of the lane around the turn
+// are tried (swing wide, cut the corner, over a short or long stretch) and the one that keeps the
+// footprint on the asphalt best is kept: tight ramps, left turns through a junction, terminal loops.
+export function attachLanes(network, carriageways, proj, { laneW = 3.4, near = 12, step = 8, fallback = 1.7, tunnels = [], areas = [], fitTurns = true } = {}) {
 	const CELL = 40, grid = new Map(), tgrid = new Map()
 	const put = (g, s, pad) => {
 		for (let gx = Math.floor((Math.min(s.ax, s.ax + s.ux * s.l) - pad) / CELL); gx <= Math.floor((Math.max(s.ax, s.ax + s.ux * s.l) + pad) / CELL); gx++)
@@ -452,6 +456,129 @@ export function attachLanes(network, carriageways, proj, { laneW = 3.4, near = 1
 	const o = network.routes[0]?.dirs[0]?.pts[0]
 	if (!o) return 0
 	const p0 = proj(o[0], o[1]), sx = (proj(o[0] + 1e-3, o[1])[0] - p0[0]) / 1e-3, sz = (proj(o[0], o[1] + 1e-3)[1] - p0[1]) / 1e-3
+	// drawn asphalt: how far (m) a point lies outside it (0 = on it)
+	const agrid = new Map()
+	for (const G of areas) {
+		let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
+		for (const [x, z] of G) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z) }
+		for (let gx = Math.floor(x0 / CELL); gx <= Math.floor(x1 / CELL); gx++) for (let gz = Math.floor(z0 / CELL); gz <= Math.floor(z1 / CELL); gz++) {
+			const k = gx * 100003 + gz
+			if (!agrid.has(k)) agrid.set(k, [])
+			agrid.get(k).push(G)
+		}
+	}
+	function inPoly(x, z, P) {
+		let c = false
+		for (let i = 0, j = P.length - 1; i < P.length; j = i++)
+			if ((P[i][1] > z) !== (P[j][1] > z) && x < (P[j][0] - P[i][0]) * (z - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c
+		return c
+	}
+	function offAsphalt(x, z) {
+		const k = Math.floor(x / CELL) * 100003 + Math.floor(z / CELL)
+		let b = near
+		for (const s of grid.get(k) || []) {
+			const t = Math.max(0, Math.min(s.l, (x - s.ax) * s.ux + (z - s.az) * s.uz))
+			b = Math.min(b, Math.hypot(x - s.ax - s.ux * t, z - s.az - s.uz * t) - s.hw)
+			if (b <= 0) return 0
+		}
+		for (const G of agrid.get(k) || []) if (inPoly(x, z, G)) return 0
+		return b
+	}
+	// bus footprint corners and side midpoints (half length 6, half width 1.27)
+	const FOOT = [[6, 1.27], [6, -1.27], [-6, 1.27], [-6, -1.27], [0, 1.27], [0, -1.27]]
+	function fitTurnsXZ(XZ, D) {
+		const n = XZ.length, total = D[n - 1]
+		// position at distance d; calls come close together, so the segment search walks from the last one
+		let seg = 1
+		const at = d => {
+			d = Math.min(Math.max(d, 0), total)
+			while (seg < n - 1 && D[seg] < d) seg++
+			while (seg > 1 && D[seg - 1] > d) seg--
+			const t = (d - D[seg - 1]) / (D[seg] - D[seg - 1] || 1), a = XZ[seg - 1], b = XZ[seg]
+			return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+		}
+		const unit = (a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l] }
+		// turns (and the kinks where the kerb-lane offset changes at a junction): the heading changes by
+		// more than 25 deg over 12 m. Each gets a working stretch reaching well into the straights around it.
+		const zones = []
+		for (let d = 6; d < total - 6; d += 2) {
+			const a = at(d - 6), c = at(d), b = at(d + 6), u = unit(a, c), v = unit(c, b)
+			if (u[0] * v[0] + u[1] * v[1] > 0.906) continue
+			const z = zones[zones.length - 1], lo = d - 26, hi = d + 26
+			if (z && lo <= z.hi) { z.hi = hi; z.t1 = d }
+			else zones.push({ lo, hi, t0: d, t1: d })
+		}
+		if (!zones.length) return { XZ, laneD: D }
+		const G = [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].map(k => Math.exp(-((k * 1.2) ** 2) / (2 * 2.5 ** 2))), GS = G.reduce((a, b) => a + b)
+		G.forEach((g, k) => G[k] = g / GS) // gaussian, sigma 2.5 m, samples 1.2 m apart
+		const edits = []
+		for (const z of zones) {
+			const lo = Math.max(0, z.lo), hi = Math.min(total, z.hi), apex = (z.t0 + z.t1) / 2, span = (z.t1 - z.t0) / 2
+			// smoothed: a bus follows a curve through the turn, not the polyline's corners and offset kinks;
+			// eased in from the raw path over the stretch's first and last 8 m so the ends meet it exactly
+			// the stretch as points 1 m apart (index j at d = lo + j), smoothed: a bus follows a curve through
+			// the turn, not the polyline's corners and offset kinks; eased in from the raw path over the
+			// stretch's first and last 8 m so its ends meet it exactly
+			const N = Math.floor(hi - lo), SM = new Array(N + 1)
+			for (let j = 0; j <= N; j++) {
+				const d = lo + j, c = at(d), e = Math.min(1, j / 8, (N - j) / 8)
+				let x = 0, y = 0
+				for (let k = 0; k < G.length; k++) { const p = at(d + (k - 5) * 1.2); x += p[0] * G[k]; y += p[1] * G[k] }
+				SM[j] = [c[0] + (x - c[0]) * e, c[1] + (y - c[1]) * e]
+			}
+			// footprint overhang at point j of a stretch (heading: the chord between the axles), checked every 2 m
+			const overhang = (P, j, cap) => {
+				const c = P[j], [ux, uz] = unit(P[j - AXLE_HALF], P[j + AXLE_HALF])
+				let w = 0
+				for (const [a, b] of FOOT) { w = Math.max(w, offAsphalt(c[0] + ux * a - uz * b, c[1] + uz * a + ux * b)); if (w > cap) return w }
+				return w
+			}
+			const J = []
+			for (let j = 6; j <= N - 6; j += 2) J.push(j)
+			const own = J.map(j => overhang(SM, j, Infinity))
+			let pos = SM
+			const base = own.reduce((a, b) => Math.max(a, b), 0)
+			if (base > 0.3) {
+				// shift sideways (right of travel for A > 0) by A times a smooth bump of half width W around the apex
+				const NRM = SM.map((_, j) => { const [ux, uz] = unit(SM[Math.max(0, j - AXLE_HALF)], SM[Math.min(N, j + AXLE_HALF)]); return [-uz, ux] })
+				const ja = apex - lo
+				let bestScore = base
+				for (const W of [span + 8, span + 14, span + 20]) for (const A of [-3, -2, -1, 1, 2, 3]) {
+					if (ja - W < 8 || ja + W > N - 8) continue
+					const cand = SM.map((c, j) => {
+						const r = Math.abs(j - ja)
+						if (r >= W) return c
+						const w = A * 0.5 * (1 + Math.cos(Math.PI * r / W))
+						return [c[0] + NRM[j][0] * w, c[1] + NRM[j][1] * w]
+					})
+					// the path only moves within W of the apex (headings within W + 3): elsewhere it keeps its own overhang
+					let score = 0.04 * Math.abs(A)
+					for (let q = 0; q < J.length && score < bestScore; q++)
+						score = Math.max(score, Math.abs(J[q] - ja) < W + AXLE_HALF ? overhang(cand, J[q], bestScore) + 0.04 * Math.abs(A) : own[q] + 0.04 * Math.abs(A))
+					if (score < bestScore - 0.1) { bestScore = score; pos = cand }
+				}
+			}
+			edits.push({ d0: lo, d1: lo + N, pts: pos })
+		}
+		// rebuild: original points outside the stretches, 1 m samples inside them
+		const outXZ = [], outD = []
+		let e = 0
+		for (let i = 0; i < n; i++) {
+			while (e < edits.length && edits[e].d1 < D[i]) {
+				const ed = edits[e++]
+				if (!ed.done) ed.pts.forEach((p, j) => { const d = ed.d0 + j; if (!outD.length || d > outD[outD.length - 1]) { outXZ.push(p); outD.push(d) } })
+				ed.done = true
+			}
+			const ed = edits[e]
+			if (ed && D[i] >= ed.d0) {
+				if (!ed.done) { ed.pts.forEach((p, j) => { const d = ed.d0 + j; if (!outD.length || d > outD[outD.length - 1]) { outXZ.push(p); outD.push(d) } }); ed.done = true }
+				continue
+			}
+			if (outD.length && D[i] <= outD[outD.length - 1]) continue
+			outXZ.push(XZ[i]); outD.push(D[i])
+		}
+		return { XZ: outXZ, laneD: outD }
+	}
 	let matched = 0, total = 0
 	for (const route of network.routes) for (const dir of route.dirs) {
 		const P = dir.pts.map(p => proj(p[0], p[1])), n = P.length
@@ -503,7 +630,7 @@ export function attachLanes(network, carriageways, proj, { laneW = 3.4, near = 1
 			}
 			if (iv.length) dir.under = iv
 		}
-		const lane = [], laneD = []
+		let XZ = [], laneD = []
 		for (const p of pts) {
 			const n1x = -p.u1[1], n1z = p.u1[0], n2x = -p.u2[1], n2z = p.u2[0], o1 = p.o1, o2 = p.o2
 			let dx = (n1x * o1 + n2x * o2) / 2, dz = (n1z * o1 + n2z * o2) / 2
@@ -512,11 +639,11 @@ export function attachLanes(network, carriageways, proj, { laneW = 3.4, near = 1
 				const mx = (o1 * n2z - n1z * o2) / det, mz = (n1x * o2 - o1 * n2x) / det
 				if (Math.hypot(mx, mz) < 2 * Math.max(Math.abs(o1), Math.abs(o2)) + 1) { dx = mx; dz = mz }
 			}
-			const [lon, lat] = [p.x + dx, p.z + dz]
-			lane.push([o[0] + (lon - p0[0]) / sx, o[1] + (lat - p0[1]) / sz])
+			XZ.push([p.x + dx, p.z + dz])
 			laneD.push(p.d)
 		}
-		dir.lane = lane
+		if (fitTurns) ({ XZ, laneD } = fitTurnsXZ(XZ, laneD))
+		dir.lane = XZ.map(([x, z]) => [o[0] + (x - p0[0]) / sx, o[1] + (z - p0[1]) / sz])
 		dir.laneD = laneD
 	}
 	return total ? matched / total : 0

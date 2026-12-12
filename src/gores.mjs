@@ -75,3 +75,104 @@ export function forkGores(roads, proj, hwOf, { maxDeg = 40, minDeg = 3, gap = 3,
 	}
 	return gores
 }
+
+// Corner fillets: at a junction OSM's centre lines meet at a point and each street is drawn as its own
+// strip, so the kerb between two streets turns a sharp corner. Real kerbs are rounded (about 6 m on
+// residential streets, 9 m on secondary, 12 m on the avenues) and a bus turning the corner uses that
+// asphalt. For each pair of neighbouring arms at a node meeting at 35-150 deg, the corner between their
+// near edges and a kerb arc of radius R tangent to both is returned as a polygon ([[x, z]...]).
+const KERB_R = [12, 12, 9, 6]
+export function cornerFillets(roads, proj, hwOf, { minDeg = 35, maxDeg = 150, maxT = 18, step = 15 } = {}) {
+	const arms = new Map()
+	for (const r of roads) {
+		if (r.p.length < 2 || r.b) continue
+		const P = r.p.map(([lon, lat]) => proj(lon, lat)), hw = hwOf(r), R = r.n ? 4 : KERB_R[r.k] ?? 6
+		r.p.forEach((c, i) => {
+			const k = key(c)
+			if (!arms.has(k)) arms.set(k, [])
+			if (i > 0) arms.get(k).push({ P, i, dir: -1, hw, R })
+			if (i < P.length - 1) arms.get(k).push({ P, i, dir: 1, hw, R })
+		})
+	}
+	// heading towards the point ~8 m out, and how far the arm runs straight-ish (to its first bend over 20 deg, max 40 m)
+	function measure(a) {
+		const [x0, z0] = a.P[a.i]
+		let j = a.i, done = 0, h = null, len = 0
+		while (true) {
+			const n = j + a.dir
+			if (n < 0 || n >= a.P.length) break
+			const [x, z] = a.P[j], [nx, nz] = a.P[n], l = Math.hypot(nx - x, nz - z)
+			if (l > 0) {
+				const u = [(nx - x) / l, (nz - z) / l]
+				if (!h && done + l >= 8) { const ex = x + u[0] * (8 - done) - x0, ez = z + u[1] * (8 - done) - z0, el = Math.hypot(ex, ez); h = el > 0.5 ? [ex / el, ez / el] : u }
+				if (h && u[0] * h[0] + u[1] * h[1] < 0.94) break
+			}
+			done += l; j = n; len = done
+			if (done >= 40) break
+		}
+		if (!h && len > 2) { const [x, z] = a.P[j]; const el = Math.hypot(x - x0, z - z0); if (el > 0.5) h = [(x - x0) / el, (z - z0) / el] }
+		return { h, len }
+	}
+	const out = []
+	const cosLo = Math.cos(maxDeg * Math.PI / 180), cosHi = Math.cos(minDeg * Math.PI / 180)
+	for (const list of arms.values()) {
+		if (list.length < 2) continue
+		if (list.length === 2 && list[0].P === list[1].P) continue // a bend in one street: its own strip turns it
+		const M = list.map(measure), idx = list.map((_, i) => i).filter(i => M[i].h)
+		if (idx.length < 2) continue
+		idx.sort((a, b) => Math.atan2(M[a].h[1], M[a].h[0]) - Math.atan2(M[b].h[1], M[b].h[0]))
+		const [nx0, nz0] = list[idx[0]].P[list[idx[0]].i]
+		for (let q = 0; q < idx.length; q++) {
+			if (idx.length === 2 && q === 1) break // two arms: one inner corner (picked below)
+			let a = idx[q], b = idx[(q + 1) % idx.length]
+			let ha = M[a].h, hb = M[b].h
+			// with two arms, take the corner on the side under 180 deg
+			let cross = ha[0] * hb[1] - ha[1] * hb[0]
+			if (idx.length === 2 && cross < 0) { [a, b] = [b, a]; [ha, hb] = [hb, ha]; cross = -cross }
+			if (cross <= 0) continue // the gap from a to b (counter-clockwise in x/z) is 180 deg or more
+			const c = ha[0] * hb[0] + ha[1] * hb[1]
+			if (c < cosLo || c > cosHi) continue
+			const A = list[a], B = list[b], th = Math.acos(c), s = Math.sin(th)
+			// the near edges: A's on its left (towards B), B's on its right (towards A)
+			const nA = [-ha[1], ha[0]], nB = [hb[1], -hb[0]]
+			// where they cross: N + nA hwA + ha tA = N + nB hwB + hb tB
+			const tA = (B.hw + A.hw * c) / s, tB = (A.hw + B.hw * c) / s
+			const P = [nx0 + nA[0] * A.hw + ha[0] * tA, nz0 + nA[1] * A.hw + ha[1] * tA]
+			let R = Math.max(A.R, B.R), T = R / Math.tan(th / 2)
+			// the arc must end on straight kerb, and within maxT of the corner
+			const room = Math.min(M[a].len - tA, M[b].len - tB, maxT)
+			if (room < 1.5) continue
+			if (T > room) { T = room; R = T * Math.tan(th / 2) }
+			if (R < 1) continue
+			const bis = [ha[0] + hb[0], ha[1] + hb[1]], bl = Math.hypot(...bis), dC = R / Math.sin(th / 2)
+			const C = [P[0] + bis[0] / bl * dC, P[1] + bis[1] / bl * dC]
+			const TA = [P[0] + ha[0] * T, P[1] + ha[1] * T], TB = [P[0] + hb[0] * T, P[1] + hb[1] * T]
+			// arc from TA to TB about C, the short way round
+			let a0 = Math.atan2(TA[1] - C[1], TA[0] - C[0]), a1 = Math.atan2(TB[1] - C[1], TB[0] - C[0])
+			let da = a1 - a0
+			while (da > Math.PI) da -= 2 * Math.PI
+			while (da < -Math.PI) da += 2 * Math.PI
+			const n = Math.max(2, Math.ceil(Math.abs(da) * 180 / Math.PI / step))
+			const poly = [P, TA]
+			for (let k = 1; k < n; k++) { const t = a0 + da * k / n; poly.push([C[0] + Math.cos(t) * R, C[1] + Math.sin(t) * R]) }
+			poly.push(TB)
+			out.push(poly)
+		}
+	}
+	return out
+}
+
+// all the extra asphalt at junctions: fork gores and corner fillets (minor: service lanes, half width
+// MINOR_HW, corners too). Several modules ask for it with the same (filtered) roads; the result is kept
+// for an array with the same roads at both ends and the same length, and the same minor array.
+const MINOR_HW = 2.2
+const memo = new WeakMap()
+export function junctionAsphalt(roads, proj, hwOf, minor = []) {
+	if (!roads.length) return []
+	const m = memo.get(roads[0])
+	if (m && m.n === roads.length && m.last === roads[roads.length - 1] && m.minor === minor && m.proj === proj && m.hw === String(hwOf)) return m.out
+	const all = [...roads, ...minor.filter(w => w.p.length > 1).map(w => ({ p: w.p, minor: 1 }))]
+	const out = [...forkGores(roads, proj, hwOf), ...cornerFillets(all, proj, r => r.minor ? MINOR_HW : hwOf(r))]
+	memo.set(roads[0], { n: roads.length, last: roads[roads.length - 1], minor, proj, hw: String(hwOf), out })
+	return out
+}
