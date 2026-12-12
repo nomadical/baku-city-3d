@@ -264,7 +264,7 @@
 		import { Sky } from 'three/addons/objects/Sky.js'
 		import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
-		import { buildNetwork, busesAt, attachSignals, attachLanes } from './src/busSim.mjs?v=12'
+		import { buildNetwork, busesAt, attachSignals, attachLanes } from './src/busSim.mjs?v=13'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
 		import { buildGbaTiles, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=8'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
@@ -278,7 +278,7 @@
 		const BATCH = !new URLSearchParams(location.search).has('nobatch') // ?nobatch: one draw per tile, for comparison
 		import { makePalette } from './src/palette.mjs?v=1'
 		import { buildTerrainLod } from './src/terrainLod.mjs?v=2'
-		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=12'
+		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=13'
 		import { buildFountains } from './src/fountains.mjs?v=2'
 		import { buildBusModel } from './src/busModel.mjs?v=1'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
@@ -288,9 +288,9 @@
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=4'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=13'
-		import { buildStreets, hwOf } from './src/streets.mjs?v=11'
-		import { buildElevation } from './src/elevation.mjs?v=6'
-		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=9'
+		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=12'
+		import { buildElevation } from './src/elevation.mjs?v=7'
+		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=10'
 		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots } from './src/buildingGeo.mjs?v=7'
 		import { buildBalconies } from './src/balconies.mjs?v=2'
 		import { loadTerrain, installTerrain, terrainMode, baseOf, FootprintIndex, baseFromFootprints, baseConstant, drapeFine, liftBounds } from './src/terrain.mjs?v=5'
@@ -497,7 +497,7 @@
 				.catch(() => ({ routes: [] })),
 			fetch('./data/water.json').then(r => r.json()),
 			fetch('./data/metro.json').then(r => r.json()),
-			fetch('./data/roads.json?v=4').then(r => r.json()),
+			fetch('./data/roads.json?v=5').then(r => r.json()),
 			fetch('./data/green.json?v=2').then(r => r.json()),
 			fetch('./data/landmarks.json?v=8').then(r => r.json()),
 			fetch('./data/rail.json').then(r => r.json()),
@@ -886,7 +886,7 @@
 		attachSignals(net, signals.nodes, proj, { cycle: SIG_CYCLE, green: SIG_GREEN })
 		// buses drive in the kerb lane of the carriageway under them (drawn widths), not on the centre line,
 		// and are hidden in tunnels
-		attachLanes(net, [...roadsDoc.roads.map(r => ({ p: r.p, hw: hwOf(r) })), ...(roadsDoc.minor || []).map(m => ({ p: m.p, hw: 2.2 }))], proj, { tunnels: roadsDoc.tunnels || [] })
+		attachLanes(net, [...roadsDoc.roads.map(r => ({ p: r.p, hw: hwOf(r), lo: kerbLaneOf(r) })), ...(roadsDoc.minor || []).map(m => ({ p: m.p, hw: 2.2 }))], proj, { tunnels: roadsDoc.tunnels || [] })
 		const hasBuses = routesDoc.routes.length > 0
 		const MAX = 6000
 		const busGeo = new THREE.BoxGeometry(9, 7, 22) // long axis = +z (travel), oversized to read from above

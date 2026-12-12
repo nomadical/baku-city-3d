@@ -394,7 +394,7 @@ export function attachSignals(network, nodes, proj, { cycle = 60, green = 27, bu
 // Route polylines follow street centre lines (AYNA's geometry runs close to OSM's, but sparser). A bus
 // keeps to the kerb lane on its right: every few metres along the route the parallel carriageway it runs
 // along is looked up (carriageways: [{ p: [[lon, lat]...], hw }], hw = drawn half width), and the bus
-// centre goes hw - laneW / 2 right of that carriageway's centre line (on a one-lane one-way street: on it).
+// centre goes lo (the kerb lane's middle; default hw - laneW / 2) right of that carriageway's centre line.
 // dir.lane is that offset polyline, dir.laneD the route distance of each of its points: distances along
 // (signals, stops, elevation, trails) stay the route's.
 // tunnels: [{ p }] centre lines of drivable tunnels; route stretches running along one go to dir.under
@@ -431,7 +431,7 @@ export function attachLanes(network, carriageways, proj, { laneW = 3.4, near = 1
 		for (let i = 1; i < P.length; i++) {
 			const [ax, az] = P[i - 1], [bx, bz] = P[i], l = Math.hypot(bx - ax, bz - az)
 			if (l < 0.01) continue
-			put(grid, { ax, az, ux: (bx - ax) / l, uz: (bz - az) / l, l, hw: c.hw }, near)
+			put(grid, { ax, az, ux: (bx - ax) / l, uz: (bz - az) / l, l, hw: c.hw, lo: c.lo }, near)
 		}
 	}
 	// offset (m, right of the route) that puts a bus at (x, z) heading (ux, uz) into its kerb lane, or null
@@ -444,7 +444,7 @@ export function attachLanes(network, carriageways, proj, { laneW = 3.4, near = 1
 			if (d >= bd) continue
 			bd = d
 			// route point's position right of the carriageway centre (right of travel = (-uz, ux))
-			best = Math.max(0, s.hw - laneW / 2) - ((x - px) * -uz + (z - pz) * ux)
+			best = (s.lo ?? Math.max(0, s.hw - laneW / 2)) - ((x - px) * -uz + (z - pz) * ux)
 		}
 		return best
 	}

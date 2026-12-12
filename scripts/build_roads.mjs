@@ -1,5 +1,5 @@
 // Streets from the Geofabrik extract (osmium export -f geojsonseq of highways + crossing/signal nodes).
-// roads: drivable streets by rank with lanes/oneway; minor: service lanes and tracks; paths: footways,
+// roads: drivable streets by rank with lanes/oneway, tertiary (t) and kerbside parking (pk); minor: service lanes and tracks; paths: footways,
 // steps, cycleways; plazas: pedestrian areas; crossings and signals: node positions (zebras, stop lines).
 // Bridges carry their layer in b (roads) or b: 1 (footbridges). Tunnels are not drawn; drivable ones go to
 // tunnels (centre lines only), so buses can be hidden underground. Usage: node build_roads.mjs hw.geojsonseq data/roads.json
@@ -7,6 +7,17 @@ import fs from 'fs'
 const [,, inp, out] = process.argv
 const RANK = { motorway: 0, trunk: 0, motorway_link: 1, trunk_link: 1, primary: 1, primary_link: 1, secondary: 2, secondary_link: 2, tertiary: 2, tertiary_link: 2, residential: 3, unclassified: 3, living_street: 3, busway: 3 }
 const MINOR = new Set(['service', 'track'])
+// kerbside parking from parking:<side> (current scheme) or parking:lane:<side> (old): sides with cars
+const PARKED = new Set(['lane', 'street_side', 'on_kerb', 'half_on_kerb', 'shoulder', 'parallel', 'diagonal', 'perpendicular', 'marked', 'yes'])
+const NOT_PARKED = new Set(['no', 'separate', 'no_parking', 'no_stopping', 'no_standing', 'fire_lane'])
+function parkedSides(t) {
+	let sides = 0, tagged = false
+	for (const side of ['left', 'right']) {
+		const v = t['parking:' + side] ?? t['parking:both'] ?? t['parking:lane:' + side] ?? t['parking:lane:both']
+		if (PARKED.has(v)) { sides++; tagged = true } else if (NOT_PARKED.has(v)) tagged = true
+	}
+	return tagged ? sides : null
+}
 const PATH = new Set(['footway', 'path', 'steps', 'cycleway', 'pedestrian', 'bridleway'])
 // squares OSM does not map as pedestrian areas: Freedom Square between the House of Government and
 // Neftchilar Avenue (paved; the F1 pit garages on it are temporary)
@@ -44,6 +55,9 @@ for (const line of fs.readFileSync(inp, 'utf8').split('\n')) {
 			if (lanes > 0 && lanes < 12) r.l = lanes
 			if (t.oneway === 'yes' || t.oneway === '1' || t.junction === 'roundabout' || /motorway|_link/.test(hw) && t.oneway !== 'no') r.o = 1
 			if (t.bridge && t.bridge !== 'no') r.b = Math.min(Math.max(parseInt(t.layer) || 1, 1), 3) // bridge: its layer (deck height)
+			if (/^tertiary/.test(hw)) r.t = 1 // untagged two-way: 2 lanes (secondary: 4)
+			const pk = parkedSides(t)
+			if (pk != null) r.pk = pk // sides with parked cars (0-2); untagged: by rank
 			if (hw === 'living_street') r.n = 1 // courtyard streets: no markings, no kerbs
 			if (hw === 'motorway' || hw === 'motorway_link') r.m = 1 // no sidewalks
 			roads.push(r)

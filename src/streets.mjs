@@ -9,16 +9,31 @@ import earcut from 'https://esm.sh/earcut@2.2.4'
 import { NOISE } from './surfaceDetail.mjs?v=13'
 import { forkGores } from './gores.mjs?v=1'
 
-const LANE_W = 3.4
-const LANES_TWO_WAY = [6, 4, 4, 2], LANES_ONE_WAY = [3, 2, 2, 1]
+// Widths by rank (motorway/trunk, primary, secondary/tertiary, residential), checked against Esri
+// imagery of Baku: lane widths per the Soviet/Azerbaijani street norms (3.75 m on trunk roads down to
+// 3.25 m on residential streets); untagged one-way avenue halves carry 3 lanes, untagged tertiary
+// two-way streets 2. Kerbside: parked cars (2.2 m) on secondary/tertiary/residential streets unless OSM's
+// parking:* tags say otherwise; a gutter or shoulder on the avenues.
+const LANE_W = [3.75, 3.5, 3.5, 3.25]
+const LANES_TWO_WAY = [6, 4, 4, 2], LANES_ONE_WAY = [3, 3, 2, 1], LANES_TERTIARY = 2
+const PARK_W = 2.2, GUTTER_W = [0.75, 0.5, 0.5, 0.5], PARKED = [false, false, true, true]
+const LIVING_HW = 2.6, MEDIAN = 0.6
 const SIDEWALK_W = [4, 4.5, 3.5, 2.5]
 // carriageway heights by rank: wider streets lie on top where they cross (log depth keeps cm apart)
 const ROAD_Y = [0.3, 0.28, 0.26, 0.24], GORE_Y = 0.22, MINOR_Y = 0.21, WALK_Y = 0.18, PATH_Y = 0.16, PLAZA_Y = 0.14
 const JUNCTION_PAD = 1.5, CLR_MAX = 2, DC_MAX = 5
 
 export const key = ([lon, lat]) => lon + ',' + lat
-// half width of a carriageway (m)
-export const hwOf = r => r.n ? 2.6 : (r.l || (r.o ? LANES_ONE_WAY : LANES_TWO_WAY)[r.k]) * LANE_W / 2
+export const lanesOf = r => r.l || (r.o ? LANES_ONE_WAY[r.k] : r.t ? LANES_TERTIARY : LANES_TWO_WAY[r.k])
+// half width of the travel lanes (m)
+export const travelHwOf = r => r.n ? LIVING_HW : lanesOf(r) * LANE_W[r.k] / 2
+// kerbside strip each side (m): parked cars or gutter; tagged parking on one side only is split evenly,
+// since the OSM line runs down the middle of the carriageway
+export const sideOf = r => r.n ? 0 : r.pk != null ? (r.pk * PARK_W + (2 - r.pk) * GUTTER_W[r.k]) / 2 : PARKED[r.k] ? PARK_W : GUTTER_W[r.k]
+// half width of a carriageway, kerb to kerb (m)
+export const hwOf = r => travelHwOf(r) + sideOf(r)
+// offset of the kerb lane's middle right of the centre line (m): where a bus drives
+export const kerbLaneOf = r => Math.max(0, travelHwOf(r) - (r.n ? LIVING_HW : LANE_W[r.k]) / 2)
 
 // faces up (CCW seen from above) so the front face catches the sun; see groundLayers.faceUp
 function faceUp(pos, idx) {
@@ -79,13 +94,15 @@ function samplePoints(cum, specials) {
 
 class Ribbons {
 	constructor(attrs) { this.pos = []; this.idx = []; this.attrs = Object.fromEntries(attrs.map(([n, s]) => [n, { s, a: [] }])) }
-	// one strip: rows of vertices across (offsets) at each sample; vals(i, j) gives attribute values
+	// one strip: rows of vertices across (offsets, or offsets(i) per sample) at each sample; vals(i, j)
+	// gives attribute values
 	strip(samples, offsets, y, vals) {
-		const base = this.pos.length / 3, n = offsets.length
+		const base = this.pos.length / 3, n = (typeof offsets === 'function' ? offsets(0) : offsets).length
 		samples.forEach(([x, z, dx, dz, miter], i) => {
 			const yy = typeof y === 'number' ? y : y[i] // per-sample heights: bridges and their ramps
+			const offs = typeof offsets === 'function' ? offsets(i) : offsets
 			for (let j = 0; j < n; j++) {
-				const o = offsets[j] * miter
+				const o = offs[j] * miter
 				this.pos.push(x - dz * o, yy, z + dx * o) // offset > 0 = right of travel
 				const v = vals(i, j)
 				for (const [name, at] of Object.entries(this.attrs)) at.a.push(...v[name])
@@ -188,6 +205,45 @@ function patch(mat, attrs, body, key) {
 	mat.customProgramCacheKey = () => key
 }
 
+// Dual carriageways: OSM often maps the two one-way halves closer together than their lanes need. The
+// left (median) edge of each half is pulled in to leave MEDIAN m between them, shared in proportion to
+// their widths. Returns (road, x, z, dx, dz) -> furthest left edge (m) at that point, heading (dx, dz).
+function medianLimits(roads, proj) {
+	const C = 40, grid = new Map(), cell = (x, z) => Math.floor(x / C) * 100003 + Math.floor(z / C)
+	for (const r of roads) {
+		if (!r.o || r.n) continue
+		const P = r.p.map(([lon, lat]) => proj(lon, lat)), hw = hwOf(r)
+		for (let i = 0; i < P.length - 1; i++) {
+			const [ax, az] = P[i], [bx, bz] = P[i + 1], l = Math.hypot(bx - ax, bz - az)
+			if (l < 0.01) continue
+			const s = { r, ax, az, ux: (bx - ax) / l, uz: (bz - az) / l, l, hw }
+			for (let gx = Math.floor(Math.min(ax, bx) / C); gx <= Math.floor(Math.max(ax, bx) / C); gx++)
+				for (let gz = Math.floor(Math.min(az, bz) / C); gz <= Math.floor(Math.max(az, bz) / C); gz++) {
+					const k = gx * 100003 + gz
+					if (!grid.has(k)) grid.set(k, [])
+					grid.get(k).push(s)
+				}
+		}
+	}
+	return (r, x, z, dx, dz) => {
+		if (!r.o || r.n) return Infinity
+		const hw = hwOf(r), seen = new Set()
+		let lim = Infinity
+		for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const s of grid.get(cell(x + i * C, z + j * C)) || []) {
+			if (s.r === r || seen.has(s)) continue
+			seen.add(s)
+			if (s.ux * dx + s.uz * dz > -0.8) continue // opposite direction, roughly parallel
+			const t = (x - s.ax) * s.ux + (z - s.az) * s.uz
+			if (t < -2 || t > s.l + 2) continue
+			const px = s.ax + s.ux * Math.max(0, Math.min(s.l, t)), pz = s.az + s.uz * Math.max(0, Math.min(s.l, t))
+			const wx = px - x, wz = pz - z, d = Math.hypot(wx, wz)
+			if (d > hw + s.hw + MEDIAN || wx * dz - wz * dx <= 0) continue // only halves on the left
+			lim = Math.min(lim, d * hw / (hw + s.hw) - MEDIAN / 2)
+		}
+		return lim
+	}
+}
+
 // elev: optional buildElevation() result; bridges and their ramps follow its height profiles
 // far: the version for tiles over a kilometre away, where the markings have faded out: samples only at
 // the polyline's own vertices (and a bridge's height samples), no kinks for junctions and crossings, and
@@ -206,13 +262,14 @@ export function buildStreets(doc, proj, elev = null, { far = false, mats = null 
 		})
 	}
 	const crossings = new Set((doc.crossings || []).map(key))
+	const innerLimit = medianLimits(roads, proj)
 
 	const asphalt = new Ribbons([['aRd', 4], ['aRx', 4]])
 	const pave = new Ribbons([['aPv', 3]])
 	for (const r of roads) {
 		const P = r.p.map(([lon, lat]) => proj(lon, lat)), cum = cumulative(P)
-		const L = r.l || (r.o ? LANES_ONE_WAY : LANES_TWO_WAY)[r.k]
-		const hw = hwOf(r)
+		const L = lanesOf(r)
+		const hw = hwOf(r), tw = travelHwOf(r), rw = hw // right edge; the left one may be pulled in
 		const junctions = [], cross = []
 		r.p.forEach((c, i) => {
 			const k = key(c)
@@ -227,12 +284,15 @@ export function buildStreets(doc, proj, elev = null, { far = false, mats = null 
 		const dc = us.map(u => { let best = DC_MAX; for (const c of cross) { const d = u - c.u; if (Math.abs(d) < Math.abs(best)) best = d } return Math.max(-DC_MAX, Math.min(DC_MAX, best)) })
 		const mode = r.n ? 0 : r.k <= 1 ? (r.o ? 2 : 3) : r.k === 2 ? 2 : (L >= 2 && r.l ? 1 : 0)
 		const lift = E ? us.map(u => E.h(u)) : null, ys = y => lift ? lift.map(h => y + h) : y
-		asphalt.strip(S, [-hw, hw], ys(ROAD_Y[r.k]), (i, j) => ({ aRd: [us[i], j ? hw : -hw, hw, clr[i]], aRx: [dc[i], L, r.o ? 1 : 0, mode] }))
+		// left edge per sample; the travel lanes span [-tl, tw], the shader sees them centred (s - m, half width hl)
+		const lw = S.map(([x, z, dx, dz]) => Math.max(Math.min(hw, innerLimit(r, x, z, dx, dz)), Math.min(hw, 1.5)))
+		const tl = lw.map(e => Math.min(tw, e)), m = tl.map(t => (tw - t) / 2), hl = tl.map(t => (tw + t) / 2)
+		asphalt.strip(S, i => [-lw[i], rw], ys(ROAD_Y[r.k]), (i, j) => ({ aRd: [us[i], (j ? rw : -lw[i]) - m[i], hl[i], clr[i]], aRx: [dc[i], L, r.o ? 1 : 0, mode] }))
 		if (r.n || r.m) continue
 		const sw = SIDEWALK_W[r.k]
 		for (const side of [-1, 1]) {
-			const as = far ? [0, sw] : [0, 0.3, sw], offs = as.map(a => (hw + a) * side)
-			pave.strip(S, offs, ys(WALK_Y), (i, j) => ({ aPv: [us[i], as[j], 0] }))
+			const as = far ? [0, sw] : [0, 0.3, sw]
+			pave.strip(S, i => as.map(a => side > 0 ? rw + a : -(lw[i] + a)), ys(WALK_Y), (i, j) => ({ aPv: [us[i], as[j], 0] }))
 		}
 	}
 	// asphalt between carriageways that split or merge at a shallow angle (gores.mjs); not on ramps
