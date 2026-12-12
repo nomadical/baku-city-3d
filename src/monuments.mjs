@@ -84,6 +84,7 @@ function seated(s, o = {}) {
 	parts.push(ball(shL, 0.052 * s, 1, 0), ball(shR, 0.052 * s, 1, 0))
 	arm(parts, -1, arms[0], s, shL, -0.0); arm(parts, 1, arms[1], s, shR, -0.0)
 	head(parts, v(0, 0.66 * s, -0.07 * s), s)
+	if (o.sword) parts.push(limb(v(0.24 * s, 0.33 * s, 0.24 * s), v(-0.3 * s, 0.4 * s, 0.12 * s), 0.016 * s, 0.01 * s, 4)) // a sword across the knees
 	const seat = o.seat || 'block', seatParts = []
 	if (seat !== 'none') seatParts.push(box(0.4 * s, 0.27 * s, 0.34 * s, 0, 0, -0.05 * s))
 	if (seat === 'chair') seatParts.push(box(0.44 * s, 0.38 * s, 0.06 * s, 0, 0.27 * s, -0.24 * s))
@@ -182,6 +183,20 @@ function pedestal(m, h, w, d) {
 		}
 		case 'octagon': return [cyl(w * 0.75, w * 0.75, h * 0.14, 0, 8), cyl(w * 0.6, w * 0.52, h * 0.76, h * 0.14, 8), cyl(w * 0.62, w * 0.62, h * 0.1, h * 0.9, 8)]
 		case 'tall': return [box(w * 1.35, h * 0.08, d * 1.35), flat(new THREE.CylinderGeometry(w * 0.5 * Math.SQRT2, w * 0.62 * Math.SQRT2, h * 0.84, 4).rotateY(Math.PI / 4).scale(1, 1, d / w).translate(0, h * 0.5, 0)), box(w * 1.08, h * 0.08, d * 1.08, 0, h * 0.92)]
+		case 'fins': { // a slim shaft ringed by radial blades that splay out at the foot (Koroğlu)
+			const out = [cyl(w * 0.32, w * 0.46, h, 0, 10)]
+			const P = [[0.25, 0], [1.7, 0], [1.7, 0.05], [0.8, 0.5], [0.5, 0.92], [0.25, 0.92]].map(([r, y]) => [r * w, y * h]), t = w * 0.08
+			const V = (k, z) => [P[k][0], P[k][1], z]
+			for (let i = 0; i < 8; i++) {
+				const pos = [], q = (A, B, C, D) => pos.push(...A, ...B, ...C, ...A, ...C, ...D)
+				for (let k = 0; k < P.length; k++) { const n = (k + 1) % P.length; q(V(k, -t), V(n, -t), V(n, t), V(k, t)) }
+				for (let k = 1; k < P.length - 1; k++) pos.push(...V(0, t), ...V(k, t), ...V(k + 1, t), ...V(0, -t), ...V(k + 1, -t), ...V(k, -t)) // faces, fanned from the inner foot
+				const g = new THREE.BufferGeometry()
+				g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+				g.rotateY(i * Math.PI / 4); g.computeVertexNormals(); out.push(g)
+			}
+			return out
+		}
 		case 'stepped': return [box(w * 1.8, h * 0.18, d * 1.8), box(w * 1.4, h * 0.18, d * 1.4, 0, h * 0.18), box(w, h * 0.58, d, 0, h * 0.36), box(w * 1.08, h * 0.06, d * 1.08, 0, h * 0.94)]
 		default: return [box(w * 1.22, Math.min(0.4, h * 0.14), d * 1.22), box(w, h * 0.8, d, 0, Math.min(0.4, h * 0.14)), box(w * 1.08, h * 0.08, d * 1.08, 0, h * 0.92)]
 	}

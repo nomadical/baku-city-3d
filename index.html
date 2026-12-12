@@ -282,7 +282,7 @@
 		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=2'
 		import { fitTrees } from './src/treeFit.mjs?v=1'
 		import { buildFountains } from './src/fountains.mjs?v=4'
-		import { buildMonuments } from './src/monuments.mjs?v=3'
+		import { buildMonuments } from './src/monuments.mjs?v=4'
 		import { buildParkDetail } from './src/parkDetail.mjs?v=2'
 		import { buildBusModel } from './src/busModel.mjs?v=1'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
@@ -494,7 +494,7 @@
 		// --- load data, build geometry ---
 		// GlobalBuildingAtlas houses OSM lacks (optional): fetched alongside, built after the city is on screen
 		const parkDetailReq = fetch('./data/park_detail.json?v=3').then(r => r.ok ? r.json() : null).catch(() => null)
-		const monumentsReq = fetch('./data/monuments.json?v=3').then(r => r.ok ? r.json() : {}).catch(() => ({}))
+		const monumentsReq = fetch('./data/monuments.json?v=4').then(r => r.ok ? r.json() : {}).catch(() => ({}))
 		const terrainReq = loadTerrain(new URLSearchParams(location.search).has('flat') ? null : './data/terrain') // ?flat: the old flat city, for comparison
 		// the GBA houses: downloaded, parsed and built into tiles by a worker (gbaWorker.mjs), started now
 		const GBA_URL = new URL('./data/buildings_gba.json?v=4', location.href).href
