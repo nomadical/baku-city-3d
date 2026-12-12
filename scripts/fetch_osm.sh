@@ -37,6 +37,10 @@ node scripts/build_fountains.mjs raw/fountains.geojson data/fountains.json scrip
 osmium tags-filter raw/city.osm.pbf n/historic=memorial,monument n/tourism=artwork n/man_made=obelisk -o raw/monuments.osm.pbf --overwrite
 osmium export raw/monuments.osm.pbf -f geojson -a type,id -o raw/monuments.geojson --overwrite
 node scripts/build_monuments.mjs raw/monuments.geojson data/roads.json scripts/monument_specs.json data/monuments.json
+# park furniture, playgrounds, pitches, outdoor gyms, hedges and park outlines
+osmium tags-filter raw/city.osm.pbf nwr/amenity=bench,waste_basket,drinking_water n/highway=street_lamp nwr/leisure=playground,pitch,fitness_station,park,garden w/barrier=hedge -o raw/park_detail.osm.pbf --overwrite
+osmium export raw/park_detail.osm.pbf -f geojson -a type,id -o raw/park_detail.geojson --overwrite
+node scripts/build_park_detail.mjs raw/park_detail.geojson data/park_detail.json
 osmium tags-filter raw/baku.osm.pbf w/railway=rail r/route=train -o raw/rail.osm.pbf --overwrite
 osmium cat raw/rail.osm.pbf -f opl -o raw/rail.opl --overwrite
 node scripts/build_rail.mjs raw/rail.opl data/rail.json

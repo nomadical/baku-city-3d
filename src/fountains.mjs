@@ -73,12 +73,12 @@ export function buildFountains(doc, proj, { exclude = [] } = {}) {
 	}
 	// points: in a mapped basin they are its jets; elsewhere a round basin of their own
 	const own = []
-	for (const [lon, lat, r] of doc.points || []) {
+	for (const [lon, lat, r, jh] of doc.points || []) {
 		const p = proj(lon, lat)
 		p.r = r || POINT_R
 		if (skip(p)) continue
 		const b = basins.find(P => inside(p, P))
-		if (b) { if (b.jets !== -1) { b.jets = (b.jets || 0) + 1; jets.push({ x: p[0], z: p[1], h: 3 }) } }
+		if (b) { if (b.jets !== -1) { b.jets = (b.jets || 0) + 1; jets.push({ x: p[0], z: p[1], h: jh || 3 }) } }
 		else { own.push(p); jets.push({ x: p[0], z: p[1], h: 1.4, y: 2.4 }) }
 	}
 	// mapped basins without jet points: spread jets over them, clear of the rim
@@ -132,7 +132,7 @@ export function buildFountains(doc, proj, { exclude = [] } = {}) {
 		jets.forEach((j, i) => {
 			const h = j.h * (0.8 + 0.2 * Math.sin(t * 0.9 + i * 1.7))
 			col.setMatrixAt(i, m.compose(v.set(j.x, j.y ?? WATER_Y, j.z), q, s.set(j.y ? 0.4 : 1, h, j.y ? 0.4 : 1)))
-			const r = 0.5 + j.h * 0.22
+			const r = 0.3 + j.h * 0.16
 			crown.setMatrixAt(i, m.compose(v.set(j.x, (j.y ?? WATER_Y) + h - r * 0.4, j.z), q, s.set(r, r * 1.2, r)))
 		})
 		col.instanceMatrix.needsUpdate = crown.instanceMatrix.needsUpdate = true

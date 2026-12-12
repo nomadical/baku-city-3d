@@ -281,8 +281,9 @@
 		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=16'
 		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=2'
 		import { fitTrees } from './src/treeFit.mjs?v=1'
-		import { buildFountains } from './src/fountains.mjs?v=3'
-		import { buildMonuments } from './src/monuments.mjs?v=2'
+		import { buildFountains } from './src/fountains.mjs?v=4'
+		import { buildMonuments } from './src/monuments.mjs?v=3'
+		import { buildParkDetail } from './src/parkDetail.mjs?v=1'
 		import { buildBusModel } from './src/busModel.mjs?v=1'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=9'
@@ -492,7 +493,8 @@
 
 		// --- load data, build geometry ---
 		// GlobalBuildingAtlas houses OSM lacks (optional): fetched alongside, built after the city is on screen
-		const monumentsReq = fetch('./data/monuments.json?v=2').then(r => r.ok ? r.json() : {}).catch(() => ({}))
+		const parkDetailReq = fetch('./data/park_detail.json?v=2').then(r => r.ok ? r.json() : null).catch(() => null)
+		const monumentsReq = fetch('./data/monuments.json?v=3').then(r => r.ok ? r.json() : {}).catch(() => ({}))
 		const terrainReq = loadTerrain(new URLSearchParams(location.search).has('flat') ? null : './data/terrain') // ?flat: the old flat city, for comparison
 		// the GBA houses: downloaded, parsed and built into tiles by a worker (gbaWorker.mjs), started now
 		const GBA_URL = new URL('./data/buildings_gba.json?v=4', location.href).href
@@ -740,6 +742,10 @@
 				if (Math.hypot(sp.x - x, sp.z - z) < sp.r + 1.5) return true
 			return false
 		}
+		// lamp posts, benches and bins along the park paths; playgrounds, pitches, outdoor gyms, hedges
+		const parkDetailDoc = await parkDetailReq
+		const parkDetail = parkDetailDoc ? buildParkDetail(parkDetailDoc, { paths: roadsDoc.paths, roads: roadsDoc.roads, proj, hwOf, ground, avoid: nearMonument }) : null
+		if (parkDetail) scene.add(parkDetail.group)
 		// real trees: crowns from the Meta / WRI canopy height map and OSM's mapped trees (scripts/build_trees.mjs)
 		// crowns moved off the carriageways and trimmed at the walls (src/treeFit.mjs)
 		const treeDoc = decodeTrees(treesBuf), treeFit = fitTrees(treeDoc, roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj), proj, hwOf), isTree = canopyTest(treeDoc)
@@ -758,7 +764,7 @@
 		const parkedCars = buildParkedCars(parkedCarSpots(roadsDoc, proj, { centre: CENTRE, reach: SMALL ? 3500 : 9000, elev }))
 		scene.add(parkedCars.mesh)
 		// fountains from OSM (Fountains Square has its own, modelled from photos)
-		const fountains = buildFountains(await fetch('./data/fountains.json?v=2').then(r => r.ok ? r.json() : {}).catch(() => ({})), proj,
+		const fountains = buildFountains(await fetch('./data/fountains.json?v=4').then(r => r.ok ? r.json() : {}).catch(() => ({})), proj,
 			{ exclude: (detailDoc.sights || []).filter(s => s.style === 'fountains').map(s => s.ring) })
 		scene.add(fountains.group)
 		// rooftop clutter (AC units, stair housings, water tanks); landmark models keep clean roofs
@@ -1252,7 +1258,7 @@
 		// draped overlays split where the ground curves, so centimetre-thin layers keep their order on slopes;
 		// the street lamps' own point shader gets the lookup; culling bounds move up onto the ground
 		if (terrain.on) {
-			for (const o of [streetSurf.group, green.mesh, elev.mesh, metroGroup, railGroup, streets.group, lines]) drapeFine(o, terrain, SMALL ? 0.05 : 0.02) // ~0.9 s on a laptop
+			for (const o of [streetSurf.group, green.mesh, parkDetail && parkDetail.surfaces, elev.mesh, metroGroup, railGroup, streets.group, lines].filter(Boolean)) drapeFine(o, terrain, SMALL ? 0.05 : 0.02) // ~0.9 s on a laptop
 			// far streets only lie over coarse ground, which sits >= 0.3 m under the fine surface: a coarser drape will do
 			if (streetsFar) drapeFine(streetsFar.group, terrain, 0.25)
 			streets.group.traverse(o => {
@@ -1506,9 +1512,9 @@
 			uSig.value = speed === 1 ? (virtual / 1000) % SIG_CYCLE : (uSig.value + dtSec) % SIG_CYCLE
 			trainFade.value = cine.mode === 'ride' || (cine.mode === 'follow' && cine.target && cine.target.kind === 'metro') ? 0 : 1
 			landmarks.update()
-			fountains.update(uNight.value)
+			fountains.update(uNight.value); monuments.update(uNight.value)
 			if (groundLod) groundLod.update(camera.position)
-			const castersChanged = balconies.update(camera.position) | streetTrees.update(camera.position) | parkedCars.update(camera.position) | parkTrees.update(camera.position) | (gbaLod ? gbaLod.update(camera.position) : false)
+			const castersChanged = balconies.update(camera.position) | streetTrees.update(camera.position) | parkedCars.update(camera.position) | (parkDetail ? parkDetail.update(camera.position, uNight.value) : false) | parkTrees.update(camera.position) | (gbaLod ? gbaLod.update(camera.position) : false)
 			if (castersChanged || speed > 1 || now - shadowAt > 250) { renderer.shadowMap.needsUpdate = true; shadowAt = now }
 			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
 			composer.render()
@@ -1530,7 +1536,7 @@
 			composer.setSize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { monuments, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>

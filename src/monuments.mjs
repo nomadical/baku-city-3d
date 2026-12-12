@@ -161,6 +161,7 @@ function stele(m, h) {
 		case 'arch': { // two piers and a lintel
 			return [box(w * 0.22, h * 0.85, d, -w * 0.39), box(w * 0.22, h * 0.85, d, w * 0.39), box(w, h * 0.15, d, 0, h * 0.85)]
 		}
+		case 'disc': return [flat(new THREE.CylinderGeometry(w / 2, w / 2, d, 28).rotateX(Math.PI / 2).translate(0, w / 2, 0))]
 		case 'pylon': return [box(w * 0.4, h, d * 0.4, -w * 0.3), box(w * 0.4, h, d * 0.4, w * 0.3)]
 		default: return [box(w, h, d)]
 	}
@@ -224,7 +225,12 @@ export function monumentParts(m) {
 	// a backdrop behind the figure (an arch, a wall, a pylon), on the pedestal: { shape, w, h, d, metal }
 	if (m.back) {
 		const b = m.back, bg = stele({ shape: b.shape, w: b.w, d: b.d || 0.6 }, b.h).map(g => g.translate(0, 0, -(d || 1) * 0.45))
-		if (b.metal) fig.push(...bg); else seatParts.push(...bg.map(g => (g.userData.stone = 1, g)))
+		if (b.metal && !b.color) fig.push(...bg); else seatParts.push(...bg.map(g => (g.userData.stone = 1, g.userData.col = b.color && parseInt(b.color, 16), g)))
+	}
+	// a dragon coiled round the feet (Bahram Gur): bronze loops on the pedestal
+	if (m.dragon) for (let i = 0; i < 4; i++) {
+		const r = fh * (0.16 + 0.05 * i)
+		fig.push(flat(new THREE.TorusGeometry(r, fh * 0.035, 6, 14, Math.PI * (1.1 + 0.2 * i)).rotateX(Math.PI / 2).rotateZ(0.25 * (i % 2 ? 1 : -1)).rotateY(i * 1.7).translate(0, 0.05 + 0.08 * i * fh * 0.1, 0)))
 	}
 	const ped = pedestal(m, ph, w, d)
 	// paving around the pedestal (none where the spec says the monument stands on a lawn or a rock)
@@ -233,10 +239,16 @@ export function monumentParts(m) {
 	const figStone = (m.k === 'stele' || (m.k === 'sculpture' && m.shape)) && !m.metal
 	const lift = g => g.translate(0, ph, 0)
 	const out = { metal: [], stone: [] }
+	// flower beds round the pedestal of a statue or bust (red and yellow, as the city plants them)
+	if (m.flowers !== 0 && ph > 0.8 && m.ped !== 'rock' && m.apron !== 0 && ['standing', 'seated', 'equestrian', 'bust', 'group'].includes(m.k)) {
+		const ow = w * 0.61 + 0.15, od = d * 0.61 + 0.15, bw = 0.55
+		const beds = [box(ow * 2 + bw * 2, 0.22, bw, 0, 0.06, od + bw / 2), box(ow * 2 + bw * 2, 0.22, bw, 0, 0.06, -od - bw / 2), box(bw, 0.22, od * 2, ow + bw / 2, 0.06, 0), box(bw, 0.22, od * 2, -ow - bw / 2, 0.06, 0)]
+		beds.forEach((g, i) => out.stone.push(paint(g, i % 2 ? 0xc9a227 : 0xb3202a)))
+	}
 	for (const g of ped) out.stone.push(paint(g, stoneCol))
 	if (apron) out.stone.push(paint(apron, STONE.pave))
 	for (const g of fig) (figStone || !figIsMetal ? out.stone : out.metal).push(paint(lift(g), figStone ? stoneCol : figCol))
-	for (const g of seatParts) (figIsMetal && !g.userData.stone ? out.metal : out.stone).push(paint(lift(g), figIsMetal && !g.userData.stone ? figCol : stoneCol))
+	for (const g of seatParts) (figIsMetal && !g.userData.stone ? out.metal : out.stone).push(paint(lift(g), g.userData.col ?? (figIsMetal && !g.userData.stone ? figCol : stoneCol)))
 	return out
 }
 
@@ -255,14 +267,18 @@ export function buildMonuments(doc, proj, ground) {
 		spots.push({ x, z, r: Math.max(1.2, (m.pw || 2) * 0.8) })
 	}
 	const group = new THREE.Group()
+	// floodlit at night: a warm glow on bronze and stone (update(night))
+	const metalMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.48, envMapIntensity: 0.6, emissive: 0xffc98a, emissiveIntensity: 0 })
+	const stoneMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, flatShading: true, envMapIntensity: 0.35, emissive: 0xffd9a8, emissiveIntensity: 0 })
 	if (metal.length) {
-		const mesh = new THREE.Mesh(mergeGeometries(metal), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.48, envMapIntensity: 0.6 }))
+		const mesh = new THREE.Mesh(mergeGeometries(metal), metalMat)
 		mesh.castShadow = mesh.receiveShadow = true; group.add(mesh)
 	}
 	if (stone.length) {
-		const mesh = new THREE.Mesh(mergeGeometries(stone), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, flatShading: true, envMapIntensity: 0.35 }))
+		const mesh = new THREE.Mesh(mergeGeometries(stone), stoneMat)
 		mesh.castShadow = mesh.receiveShadow = true; group.add(mesh)
 	}
 	terrainMode(group, 'base')
-	return { group, spots, count: (doc.monuments || []).length }
+	const update = night => { metalMat.emissiveIntensity = 0.09 * night; stoneMat.emissiveIntensity = 0.05 * night }
+	return { group, spots, update, count: (doc.monuments || []).length }
 }
