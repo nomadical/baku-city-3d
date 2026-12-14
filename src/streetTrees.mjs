@@ -4,7 +4,7 @@
 // A spot is dropped near junctions, crossings, signals, driveways, other carriageways, buildings,
 // bridges and the trees OSM already has.
 import * as THREE from 'three'
-import { hwOf, kerbLaneOf } from './streets.mjs?v=16'
+import { hwOf, kerbLaneOf } from './streets.mjs?v=17'
 import { junctionAsphalt } from './gores.mjs?v=4'
 import { lodOf, updateLod } from './tiles.mjs?v=8'
 

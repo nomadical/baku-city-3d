@@ -6,7 +6,7 @@
 // linear interpolation between vertices is exact.
 import * as THREE from 'three'
 import earcut from 'https://esm.sh/earcut@2.2.4'
-import { NOISE } from './surfaceDetail.mjs?v=15'
+import { NOISE } from './surfaceDetail.mjs?v=16'
 import { forkGores, sweptWidening, junctionAsphalt } from './gores.mjs?v=4'
 
 // Widths by rank (motorway/trunk, primary, secondary/tertiary, residential), checked against Esri

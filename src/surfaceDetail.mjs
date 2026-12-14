@@ -225,9 +225,8 @@ export const FACADE_DAY = `
 	}
 `
 
-// rooftop clutter: a stair/lift housing over each stairwell section along the roof's spine, with a vent
-// or AC unit beside some of them, all square to the building (its oriented bounding box) and clear of the
-// parapet. skip(b): no clutter at all (modelled buildings, mosques, pitched roofs)
+// rooftop clutter: a stair/lift housing over each stairwell section along the roof's spine, square to the
+// building (its oriented bounding box) and clear of the parapet. skip(b): no clutter at all (modelled buildings, mosques, pitched roofs)
 export function buildRoofClutter(buildings, proj, skip = () => false) {
 	let seed = 7
 	const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
@@ -239,9 +238,9 @@ export function buildRoofClutter(buildings, proj, skip = () => false) {
 		}
 		return s
 	}
-	const housings = [], units = []
+	const housings = []
 	for (const b of buildings) {
-		if (b.h < 9 || b.mh || skip(b)) continue
+		if (b.h < 9 || b.mh || b.g || skip(b)) continue // glass buildings: plant hidden behind their curtain walls
 		const P = b.topP || b.r.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
 		const box = orientedBox(P)
 		if (!box || box.hs < 4.5 || box.hl < 5) continue
@@ -257,11 +256,6 @@ export function buildRoofClutter(buildings, proj, skip = () => false) {
 			if (!fits(a, 0, hw, hd)) continue
 			const [x, z] = at(a, 0)
 			housings.push({ x, z, y, w: hw * 2, d: hd * 2, h: 2.6 + rnd() * 0.6, rot, t: rnd() })
-			// a vent or AC unit next to some of them
-			if (rnd() < 0.45) {
-				const c = (rnd() < 0.5 ? -1 : 1) * (hd + 1.6)
-				if (fits(a, c, 0.7, 0.5)) { const [ux, uz] = at(a + (rnd() - 0.5) * 2, c); units.push({ x: ux, z: uz, y, w: 1.3, d: 0.9, h: 0.8, rot, t: rnd() }) }
-			}
 		}
 	}
 	const group = new THREE.Group()
@@ -282,8 +276,7 @@ export function buildRoofClutter(buildings, proj, skip = () => false) {
 		mesh.castShadow = true; mesh.receiveShadow = true
 		group.add(mesh)
 	}
-	// plastered housings in the buildings' beige-grey range; units galvanised grey
-	make(housings, shaded(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), 0.55), (c, t) => c.setRGB(0.13 + 0.04 * t, 0.12 + 0.035 * t, 0.1 + 0.025 * t))
-	make(units, shaded(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), 0.8), (c, t) => c.setRGB(0.15 + 0.04 * t, 0.16 + 0.04 * t, 0.17 + 0.04 * t))
-	return { group, count: housings.length + units.length }
+	// plastered housings, a little darker than the roofs round them (pale boxes read as floating from above)
+	make(housings, shaded(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), 0.55), (c, t) => c.setRGB(0.075 + 0.03 * t, 0.07 + 0.026 * t, 0.062 + 0.02 * t))
+	return { group, count: housings.length }
 }

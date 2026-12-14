@@ -48,7 +48,9 @@ const HEIGHT = [
 	// Port Baku Mall (w286020273): untagged, GBA gives it 48 m, the height of the apartment block it
 	// interlocks with, so the two read as one slab. It is a 3-storey mall (the sibling outline w152991868
 	// by the South Tower is tagged 3 levels).
-	{ name: 'Port Baku Mall', at: [49.859392, 40.37511], n: 24, h: 16 },
+	// (both mall outlines are glazed all round, white fins: g gives them the curtain-wall facade, not flats')
+	{ name: 'Port Baku Mall', at: [49.859392, 40.37511], n: 24, h: 16, g: 1 },
+	{ name: 'Port Baku Mall, west wing', at: [49.858554, 40.375389], n: 9, g: 1 },
 	// SOCAR Tower annex (w357399623): the 6-storey podium at the tower's foot is a glass building; g marks it
 	// for the curtain-wall facade (otherwise only towers of 45 m and more get one)
 	{ name: 'SOCAR Tower annex', at: [49.883219, 40.4057], n: 24, g: 1 },
