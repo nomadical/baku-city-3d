@@ -1,7 +1,7 @@
 // build_landmarks.mjs — the few OSM objects that get hand-made models -> data/landmarks.json
 //
 //   osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 w357399633 w152193991 w997697649 w153131528 r2864616 w674677959 w687226634 w687226633 \
-//     w178464252 w178464250 w1124802925 w178464251 w1124802926 w1124802924 w732972138 \
+//     w178464252 w178464250 w1124802925 w178464251 w1124802926 w1124802924 w732972138 w152301644 \
 //     -o raw/landmarks.osm.pbf --overwrite
 //   osmium export raw/landmarks.osm.pbf -f geojson -a type,id -o raw/landmarks.geojson --overwrite
 //   node scripts/build_landmarks.mjs raw/landmarks.geojson data/landmarks.json
@@ -121,6 +121,16 @@ const out = {
 	// Martyrs' Lane: the main walkway (axis traced from Esri imagery, ends at the Eternal Flame), lined by
 	// the graves
 	martyrsLane: { walk: [[49.827468, 40.357942], [49.829475, 40.356143]], width: 15 },
+	// National Flag Square: OSM's outline of the raised platform (w152301644) is its outer terrace. Traced from
+	// Esri aerial imagery (reference only), heights from the shadows (the pole's gives a 31 deg sun): terrace
+	// ~4.5 m, upper plaza ~10 m (over the flag museum), its corners traced; the pole's octagonal base ~48 m across;
+	// glass pavilions on the east terrace; the ramp from the north-west road up to the plaza
+	flagSquare: {
+		ring: outer(pick('way', 152301644, 'MultiPolygon')), terrace: 4.5, plaza: 10, corner: 22, octagon: 24,
+		plazaRing: [[49.843881, 40.345148], [49.845597, 40.345489], [49.846256, 40.343605], [49.844846, 40.343214]],
+		pavilions: [[49.845785, 40.34521], [49.846374, 40.344222], [49.845516, 40.343358]],
+		ramp: [[49.843559, 40.345118], [49.844369, 40.344839]], rampW: 10,
+	},
 	// Deniz Mall (Chapman Taylor, 2020): OSM's outline is the eight-point star of the shell roofs. Heights
 	// measured from the architect's front-on photo against the outline's span: podium ~14 m, shell valleys
 	// ~30 m, wing tips ~48 m, the central 'flame' ~70 m (published: up to 70 m)

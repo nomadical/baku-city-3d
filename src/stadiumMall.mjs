@@ -9,7 +9,7 @@
 // Mall: a sandstone box with scattered square windows (lit magenta at night), a glazed top floor with a
 // terrace along the avenue under a wing-shaped louvred canopy on slender columns, LED-lit at night.
 import * as THREE from 'three'
-import { baseOf } from './terrain.mjs?v=5'
+import { baseOf } from './terrain.mjs?v=6'
 
 const C3 = hex => { const c = new THREE.Color(hex); return [c.r, c.g, c.b] }
 

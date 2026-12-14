@@ -21,6 +21,16 @@ const CLEAR = [
 	// (GBA only: the OSM outline there is the building itself)
 	{ name: 'House of Government', gbaOnly: true, ring: [[49.851576, 40.373867], [49.853343, 40.374468], [49.853709, 40.373835], [49.851941, 40.373234]] },
 ]
+// National Flag Square: the platform is a model (src/flagSquare.mjs); satellite footprints on and right
+// round it are its pavilions and stair towers. GBA only, the outline (data/landmarks.json) grown by 12 %.
+{
+	const lm = fs.existsSync('data/landmarks.json') ? JSON.parse(fs.readFileSync('data/landmarks.json', 'utf8')) : {}
+	const r = lm.flagSquare?.ring
+	if (r) {
+		const c = r.slice(0, -1).reduce((a, p, _, A) => [a[0] + p[0] / A.length, a[1] + p[1] / A.length], [0, 0])
+		CLEAR.push({ name: 'National Flag Square platform', gbaOnly: true, ring: r.map(([x, y]) => [c[0] + (x - c[0]) * 1.12, c[1] + (y - c[1]) * 1.12]) })
+	}
+}
 
 function pointInRing([x, y], ring) {
 	let inside = false

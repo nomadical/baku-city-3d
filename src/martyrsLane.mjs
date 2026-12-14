@@ -2,7 +2,7 @@
 // wars, black granite headstones in rows facing the main walkway, red carnations at their feet
 // (data/landmarks.json martyrsLane; the axis is traced from aerial imagery, the rows are schematic).
 import * as THREE from 'three'
-import { terrainMode } from './terrain.mjs?v=5'
+import { terrainMode } from './terrain.mjs?v=6'
 
 export function buildMartyrsLane(spec, proj, ground) {
 	const [A, B] = spec.walk.map(([lon, lat]) => proj(lon, lat))

@@ -72,7 +72,7 @@ export async function loadTerrain(url = './data/terrain') {
 	let meta = null, H = null
 	if (url) try {
 		meta = await fetch(url + '.json').then(r => r.json())
-		const blob = await fetch(url + '.png').then(r => r.blob())
+		const blob = await fetch(url + '.png?v=2').then(r => r.blob())
 		const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
 		const cv = new OffscreenCanvas(bmp.width, bmp.height), cx = cv.getContext('2d', { willReadFrequently: true })
 		cx.drawImage(bmp, 0, 0)

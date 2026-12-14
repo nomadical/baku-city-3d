@@ -120,10 +120,12 @@ g = blur(g, 2) // ~60 m
 
 // --- level pads: a stadium's pitch is flat whatever the hill around it does. Cells inside the ring take
 // the ring's mean height, cells within PAD m of it blend back to the surrounding ground.
-// Tofiq Bahramov Stadium: the stands' front (data/landmarks.json, from OSM)
+// Tofiq Bahramov Stadium: the stands' front (data/landmarks.json, from OSM). National Flag Square: the
+// platform is a model (src/flagSquare.mjs), but SRTM caught its bulk as a hill: its outline is levelled
+// to the ground around it instead (around: the mean of the blend zone outside the ring)
 {
 	const lm = JSON.parse(fs.readFileSync('data/landmarks.json', 'utf8')), PAD = 60
-	for (const ring of [lm.bahramovStadium?.inner].filter(Boolean)) {
+	for (const { ring, around } of [{ ring: lm.bahramovStadium?.inner }, { ring: lm.flagSquare?.ring, around: true }].filter(p => p.ring)) {
 		const P = ring.map(([lon, lat]) => [(lon - LON0) * KX, -(lat - LAT0) * KY])
 		const inRing = (x, z) => { let s = false; for (let a = 0, b = P.length - 1; a < P.length; b = a++) { const [xa, za] = P[a], [xb, zb] = P[b]; if ((za > z) !== (zb > z) && x < (xb - xa) * (z - za) / (zb - za) + xa) s = !s } return s }
 		const edge = (x, z) => { let d = Infinity; for (let a = 0; a < P.length; a++) { const p = P[a], q = P[(a + 1) % P.length], dx = q[0] - p[0], dz = q[1] - p[1], t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (z - p[1]) * dz) / (dx * dx + dz * dz || 1))); d = Math.min(d, Math.hypot(x - p[0] - dx * t, z - p[1] - dz * t)) } return d }
@@ -132,7 +134,7 @@ g = blur(g, 2) // ~60 m
 		for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
 			const x = x0 + i * STEP, z = z0 + j * STEP, inside = inRing(x, z), d = inside ? 0 : edge(x, z)
 			if (d > PAD) continue
-			cells.push([j * W + i, d]); if (inside) { sum += g[j * W + i]; n++ }
+			cells.push([j * W + i, d]); if (around ? !inside && d > PAD / 2 : inside) { sum += g[j * W + i]; n++ }
 		}
 		const level = n ? sum / n : g[cells[0][0]]
 		for (const [k, d] of cells) { const t = d / PAD, w = 1 - t * t * (3 - 2 * t); g[k] = g[k] * (1 - w) + level * w }

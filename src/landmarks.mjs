@@ -3,10 +3,11 @@
 // Heydar Aliyev Center shell, and blinking aviation lights on tall buildings.
 import { isFlameTower, flameTips } from './nightLayers.mjs?v=9'
 import * as THREE from 'three'
-import { terrainMode } from './terrain.mjs?v=5'
+import { terrainMode } from './terrain.mjs?v=6'
 import { bahramovStadium, ganjlikMall } from './stadiumMall.mjs?v=6'
 import { flamePodium, podiumTop } from './flamePodium.mjs?v=1'
 import { denizMall } from './denizMall.mjs?v=2'
+import { flagSquare, FLAG_BASE } from './flagSquare.mjs?v=4'
 
 const DEG = Math.PI / 180
 
@@ -25,11 +26,15 @@ const ringCentroid = r => {
 
 // buildings whose generic extrusion is replaced by a landmark model
 export function makeLandmarkFilter(doc) {
-	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent, doc.maidenTower, doc.socarTower, doc.bahramovStadium, doc.ganjlikMall, doc.denizMall, doc.flamePodium, doc.flamePodium && { ring: doc.flamePodium.north }, ...(doc.portBaku || [])].filter(Boolean).map(x => x.ring)
+	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent, doc.maidenTower, doc.socarTower, doc.bahramovStadium, doc.ganjlikMall, doc.denizMall, doc.flagSquare, doc.flamePodium, doc.flamePodium && { ring: doc.flamePodium.north }, ...(doc.portBaku || [])].filter(Boolean).map(x => x.ring)
 	// the residence comb is matched by its exact outline: the mall interlocking with it has its centroid inside
 	const res = doc.portBakuResidence && doc.portBakuResidence.ring
 	const isRes = b => res && b.r.length === res.length && b.r[0][0] === res[0][0] && b.r[0][1] === res[0][1]
-	return b => isRes(b) || rings.some(r => pointInRing(ringCentroid(b.r), r))
+	// the flag square's platform takes every building it overlaps (its pavilions and stair towers)
+	// (and those right round it: the outline grown by 12 %, as scripts/drop_temporary.mjs does for GBA)
+	const fr = doc.flagSquare && doc.flagSquare.ring, fc = fr && ringCentroid(fr)
+	const flag = fr && fr.map(([x, y]) => [fc[0] + (x - fc[0]) * 1.12, fc[1] + (y - fc[1]) * 1.12])
+	return b => isRes(b) || rings.some(r => pointInRing(ringCentroid(b.r), r)) || !!flag && b.r.some(p => pointInRing(p, flag))
 }
 
 // ---------- Port Baku Residences: three slabs stepping up in terraces ----------
@@ -217,8 +222,9 @@ function flagTexture() {
 function flagpole(spec, proj, uNight, uTime) {
 	const group = new THREE.Group()
 	const [x, z] = proj(spec.at[0], spec.at[1])
+	const B = spec.base || 0 // standing on the square's plaza
 	const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.8, spec.h, 16), new THREE.MeshStandardMaterial({ color: 0xe8e8e8, metalness: 0.6, roughness: 0.3 }))
-	pole.position.set(x, spec.h / 2, z)
+	pole.position.set(x, B + spec.h / 2, z)
 	pole.castShadow = true
 	group.add(pole)
 
@@ -244,13 +250,13 @@ function flagpole(spec, proj, uNight, uTime) {
 				}`)
 	}
 	const flag = new THREE.Mesh(g, mat)
-	flag.position.set(x, spec.h - Hf / 2 - 1, z)
+	flag.position.set(x, B + spec.h - Hf / 2 - 1, z)
 	flag.rotation.y = -60 * DEG // default: streams south-east, as in the Khazri (north wind)
 	flag.castShadow = true
 	group.add(flag)
 	// wind FROM `from` degrees: the flag streams toward from+180; local +x must point that way
 	const setWind = (from, speed) => { flag.rotation.y = (90 - (from + 180)) * DEG; uWind.value = speed }
-	return { group, setWind, top: new THREE.Vector3(x, spec.h + 1, z), update: () => { mat.emissiveIntensity = 0.45 * uNight.value } }
+	return { group, setWind, top: new THREE.Vector3(x, B + spec.h + 1, z), update: () => { mat.emissiveIntensity = 0.45 * uNight.value } }
 }
 
 // ---------- Baku Eye ----------
@@ -849,7 +855,9 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 	const group = new THREE.Group()
 	const tv = tvTower(doc.tvTower.at, doc.tvTower.h, proj, uNight, uTime)
 	group.add(tv.mesh)
-	const fp = flagpole(doc.flagpole, proj, uNight, uTime)
+	const fp = flagpole(doc.flagSquare ? { ...doc.flagpole, base: doc.flagSquare.plaza + FLAG_BASE } : doc.flagpole, proj, uNight, uTime)
+	// the pole and its square as one model, so both stand on the same base
+	if (doc.flagSquare) fp.group.add(flagSquare({ ...doc.flagSquare, at: doc.flagpole.at }, proj, uNight))
 	group.add(fp.group)
 	const eye = bakuEye(doc.bakuEye, proj, uNight, uTime)
 	group.add(eye.group)
