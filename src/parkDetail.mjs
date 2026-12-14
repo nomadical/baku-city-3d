@@ -281,6 +281,7 @@ export function buildParkDetail(doc, { paths, roads, proj, hwOf, ground, green =
 		edge(-hl, hl, -hw, -hw + lw); edge(-hl, hl, hw - lw, hw); edge(-hl, -hl + lw, -hw, hw); edge(hl - lw, hl, -hw, hw)
 		if (sport !== 'tennis') edge(-lw / 2, lw / 2, -hw, hw)
 		const at = (u, w) => [c[0] + ax[0] * u - ax[1] * w, c[1] + ax[1] * u + ax[0] * w], h = Math.atan2(ax[0], ax[1])
+		// h turns a model's local +z onto the pitch axis (+u) and its local x across the pitch
 		if (sport === 'soccer' || sport === 'football' || sport === 'futsal' || sport === 'multi') {
 			const gw = Math.min(7.3, W * 0.2), box_ = Math.min(16, L * 0.15)
 			for (const s of [-1, 1]) {
@@ -288,16 +289,16 @@ export function buildParkDetail(doc, { paths, roads, proj, hwOf, ground, green =
 				edge(s * hl - (s > 0 ? box_ : 0), s * hl + (s < 0 ? box_ : 0), Math.min(hw, gw * 2) - lw, Math.min(hw, gw * 2))
 				edge(s * (hl - box_) - lw / 2, s * (hl - box_) + lw / 2, -Math.min(hw, gw * 2), Math.min(hw, gw * 2))
 				const [gx, gz] = at(s * hl, 0), gh = gw > 5 ? 2.44 : 2
-				place([[box(0.1, gh, 0.1, -gw / 2, 0, 0), 0xf4f4f4], [box(0.1, gh, 0.1, gw / 2, 0, 0), 0xf4f4f4], [box(gw + 0.1, 0.1, 0.1, 0, gh, 0), 0xf4f4f4], [box(gw, gh, 0.04, 0, 0, s > 0 ? 1 : -1), 0xd8dcdf]], gx, gz, h + Math.PI / 2)
+				place([[box(0.1, gh, 0.1, -gw / 2, 0, 0), 0xf4f4f4], [box(0.1, gh, 0.1, gw / 2, 0, 0), 0xf4f4f4], [box(gw + 0.1, 0.1, 0.1, 0, gh, 0), 0xf4f4f4], [box(gw, gh, 0.04, 0, 0, s > 0 ? 1 : -1), 0xd8dcdf]], gx, gz, h)
 			}
 		} else if (sport === 'basketball') {
 			for (const s of [-1, 1]) {
 				const [bx, bz] = at(s * (hl - 0.3), 0)
-				place([[cyl(0.07, 0.07, 3.05, 0, 6), 0x4a4f55], [box(1.8, 1.05, 0.05, 0, 2.9, -0.6 * s * 0 + 0.1), 0xf4f4f4], [cyl(0.23, 0.23, 0.03, 3.05, 10, 0, 0.35), 0xd35400]], bx, bz, h + (s > 0 ? -Math.PI / 2 : Math.PI / 2))
+				place([[cyl(0.07, 0.07, 3.05, 0, 6), 0x4a4f55], [box(1.8, 1.05, 0.05, 0, 2.9, -0.6 * s * 0 + 0.1), 0xf4f4f4], [cyl(0.23, 0.23, 0.03, 3.05, 10, 0, 0.35), 0xd35400]], bx, bz, h + (s > 0 ? Math.PI : 0))
 			}
 		} else if (sport === 'tennis' || sport === 'volleyball') {
 			const [nx, nz] = at(0, 0), nw = W - 1
-			place([[box(nw, 0.95, 0.03, 0, 0.05, 0), 0xf2f2f2], [cyl(0.04, 0.04, 1.07, 0, 6, -nw / 2, 0), 0x2c3e50], [cyl(0.04, 0.04, 1.07, 0, 6, nw / 2, 0), 0x2c3e50]].map(([g, col]) => (sport === 'volleyball' && g.translate(0, 1.3, 0), [g, col])), nx, nz, h + Math.PI / 2)
+			place([[box(nw, 0.95, 0.03, 0, 0.05, 0), 0xf2f2f2], [cyl(0.04, 0.04, 1.07, 0, 6, -nw / 2, 0), 0x2c3e50], [cyl(0.04, 0.04, 1.07, 0, 6, nw / 2, 0), 0x2c3e50]].map(([g, col]) => (sport === 'volleyball' && g.translate(0, 1.3, 0), [g, col])), nx, nz, h)
 			if (sport === 'tennis') edge(-hl * 0.55, hl * 0.55, -lw / 2, lw / 2)
 		}
 	}
