@@ -127,7 +127,7 @@ export function buildGbaArrays(g, { wallColour, roofColour, tinColour: tin }, { 
 		if (tinColour && r3 < (h < 8 ? 0.7 : 0.25) && h < 20) {
 			const P = []; for (let i = 0; i < n; i++) P.push([X(i), Z(i)])
 			const box = orientedBox(P)
-			if (box && box.hs > 2 && box.hl < 40 && Math.abs(A) / 2 / box.area > 0.86) {
+			if (box && box.hs > 2 && box.hl < 40 && Math.abs(A) / 2 / box.area > 0.93) {
 				const rise = Math.min(box.hs * 0.55, 3, h * 0.35)
 				pitch = { box, rise, eave: h - rise, hip: r3 < 0.4 }
 			}

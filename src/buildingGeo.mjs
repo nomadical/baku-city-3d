@@ -142,7 +142,7 @@ export function pitchedRoof(P, holes, h, mh, k, r, distCentre) {
 	if (r > p) return null
 	const box = orientedBox(P)
 	if (!box || box.hs < 2.5 || box.hl > 70) return null
-	if (Math.abs(signedArea(P)) / box.area < 0.86) return null
+	if (Math.abs(signedArea(P)) / box.area < 0.93) return null // a bent footprint: the roof over its box would overhang the bend
 	return { kind: r < p * 0.55 ? 'hip' : 'gable', box, rise: Math.min(box.hs * 0.55, 4.5) }
 }
 

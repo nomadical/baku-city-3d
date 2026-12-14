@@ -93,10 +93,37 @@ function vehicleTest() {
 
 const [osmPath, gbaPath] = process.argv.slice(2)
 const osm = JSON.parse(fs.readFileSync(osmPath, 'utf8'))
+// (P: footprint in metres) -> does a main road run through it? Satellite houses across the carriageway of a
+// primary, secondary or tertiary street (not on a bridge; tunnels are not in roads.json) were pulled down
+// when the street was widened: at least 30 % of the footprint, and 40 m2, under the carriageway. Not used
+// on OSM buildings: where one meets a road, the road is the one drawn too wide.
+function acrossRoadTest() {
+	const LANE_W = [3.75, 3.5, 3.5, 3.25], TWO = [6, 4, 4, 2], ONE = [3, 3, 2, 1]
+	const hw = r => r.n ? 2.6 : (r.l || (r.o ? ONE[r.k] : r.t ? 2 : TWO[r.k])) * LANE_W[r.k] / 2
+	const C = 40, grid = new Map(), K = (i, j) => (i + 50000) * 100000 + (j + 50000), segs = []
+	const roads = JSON.parse(fs.readFileSync('data/roads.json', 'utf8')).roads
+	for (const r of roads) { if (r.b || r.k > 2) continue; const P = r.p.map(m), w = hw(r); for (let i = 0; i + 1 < P.length; i++) segs.push([P[i], P[i + 1], w]) }
+	segs.forEach(([a, b], n) => {
+		for (let i = Math.floor(Math.min(a[0], b[0]) / C); i <= Math.floor(Math.max(a[0], b[0]) / C); i++)
+			for (let j = Math.floor(Math.min(a[1], b[1]) / C); j <= Math.floor(Math.max(a[1], b[1]) / C); j++) { const k = K(i, j); let A = grid.get(k); if (!A) grid.set(k, A = []); A.push(n) }
+	})
+	const segD = (p, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t) }
+	const onRoad = p => (grid.get(K(Math.floor(p[0] / C), Math.floor(p[1] / C))) || []).some(n => segD(p, segs[n][0], segs[n][1]) < segs[n][2] - 0.5)
+	const pip = (p, P) => { let s = false; for (let a = 0, b = P.length - 1; a < P.length; b = a++) if ((P[a][1] > p[1]) !== (P[b][1] > p[1]) && p[0] < (P[b][0] - P[a][0]) * (p[1] - P[a][1]) / (P[b][1] - P[a][1]) + P[a][0]) s = !s; return s }
+	return P => {
+		let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
+		for (const [x, z] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z) }
+		let n = 0, on = 0
+		for (let x = x0 + 0.5; x < x1; x += 1) for (let z = z0 + 0.5; z < z1; z += 1) if (pip([x, z], P)) { n++; if (onRoad([x, z])) on++ }
+		return on >= 40 && on >= 0.3 * n
+	}
+}
+const across = acrossRoadTest()
 const n0 = osm.buildings.length
 osm.buildings = osm.buildings.filter(b => {
 	const P = b.r.slice(0, -1), c = P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0])
-	return !cleared(c)
+	if (cleared(c)) return false
+	return true
 })
 let fixed = 0
 for (const b of osm.buildings) for (const f of HEIGHT) {
@@ -120,9 +147,9 @@ if (gbaPath) {
 	gba.buildings = gba.buildings.filter(a => {
 		let x = 0, y = 0; const P = []
 		for (let i = 1; i < a.length; i += 2) { x += a[i]; y += a[i + 1]; P.push(m([cx + x * q, cy + y * q])) }
-		return !vehicle(P, a[0] / 10)
+		return !vehicle(P, a[0] / 10) && !(a[0] < 100 && across(P)) // satellite houses: only low ones (taller ones there are over arches or the road is drawn off)
 	})
-	console.log('GBA vehicles dropped (on carriageways, in car parks):', g1 - gba.buildings.length)
+	console.log('GBA vehicles and houses across main roads dropped:', g1 - gba.buildings.length)
 	fs.writeFileSync(gbaPath, JSON.stringify(gba))
 	console.log('GBA houses dropped:', g0 - gba.buildings.length)
 }
