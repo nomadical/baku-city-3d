@@ -50,7 +50,8 @@ export function gbaColliders(g) {
 // pitched: near-rectangular houses get tin roofs (tinColour).
 // far: the version for several kilometres off, drawn with gbaFarMaterial: only each roof outline at its
 // height (a pitched one flat at mid-slope, in its tin), with what the shader needs to stand in for the
-// walls: aW (their mean colour), aC (each corner's outward direction), aS (the house's size, sqrt area)
+// walls: aW (their mean colour), aC (each corner's outward direction), aS (the house's size, sqrt area),
+// aB.x the walls' foot below the floor (stand.mjs)
 // Returns plain arrays, { attributes: [[name, { array, itemSize, normalized }]], index }, for splitTiles.
 export function buildGbaArrays(g, { wallColour, roofColour, tinColour: tin }, { pitched = true, far = false } = {}) {
 	const tinColour = pitched ? tin : null
@@ -140,6 +141,7 @@ export function buildGbaArrays(g, { wallColour, roofColour, tinColour: tin }, { 
 				let nx = (Z(q) - Z(p)) * sg, nz = -(X(q) - X(p)) * sg; const l = Math.hypot(nx, nz) || 1
 				const k = put(X(i), y, Z(i), 0, 0, c, h, r1)
 				aw.set(wm, k * 3); ac[k * 2] = Math.round(nx / l * 127); ac[k * 2 + 1] = Math.round(nz / l * 127); as[k] = size
+				ab[k * 3] = fy // aB.x: the walls' foot (below the floor on a slope), where near-side corners drop to
 			}
 			const tris = earcut(xz.subarray(s0 * 2, (s0 + n) * 2))
 			for (let i = 0; i < tris.length; i += 3) tri(base + tris[i], base + tris[i + 1], base + tris[i + 2], 0, 1, 0)

@@ -3,7 +3,7 @@
 // array per vertex, so everything stays in flat typed arrays: the decoded, projected footprints, then
 // indexed walls (4 vertices per edge) and an earcut roof, uploaded once and dropped from the CPU.
 import * as THREE from 'three'
-export { decodeGba, gbaColliders, buildGbaArrays, buildGbaTiles } from './gbaCore.mjs?v=2'
+export { decodeGba, gbaColliders, buildGbaArrays, buildGbaTiles } from './gbaCore.mjs?v=3'
 
 // The far houses' material: each roof stands in for the whole house. Its corners on the camera's side
 // drop to the ground, so the roof covers the house's silhouette (top and the walls facing the viewer),
@@ -21,10 +21,10 @@ varying vec3 vW; varying float vK; varying vec3 vWPos; varying float vSeed;`)
 {
 	vec3 wp = (modelMatrix * vec4(transformed, 1.0)).xyz;
 	vec3 toCam = cameraPosition - wp;
-	if (dot(aC, toCam.xz) > 0.0) transformed.y = 0.0; // the near side: down to the ground
+	if (dot(aC, toCam.xz) > 0.0) transformed.y = aB.x; // the near side: down to the walls' foot (below the floor on a slope)
 	vec3 vd = normalize(toCam);
 	float sinE = max(vd.y, 0.02), cosE = sqrt(1.0 - sinE * sinE);
-	float walls = 1.27 * aS * aB.y * cosE, roof = aS * aS * sinE; // screen share of two walls vs the roof
+	float walls = 1.27 * aS * (aB.y - aB.x) * cosE, roof = aS * aS * sinE; // screen share of two walls vs the roof
 	vK = 0.8 * walls / (walls + roof);
 	vW = aW; vSeed = aB.z;
 	vWPos = wp;
