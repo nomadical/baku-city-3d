@@ -1,7 +1,7 @@
 // build_landmarks.mjs — the few OSM objects that get hand-made models -> data/landmarks.json
 //
 //   osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 w357399633 w152193991 w997697649 w153131528 r2864616 w674677959 w687226634 w687226633 \
-//     w178464252 w178464250 w1124802925 w178464251 w1124802926 w1124802924 w732972138 w152301644 w399442046 \
+//     w178464252 w178464250 w1124802925 w178464251 w1124802926 w1124802924 w732972138 w152301644 w399442046 w387570161 w387570160 w1312434909 w1312434907 \
 //     -o raw/landmarks.osm.pbf --overwrite
 //   osmium export raw/landmarks.osm.pbf -f geojson -a type,id -o raw/landmarks.geojson --overwrite
 //   node scripts/build_landmarks.mjs raw/landmarks.geojson data/landmarks.json
@@ -137,6 +137,13 @@ const out = {
 	denizMall: { ring: outer(pick('way', 732972138, 'MultiPolygon')), podium: 14, valley: 30, tip: 48, h: 70 },
 	// Baku Convention Center: roof edge and crown from photos (it stands about level with the 7th floor of
 	// the blocks behind it, the crown a few metres higher)
+	// Heydar Mosque: minarets 95 m (Wikipedia); hall ~14 m, a short drum and a near-hemispherical dome, scaled
+	// to the minarets on the photo (Wikipedia's 55 and 35 m dome heights must count the podium below the
+	// square: on the photo the main dome's top is well under half the minarets'); the portal faces the
+	// square, between the two fountains
+	heydarMosque: { ring: outer(pick('way', 387570161, 'MultiPolygon')), dome: outer(pick('way', 387570160, 'MultiPolygon')),
+		dome2: outer(pick('way', 1312434909, 'MultiPolygon')), dome3: outer(pick('way', 1312434907, 'MultiPolygon')),
+		hallH: 14, drum: 24, h: 42, drum2: 18, h2: 29, minaret: 95, minaretOffset: 17.5, portal: 24, front: [49.8245, 40.42888] },
 	conventionCenter: { ring: outer(pick('way', 399442046, 'MultiPolygon')), edge: 19, h: 26 },
 	crescent: (() => { const f = pick('way', 901738189, 'MultiPolygon'); return { ring: outer(f), at: centroid(outer(f)), h: +f.properties.height || 166 } })(),
 }

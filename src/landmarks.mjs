@@ -8,6 +8,7 @@ import { bahramovStadium, ganjlikMall } from './stadiumMall.mjs?v=6'
 import { flamePodium, podiumTop } from './flamePodium.mjs?v=1'
 import { denizMall } from './denizMall.mjs?v=2'
 import { conventionCenter } from './conventionCenter.mjs?v=3'
+import { heydarMosque } from './heydarMosque.mjs?v=1'
 import { flagSquare, FLAG_BASE } from './flagSquare.mjs?v=4'
 
 const DEG = Math.PI / 180
@@ -27,7 +28,7 @@ const ringCentroid = r => {
 
 // buildings whose generic extrusion is replaced by a landmark model
 export function makeLandmarkFilter(doc) {
-	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent, doc.maidenTower, doc.socarTower, doc.bahramovStadium, doc.ganjlikMall, doc.denizMall, doc.conventionCenter, doc.flagSquare, doc.flamePodium, doc.flamePodium && { ring: doc.flamePodium.north }, ...(doc.portBaku || [])].filter(Boolean).map(x => x.ring)
+	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent, doc.maidenTower, doc.socarTower, doc.bahramovStadium, doc.ganjlikMall, doc.denizMall, doc.conventionCenter, doc.heydarMosque && doc.heydarMosque, doc.heydarMosque && { ring: doc.heydarMosque.dome }, doc.flagSquare, doc.flamePodium, doc.flamePodium && { ring: doc.flamePodium.north }, ...(doc.portBaku || [])].filter(Boolean).map(x => x.ring)
 	// the residence comb is matched by its exact outline: the mall interlocking with it has its centroid inside
 	const res = doc.portBakuResidence && doc.portBakuResidence.ring
 	const isRes = b => res && b.r.length === res.length && b.r[0][0] === res[0][0] && b.r[0][1] === res[0][1]
@@ -874,6 +875,7 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 	if (doc.bahramovStadium) group.add(bahramovStadium(doc.bahramovStadium, proj, uNight, ground))
 	if (doc.ganjlikMall) group.add(ganjlikMall(doc.ganjlikMall, proj, uNight))
 	if (doc.denizMall) group.add(denizMall(doc.denizMall, proj, uNight))
+	if (doc.heydarMosque) group.add(heydarMosque(doc.heydarMosque, proj, uNight))
 	if (doc.conventionCenter) group.add(conventionCenter(doc.conventionCenter, proj, uNight))
 	if (doc.flamePodium && ground) group.add(flamePodium(doc.flamePodium, proj, uNight, ground))
 	if (doc.maidenTower) group.add(maidenTower(doc.maidenTower, proj, uNight, new URL('../data/models/maiden_tower.bin?v=2', import.meta.url)))
