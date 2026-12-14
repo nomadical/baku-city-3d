@@ -23,6 +23,9 @@ const PATH = new Set(['footway', 'path', 'steps', 'cycleway', 'pedestrian', 'bri
 // Neftchilar Avenue (paved; the F1 pit garages on it are temporary)
 const MANUAL_PLAZAS = [
 	[[49.851618, 40.373169], [49.853989, 40.373975], [49.854433, 40.373206], [49.852062, 40.3724], [49.851618, 40.373169]],
+	// Deniz Mall's reclaimed quay, paved all round the mall: the OSM coastline, closed ~100 m west of the mall
+	[[49.836506, 40.357465], [49.837925, 40.357307], [49.837909, 40.357201], [49.838343, 40.357154], [49.838675, 40.358863],
+		[49.837068, 40.359196], [49.836177, 40.359196], [49.836177, 40.357465], [49.836506, 40.357465]],
 ]
 const r6 = c => [+c[0].toFixed(6), +c[1].toFixed(6)]
 const roads = [], minor = [], paths = [], plazas = [], crossings = [], signals = [], tunnels = []

@@ -1,7 +1,7 @@
 // build_landmarks.mjs — the few OSM objects that get hand-made models -> data/landmarks.json
 //
 //   osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 w357399633 w152193991 w997697649 w153131528 r2864616 w674677959 w687226634 w687226633 \
-//     w178464252 w178464250 w1124802925 w178464251 w1124802926 w1124802924 \
+//     w178464252 w178464250 w1124802925 w178464251 w1124802926 w1124802924 w732972138 \
 //     -o raw/landmarks.osm.pbf --overwrite
 //   osmium export raw/landmarks.osm.pbf -f geojson -a type,id -o raw/landmarks.geojson --overwrite
 //   node scripts/build_landmarks.mjs raw/landmarks.geojson data/landmarks.json
@@ -121,6 +121,10 @@ const out = {
 	// Martyrs' Lane: the main walkway (axis traced from Esri imagery, ends at the Eternal Flame), lined by
 	// the graves
 	martyrsLane: { walk: [[49.827468, 40.357942], [49.829475, 40.356143]], width: 15 },
+	// Deniz Mall (Chapman Taylor, 2020): OSM's outline is the eight-point star of the shell roofs. Heights
+	// measured from the architect's front-on photo against the outline's span: podium ~14 m, shell valleys
+	// ~30 m, wing tips ~48 m, the central 'flame' ~70 m (published: up to 70 m)
+	denizMall: { ring: outer(pick('way', 732972138, 'MultiPolygon')), podium: 14, valley: 30, tip: 48, h: 70 },
 	crescent: (() => { const f = pick('way', 901738189, 'MultiPolygon'); return { ring: outer(f), at: centroid(outer(f)), h: +f.properties.height || 166 } })(),
 }
 fs.writeFileSync(outPath, JSON.stringify(out))
