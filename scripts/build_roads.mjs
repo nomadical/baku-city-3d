@@ -39,7 +39,14 @@ for (const line of fs.readFileSync(inp, 'utf8').split('\n')) {
 		continue
 	}
 	if (t.tunnel && t.tunnel !== 'no') {
-		if (t.highway in RANK && g.type === 'LineString' && g.coordinates.length > 1) tunnels.push({ p: g.coordinates.map(r6) })
+		if (t.highway in RANK && g.type === 'LineString' && g.coordinates.length > 1) {
+			// with the carriageway's rank, lanes and direction: portals are drawn to its width
+			const c = { p: g.coordinates.map(r6), k: RANK[t.highway] }, lanes = parseInt(t.lanes)
+			if (lanes > 0 && lanes < 12) c.l = lanes
+			if (t.oneway === 'yes' || t.oneway === '1' || /motorway|_link/.test(t.highway) && t.oneway !== 'no') c.o = 1
+			if (/^tertiary/.test(t.highway)) c.t = 1
+			tunnels.push(c)
+		}
 		continue
 	}
 	if (t.indoor === 'yes' || t.level?.startsWith('-')) continue

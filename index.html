@@ -296,6 +296,7 @@
 		import { createTrails } from './src/trails.mjs?v=4'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=14'
 		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=15'
+		import { buildTunnelPortals } from './src/tunnels.mjs?v=2'
 		import { junctionAsphalt } from './src/gores.mjs?v=4'
 		import { buildElevation } from './src/elevation.mjs?v=10'
 		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=13'
@@ -929,6 +930,11 @@
 		// and are hidden in tunnels
 		attachLanes(net, [...roadsDoc.roads.map(r => ({ p: r.p, hw: hwOf(r), lo: kerbLaneOf(r) })), ...(roadsDoc.minor || []).map(m => ({ p: m.p, hw: 2.2 }))], proj,
 			{ tunnels: roadsDoc.tunnels || [], areas: junctionAsphalt(roadsDoc.roads.filter(r => r.p.length > 1 && !elev?.of(r)), proj, hwOf, roadsDoc.minor || [], kerbLaneOf) })
+		// tunnel mouths where a tunnel meets a street at grade
+		{
+			const portals = buildTunnelPortals(roadsDoc.tunnels || [], roadsDoc.roads, proj, uNight, r => !!elev?.of(r))
+			if (portals) { freeze(portals); scene.add(portals) }
+		}
 		const hasBuses = routesDoc.routes.length > 0
 		const MAX = 6000
 		const busGeo = new THREE.BoxGeometry(9, 7, 22) // long axis = +z (travel), oversized to read from above
