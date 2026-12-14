@@ -294,8 +294,8 @@
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=14'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=4'
-		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=14'
-		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=15'
+		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=15'
+		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=16'
 		import { buildTunnelPortals } from './src/tunnels.mjs?v=2'
 		import { junctionAsphalt } from './src/gores.mjs?v=4'
 		import { buildElevation } from './src/elevation.mjs?v=10'
@@ -769,7 +769,7 @@
 		const fountains = buildFountains(await fetch('./data/fountains.json?v=5').then(r => r.ok ? r.json() : {}).catch(() => ({})), proj,
 			{ exclude: (detailDoc.sights || []).filter(s => s.style === 'fountains').map(s => s.ring) })
 		scene.add(fountains.group)
-		// rooftop clutter (AC units, stair housings, water tanks); landmark models keep clean roofs
+		// rooftop clutter (stair housings, vents); landmark models keep clean roofs
 		// none on buildings replaced by models (glass pyramids, Carpet Museum, sights) or under a mosque's dome
 		const mosquePts = detailDoc.mosques || []
 		const ringHas = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c } return c }

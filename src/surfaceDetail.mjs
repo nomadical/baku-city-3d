@@ -1,6 +1,7 @@
 // Surface detail without texture files: shader patches (world-space procedural noise) for the
 // ground, parks, roads and sea, daytime facades for the merged building mesh, and rooftop clutter.
 import * as THREE from 'three'
+import { orientedBox } from './footprint.mjs?v=1'
 
 export const NOISE = `
 	float sdHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -224,9 +225,9 @@ export const FACADE_DAY = `
 	}
 `
 
-// rooftop clutter: AC units, stair/lift housings, and the water tanks on Baku roofs
-// skip(b): no clutter at all (modelled buildings, mosques, pitched roofs); tanks only on housing, not on
-// glass towers, offices, civic or industrial roofs
+// rooftop clutter: a stair/lift housing over each stairwell section along the roof's spine, with a vent
+// or AC unit beside some of them, all square to the building (its oriented bounding box) and clear of the
+// parapet. skip(b): no clutter at all (modelled buildings, mosques, pitched roofs)
 export function buildRoofClutter(buildings, proj, skip = () => false) {
 	let seed = 7
 	const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
@@ -238,38 +239,51 @@ export function buildRoofClutter(buildings, proj, skip = () => false) {
 		}
 		return s
 	}
-	const boxes = [], tanks = []
+	const housings = [], units = []
 	for (const b of buildings) {
 		if (b.h < 9 || b.mh || skip(b)) continue
 		const P = b.topP || b.r.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
-		let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
-		for (const [x, z] of P) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z) }
-		const area = (maxX - minX) * (maxZ - minZ)
-		if (area < 120) continue
-		const n = Math.min(1 + Math.floor(area / 500), 6)
-		for (let i = 0; i < n; i++) {
-			const p = [minX + rnd() * (maxX - minX), minZ + rnd() * (maxZ - minZ)]
-			if (!inside(p, P)) continue
-			const r = rnd()
-			const housing = b.k <= 1 && !b.g && !(b.h >= 45 && b.k === 0)
-			if (r < 0.35 && housing) tanks.push({ x: p[0], z: p[1], y: b.h + (b.base || 0), s: 1 + rnd() * 0.8 })
-			else if (r < 0.55 && i === 0) boxes.push({ x: p[0], z: p[1], y: b.h + (b.base || 0), w: 4 + rnd() * 3, d: 4 + rnd() * 3, h: 2.8 + rnd() * 0.8, c: 0.55 }) // stair housing
-			else boxes.push({ x: p[0], z: p[1], y: b.h + (b.base || 0), w: 1.2 + rnd() * 1.6, d: 1 + rnd() * 1.2, h: 0.9 + rnd() * 0.8, c: 0.72 + rnd() * 0.2 }) // AC unit
+		const box = orientedBox(P)
+		if (!box || box.hs < 4.5 || box.hl < 5) continue
+		const y = b.h + (b.base || 0), rot = Math.atan2(-box.uz, box.ux)
+		const at = (a, c) => [box.cx + box.ux * a + box.vx * c, box.cz + box.uz * a + box.vz * c]
+		// clear of the parapet: every corner (1 m margin) on the roof
+		const fits = (a, c, hw, hd) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([i, j]) => inside(at(a + i * (hw + 1), c + j * (hd + 1)), P))
+		// one stairwell section per ~26 m of block; towers (short both ways) get one lift housing
+		const sections = Math.max(1, Math.round(box.hl * 2 / 26))
+		for (let k = 0; k < sections; k++) {
+			const a = -box.hl + (k + 0.5) * box.hl * 2 / sections + (rnd() - 0.5) * 2
+			const hw = 1.6 + rnd() * 0.5, hd = 2 + rnd() * 0.6
+			if (!fits(a, 0, hw, hd)) continue
+			const [x, z] = at(a, 0)
+			housings.push({ x, z, y, w: hw * 2, d: hd * 2, h: 2.6 + rnd() * 0.6, rot, t: rnd() })
+			// a vent or AC unit next to some of them
+			if (rnd() < 0.45) {
+				const c = (rnd() < 0.5 ? -1 : 1) * (hd + 1.6)
+				if (fits(a, c, 0.7, 0.5)) { const [ux, uz] = at(a + (rnd() - 0.5) * 2, c); units.push({ x: ux, z: uz, y, w: 1.3, d: 0.9, h: 0.8, rot, t: rnd() }) }
+			}
 		}
 	}
 	const group = new THREE.Group()
 	const dummy = new THREE.Object3D(), col = new THREE.Color()
-	const boxMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ roughness: 0.8 }), boxes.length)
-	boxes.forEach((b, i) => {
-		dummy.position.set(b.x, b.y, b.z); dummy.scale.set(b.w, b.h, b.d); dummy.rotation.y = 0; dummy.updateMatrix()
-		boxMesh.setMatrixAt(i, dummy.matrix); boxMesh.setColorAt(i, col.setScalar(b.c * 0.24))
-	})
-	const tankMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.8, 0.8, 1.6, 10).translate(0, 0.8, 0), new THREE.MeshStandardMaterial({ roughness: 0.5 }), tanks.length)
-	tanks.forEach((t, i) => {
-		dummy.position.set(t.x, t.y, t.z); dummy.scale.setScalar(t.s); dummy.updateMatrix()
-		tankMesh.setMatrixAt(i, dummy.matrix)
-		tankMesh.setColorAt(i, rnd() < 0.6 ? col.setRGB(0.26, 0.27, 0.28) : col.setRGB(0.1, 0.16, 0.28)) // steel or blue plastic
-	})
-	for (const m of [boxMesh, tankMesh]) { m.castShadow = true; m.receiveShadow = true; group.add(m) }
-	return { group, count: boxes.length + tanks.length }
+	// walls full colour, the roof slab darker (tarred), so a housing reads as a box on the roof from above
+	const shaded = (geo, top) => {
+		const n = geo.attributes.position.count, c = new Float32Array(n * 3), nr = geo.attributes.normal
+		for (let i = 0; i < n; i++) { const v = nr.getY(i) > 0.5 ? top : 1; c[i * 3] = c[i * 3 + 1] = c[i * 3 + 2] = v }
+		geo.setAttribute('color', new THREE.BufferAttribute(c, 3))
+		return geo
+	}
+	const make = (list, geo, colour) => {
+		const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: true }), list.length)
+		list.forEach((o, i) => {
+			dummy.position.set(o.x, o.y, o.z); dummy.scale.set(o.w, o.h, o.d); dummy.rotation.set(0, o.rot, 0); dummy.updateMatrix()
+			mesh.setMatrixAt(i, dummy.matrix); mesh.setColorAt(i, colour(col, o.t))
+		})
+		mesh.castShadow = true; mesh.receiveShadow = true
+		group.add(mesh)
+	}
+	// plastered housings in the buildings' beige-grey range; units galvanised grey
+	make(housings, shaded(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), 0.55), (c, t) => c.setRGB(0.13 + 0.04 * t, 0.12 + 0.035 * t, 0.1 + 0.025 * t))
+	make(units, shaded(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), 0.8), (c, t) => c.setRGB(0.15 + 0.04 * t, 0.16 + 0.04 * t, 0.17 + 0.04 * t))
+	return { group, count: housings.length + units.length }
 }

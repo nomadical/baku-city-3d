@@ -4,7 +4,7 @@
 // carriageway darkens into the mouth, between low retaining walls, with a railing along the street above.
 import * as THREE from 'three'
 import { Mesher, material } from './stadiumMall.mjs?v=6'
-import { travelHwOf } from './streets.mjs?v=15'
+import { travelHwOf } from './streets.mjs?v=16'
 
 const CONCRETE = 0xb4b0a6
 const key = ([lon, lat]) => lon + ',' + lat
