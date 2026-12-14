@@ -4,6 +4,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { buildSightDetail, sightBuildingKeys, sightKey } from './sightDetail.mjs?v=6'
+import { orientedBox } from './footprint.mjs?v=1'
 
 function pointInRing([x, y], ring) {
 	let inside = false
@@ -319,7 +320,11 @@ function buildMosques(points, buildings, proj, uNight) {
 	return m
 }
 
-// ---------- Carpet Museum: a carpet rolled up into a vault, woven pattern on its skin ----------
+// ---------- Carpet Museum (Franz Janz, 2014): a rolled carpet lying on a glazed ground floor ----------
+// From Wikimedia Commons photos: a tube ~123 m long along the footprint's long axis, 15 m across at the
+// open end (away from the Flame Towers), tapering and drooping towards the other; its skin pale panels
+// with gold eight-pointed stars; the open end glazed inside five stepped gold rings; under it a glazed
+// ground floor with gold bands round its top, over the whole footprint.
 // OSM maps the museum as a U wrapped round a second building that shares its edges: the same block.
 // Both go (see makeDetailFilter) and the carpet rolls over the convex hull of the two.
 const sharesEdges = (b, ring) => {
@@ -343,55 +348,102 @@ function carpetFootprint(ring, buildings) {
 function buildCarpetMuseum(ring, proj, uNight) {
 	if (!ring) return null
 	const P = openRing(ring).map(([lon, lat]) => proj(lon, lat))
-	let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
-	for (const [x, z] of P) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z) }
-	const step = 1.2, nx = Math.ceil((maxX - minX) / step) + 3, nz = Math.ceil((maxZ - minZ) / step) + 3
-	const pos = new Float32Array(nx * nz * 3), ins = new Uint8Array(nx * nz), D = new Float32Array(nx * nz)
-	let dmax = 0
-	for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-		const x = minX - step + i * step, z = minZ - step + j * step, k = j * nx + i
-		ins[k] = pointInRing([x, z], P) ? 1 : 0
-		D[k] = ins[k] ? edgeDist(x, z, P) : 0
-		dmax = Math.max(dmax, D[k])
+	const box = orientedBox(P)
+	if (!box) return null
+	// the open (big) end: the one away from the Flame Towers
+	const ft = proj(49.8253, 40.3593), sgn = ((ft[0] - box.cx) * box.ux + (ft[1] - box.cz) * box.uz) > 0 ? -1 : 1
+	const L = box.hl * 2 - 4, R0 = 7.5, R1 = 5, B0 = 4.6, B1 = 3.2, SEG = 40, NL = 40
+	const axis = t => { const u = sgn * (box.hl - 2 - t * L); return [box.cx + box.ux * u, box.cz + box.uz * u] }
+	const rad = t => R0 + (R1 - R0) * t, cy = t => B0 + (B1 - B0) * t * t + rad(t)
+	// tube: vertices ring by ring; aC = metres along, metres around (for the pattern)
+	const pos = [], aC = [], idx = []
+	const nx = -box.uz, nz = box.ux // across the axis, horizontal
+	for (let j = 0; j <= NL; j++) {
+		const t = j / NL, [ax, az] = axis(t), r = rad(t), y = cy(t)
+		for (let i = 0; i <= SEG; i++) {
+			const a = i / SEG * 2 * Math.PI
+			pos.push(ax + nx * Math.cos(a) * r, y + Math.sin(a) * r, az + nz * Math.cos(a) * r)
+			aC.push(t * L, a * (R0 + R1) / 2)
+		}
 	}
-	const H = Math.min(dmax * 1.05, 20)
-	for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-		const k = j * nx + i, r = Math.min(D[k] / dmax, 1)
-		pos[k * 3] = minX - step + i * step; pos[k * 3 + 2] = minZ - step + j * step
-		pos[k * 3 + 1] = ins[k] ? H * Math.sqrt(1 - (1 - r) * (1 - r)) : 0
-	}
-	const idx = []
-	for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
-		const k = j * nx + i
-		if (!(ins[k] || ins[k + 1] || ins[k + nx] || ins[k + nx + 1])) continue
-		idx.push(k, k + nx, k + 1, k + 1, k + nx, k + nx + 1)
-	}
-	const g = new THREE.BufferGeometry()
-	g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-	g.setIndex(idx)
-	g.computeVertexNormals()
-	const mat = new THREE.MeshStandardMaterial({ color: 0xc9a46a, roughness: 0.45, metalness: 0.35, side: THREE.DoubleSide })
-	mat.onBeforeCompile = sh => {
+	for (let j = 0; j < NL; j++) for (let i = 0; i < SEG; i++) { const p = j * (SEG + 1) + i, q = p + SEG + 1; idx.push(p, q, p + 1, p + 1, q, q + 1) }
+	const tube = new THREE.BufferGeometry()
+	tube.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+	tube.setAttribute('aC', new THREE.Float32BufferAttribute(aC, 2))
+	tube.setIndex(idx)
+	tube.computeVertexNormals()
+	const skin = new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.4, metalness: 0.25, side: THREE.DoubleSide })
+	skin.onBeforeCompile = sh => {
 		sh.uniforms.uNight = uNight
 		sh.vertexShader = sh.vertexShader
-			.replace('#include <common>', '#include <common>\nvarying vec3 vCP;')
-			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCP = position;')
+			.replace('#include <common>', '#include <common>\nattribute vec2 aC; varying vec2 vC;')
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvC = aC;')
 		sh.fragmentShader = sh.fragmentShader
-			.replace('#include <common>', '#include <common>\nuniform float uNight; varying vec3 vCP;')
+			.replace('#include <common>', '#include <common>\nuniform float uNight; varying vec2 vC;')
 			.replace('#include <color_fragment>', `#include <color_fragment>
-				// carpet motif: a lattice of stepped medallions with a border every 9 m
-				vec2 q = vec2(vCP.x + vCP.z * 0.3, vCP.y * 1.3 + vCP.z) / 3.2;
-				vec2 f = abs(fract(q) - 0.5);
-				float med = step(f.x + f.y, 0.32) - step(f.x + f.y, 0.18) + step(f.x + f.y, 0.08);
-				float border = step(0.9, fract((vCP.x - vCP.z * 0.6) / 9.0));
-				vec3 ground = vec3(0.78, 0.6, 0.36), motif = vec3(0.42, 0.14, 0.08);
-				diffuseColor.rgb *= mix(vec3(1.0), motif / ground, clamp(med + border, 0.0, 1.0) * 0.85);`)
+				// 5.4 m panels, each with a gold eight-pointed star; thin gold seams
+				vec2 c = vC / 5.4, f = fract(c) - 0.5, a = abs(f);
+				float sq = max(a.x, a.y), di = (a.x + a.y) * 0.7071;
+				float star = 1.0 - step(0.3, min(sq * 1.08, di * 1.08) + 0.0) ;
+				star = 1.0 - step(0.27, max(min(sq, di * 1.0), 0.0));
+				float inner = 1.0 - step(0.12, max(sq, di));
+				float seam = step(0.47, max(a.x, a.y));
+				vec3 gold = vec3(0.62, 0.47, 0.22);
+				diffuseColor.rgb = mix(diffuseColor.rgb, gold, clamp(star - inner * 0.6 + seam * 0.8, 0.0, 1.0));`)
 			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-				totalEmissiveRadiance += diffuseColor.rgb * 0.6 * uNight;`)
+				totalEmissiveRadiance += diffuseColor.rgb * 0.35 * uNight;`)
 	}
-	const m = new THREE.Mesh(g, mat)
-	m.castShadow = true; m.receiveShadow = true
-	return m
+	const group = new THREE.Group()
+	const tubeMesh = new THREE.Mesh(tube, skin); tubeMesh.castShadow = tubeMesh.receiveShadow = true
+	group.add(tubeMesh)
+	// the open end: five stepped gold rings round a glazed disc; the far end closed in gold
+	const gold = new THREE.MeshStandardMaterial({ color: 0xb8913f, roughness: 0.3, metalness: 0.8, side: THREE.DoubleSide })
+	const glass = new THREE.MeshStandardMaterial({ color: 0x2a3d4a, roughness: 0.08, metalness: 0.6, emissive: 0xffd9a0, emissiveIntensity: 0 })
+	glass.onBeforeCompile = sh => { sh.uniforms.uNight = uNight; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = vec3(1.0, 0.85, 0.6) * 0.55 * uNight;') }
+	const [ex, ez] = axis(0), out = [box.ux * sgn, box.uz * sgn], y0 = cy(0)
+	const ringGeo = []
+	for (let k = 0; k < 5; k++) {
+		const r = R0 + 0.05 + k * 0.22, w = 0.18, d0 = -0.3 + k * 0.45, d1 = d0 + 0.9
+		const g = new THREE.CylinderGeometry(r, r, d1 - d0, 48, 1, true)
+		const g2 = new THREE.RingGeometry(r - w, r + 0.02, 48)
+		g2.rotateX(-Math.PI / 2); g2.translate(0, (d1 - d0) / 2, 0)
+		const m = mergeGeometries([g.toNonIndexed(), g2.toNonIndexed()].map(x => { x.deleteAttribute('uv'); return x }))
+		m.translate(0, (d0 + d1) / 2, 0)
+		ringGeo.push(m)
+	}
+	const cap = new THREE.CircleGeometry(R1, 40); cap.deleteAttribute('uv')
+	const rings = mergeGeometries(ringGeo)
+	// local +y = out of the open end
+	const orient = (g, [px, py, pz], dir) => {
+		const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dir[0], 0, dir[1]))
+		g.applyQuaternion(q); g.translate(px, py, pz); return g
+	}
+	group.add(new THREE.Mesh(orient(rings, [ex, y0, ez], out), gold))
+	const disc = new THREE.CircleGeometry(R0 - 0.1, 40); disc.rotateX(-Math.PI / 2); disc.translate(0, -1.4, 0)
+	group.add(new THREE.Mesh(orient(disc, [ex, y0, ez], out), glass))
+	const [fx, fz] = axis(1); cap.rotateX(-Math.PI / 2)
+	group.add(new THREE.Mesh(orient(cap, [fx, cy(1), fz], [-out[0], -out[1]]), gold))
+	// ground floor: glazed walls round the footprint, gold bands at the top, a flat roof
+	const n = P.length, wpos = [], bpos = []
+	let A = 0; for (let i = 0; i < n; i++) { const p = P[i], q = P[(i + 1) % n]; A += p[0] * q[1] - q[0] * p[1] }
+	for (let i = 0; i < n; i++) {
+		const p = P[i], q = P[(i + 1) % n]
+		const quad = (arr, y0, y1, o) => { const a = [p[0] + o[0], y0, p[1] + o[1]], b = [q[0] + o[0], y0, q[1] + o[1]], c = [q[0] + o[0], y1, q[1] + o[1]], d = [p[0] + o[0], y1, p[1] + o[1]]; arr.push(...a, ...b, ...c, ...a, ...c, ...d) }
+		quad(wpos, 0, 3.6, [0, 0])
+		for (let k = 0; k < 3; k++) quad(bpos, 3.6 + k * 0.4, 3.85 + k * 0.4, [0, 0])
+	}
+	const tri = THREE.ShapeUtils.triangulateShape(P.map(([x, z]) => new THREE.Vector2(x, z)), [])
+	const rpos = []
+	for (const [a, b, c] of tri) rpos.push(P[a][0], 4.8, P[a][1], P[c][0], 4.8, P[c][1], P[b][0], 4.8, P[b][1])
+	const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wpos, 3)); wg.computeVertexNormals()
+	const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(bpos, 3)); bg.computeVertexNormals()
+	const glassSide = glass.clone(); glassSide.side = THREE.DoubleSide; glassSide.onBeforeCompile = glass.onBeforeCompile
+	const roofMat = new THREE.MeshStandardMaterial({ color: 0x8d8b86, roughness: 0.8 })
+	const roofG = new THREE.BufferGeometry(); roofG.setAttribute('position', new THREE.Float32BufferAttribute(rpos, 3)); roofG.computeVertexNormals()
+	group.add(new THREE.Mesh(wg, glassSide), new THREE.Mesh(bg, gold), new THREE.Mesh(roofG, roofMat))
+	group.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true } })
+	group.userData.footprint = P // the page stands it level on the lowest ground under this
+	return group
 }
 
 // ---------- glass pyramids: the İçərişəhər metro entrance, after the Louvre's ----------
@@ -552,7 +604,7 @@ export function buildCityDetail(doc, buildings, proj, uNight, loops) {
 	group.add(sights.group)
 	// after the page's per-vertex footprint bases (baseFromFootprints), stand the wall pieces level
 	const rebase = ground => { if (walls) rebaseWalls(walls, ground) }
-	return { group, boats: boats.fleet, rebase, update: t => { boats.update(t); sights.update() } }
+	return { group, carpet, boats: boats.fleet, rebase, update: t => { boats.update(t); sights.update() } }
 }
 
 // is a building replaced by a model here (Carpet Museum, glass pyramids)?

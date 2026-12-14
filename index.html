@@ -291,7 +291,7 @@
 		import { buildFunicular } from './src/funicular.mjs?v=1'
 		import { buildMartyrsLane } from './src/martyrsLane.mjs?v=1'
 		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=52'
-		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=14'
+		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=16'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=4'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=15'
@@ -688,6 +688,7 @@
 		const detail = buildCityDetail(detailDoc, buildingsDoc.buildings, proj, uNight, BAY_LOOPS)
 		baseFromFootprints(detail.group, ground, fpIndex, 4)
 		detail.rebase(ground) // the Old City wall: one level base per piece
+		if (detail.carpet) baseConstant(detail.carpet, baseOf(ground, detail.carpet.userData.footprint)) // the Carpet Museum: one level
 		scene.add(detail.group)
 
 		// real weather (Open-Meteo): clouds, rain/snow, haze, wind for the flag
