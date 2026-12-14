@@ -5,7 +5,7 @@
 // Instanced in 500 m tiles: two boxes beyond LOD, hidden beyond FAR, shadows only within SHADOW.
 import * as THREE from 'three'
 import { travelHwOf, sideOf, hwOf } from './streets.mjs?v=15'
-import { lodOf, updateLod } from './tiles.mjs?v=7'
+import { lodOf, updateLod } from './tiles.mjs?v=8'
 
 const SLOT = 6.0, PARK_MIN = 2, CELL = 24
 const TILE = 500, LOD = 300, FAR = 900, SHADOW = 320

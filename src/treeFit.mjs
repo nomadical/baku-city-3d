@@ -88,3 +88,56 @@ export function fitTrees(t, roadsDoc, footprints, proj, hwOf) {
 	}
 	return { drop, moved, trimmed, dropped: drop.reduce((a, v) => a + v, 0) }
 }
+
+// The same wall rules for the GlobalBuildingAtlas houses, which load after the trees are drawn: tiles is
+// tileInstances(...).tiles (instance matrices edited in place: dropped trees scaled to nothing, trimmed
+// crowns narrowed); houses is decodeGba's flat { n, start, xz }. Returns { dropped, trimmed }.
+const CROWN_R = 3.2 // buildTrees' crown model radius at scale 1
+export function fitTreesToHouses(tiles, { n: N, start, xz }) {
+	const C = 50, cells = new Map(), key = (i, j) => (i + 32768) * 65536 + (j + 32768)
+	const refs = [] // [instanced mesh, index, x, z, reach]
+	for (const t of tiles) {
+		const e = t.near.instanceMatrix.array
+		for (let j = 0; j < t.near.count; j++) {
+			const o = j * 16, s = Math.hypot(e[o], e[o + 2])
+			if (s === 0) continue
+			const x = e[o + 12], z = e[o + 14], k = key(Math.floor(x / C), Math.floor(z / C))
+			let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(refs.length)
+			refs.push([t.near, j, x, z, s * CROWN_R])
+		}
+	}
+	const dw = new Float32Array(refs.length).fill(Infinity), REACH = 7.5 + WALL_CLEAR
+	for (let b = 0; b < N; b++) {
+		let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
+		for (let v = start[b]; v < start[b + 1]; v++) { const x = xz[v * 2], z = xz[v * 2 + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z }
+		let P = null
+		for (let ci = Math.floor((x0 - REACH) / C); ci <= Math.floor((x1 + REACH) / C); ci++)
+			for (let cj = Math.floor((z0 - REACH) / C); cj <= Math.floor((z1 + REACH) / C); cj++) {
+				const a = cells.get(key(ci, cj)); if (!a) continue
+				for (const r of a) {
+					if (dw[r] < 0) continue
+					const [, , x, z, reach] = refs[r], m = reach + WALL_CLEAR
+					if (x < x0 - m || x > x1 + m || z < z0 - m || z > z1 + m) continue
+					if (!P) { P = []; for (let v = start[b]; v < start[b + 1]; v++) P.push([xz[v * 2], xz[v * 2 + 1]]) }
+					if (inside(x, z, P)) { dw[r] = -1; continue }
+					for (let e = 0; e < P.length; e++) dw[r] = Math.min(dw[r], toSeg(x, z, P[e], P[(e + 1) % P.length])[0])
+				}
+			}
+	}
+	let dropped = 0, trimmed = 0
+	const touched = new Set()
+	refs.forEach(([mesh, j, , , reach], r) => {
+		const d = dw[r]
+		if (d === Infinity || reach <= d + WALL_CLEAR) return
+		const e = mesh.instanceMatrix.array, o = j * 16
+		if (d < WALL_CLEAR) { e.fill(0, o, o + 16); e[o + 15] = 1; dropped++ }
+		else {
+			const f = Math.max(d + WALL_CLEAR, 1.2) / reach
+			for (const k of [0, 1, 2, 8, 9, 10]) e[o + k] *= f
+			trimmed++
+		}
+		touched.add(mesh)
+	})
+	for (const m of touched) m.instanceMatrix.needsUpdate = true
+	return { dropped, trimmed }
+}

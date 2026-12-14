@@ -140,8 +140,17 @@ export function tileInstances(mesh, { size = 500, lodGeometry, lodDist = 1200, f
 		}
 		return changed
 	}
+	// after editing the tiles' instance matrices: copy them into the blocks' far meshes
+	function refresh() {
+		for (const b of blocks.values()) {
+			if (!b.lod) continue
+			let j = 0
+			for (const t of b.tiles) for (let i = 0; i < t.near.count; i++, j++) { t.near.getMatrixAt(i, m); b.lod.setMatrixAt(j, m) }
+			b.lod.instanceMatrix.needsUpdate = true
+		}
+	}
 	// blocks(false): tests, each tile its own far mesh as before
-	return { group, update, tiles: list, blocks: v => { useBlocks = v } }
+	return { group, update, refresh, tiles: list, blocks: v => { useBlocks = v } }
 }
 
 // a far version of an instanced tile: same instances (shared GPU buffers), cheaper geometry, no shadows

@@ -6,7 +6,7 @@
 import * as THREE from 'three'
 import { hwOf, kerbLaneOf } from './streets.mjs?v=15'
 import { junctionAsphalt } from './gores.mjs?v=4'
-import { lodOf, updateLod } from './tiles.mjs?v=7'
+import { lodOf, updateLod } from './tiles.mjs?v=8'
 
 const CELL = 24
 const hash = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v) }
