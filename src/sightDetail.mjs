@@ -178,6 +178,23 @@ function tower(parts, x, z, y0, w, h, col, cap, capCol) {
 
 function classicParts(s, P, H, parts) {
 	const f = frame(P)
+	// a verdigris mansard over the top storey, with a domed pavilion on each corner (Four Seasons)
+	if (s.mansard) {
+		const MH = 5.5, IN = 3, roof = 0x46685f
+		const g = new THREE.BufferGeometry(), pos = []
+		const c = [[1, 1], [-1, 1], [-1, -1], [1, -1]]
+		for (let i = 0; i < 4; i++) {
+			const [a1, b1] = c[i], [a2, b2] = c[(i + 1) % 4]
+			const o1 = at(f, f.L * a1, f.W * b1), o2 = at(f, f.L * a2, f.W * b2)
+			const i1 = at(f, (f.L - IN) * a1, (f.W - IN) * b1), i2 = at(f, (f.L - IN) * a2, (f.W - IN) * b2)
+			pos.push(o1[0], H, o1[1], o2[0], H, o2[1], i2[0], H + MH, i2[1], o1[0], H, o1[1], i2[0], H + MH, i2[1], i1[0], H + MH, i1[1])
+		}
+		const t = c.map(([a, b]) => at(f, (f.L - IN) * a, (f.W - IN) * b))
+		pos.push(t[0][0], H + MH, t[0][1], t[1][0], H + MH, t[1][1], t[2][0], H + MH, t[2][1], t[0][0], H + MH, t[0][1], t[2][0], H + MH, t[2][1], t[3][0], H + MH, t[3][1])
+		g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals()
+		parts.push(paint(g, roof))
+		for (const [a, b] of c) { const [x, z] = at(f, (f.L - 4) * a, (f.W - 4) * b); tower(parts, x, z, H, 7, MH + 1, roof, 'dome', roof) }
+	}
 	if (s.cupolas) for (const l of [-0.55, 0.55]) { const [x, z] = at(f, f.L * l, 0); tower(parts, x, z, H, Math.min(6, f.W * 0.6), 2.5, s.col, 'dome', DOME_GREY) }
 	if (s.towers) {
 		const fr = front(f, s.front ?? 180), cx = f.c[0] + fr.n[0] * (fr.depth - 3), cz = f.c[1] + fr.n[1] * (fr.depth - 3)

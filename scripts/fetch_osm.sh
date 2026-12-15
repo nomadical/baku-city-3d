@@ -44,7 +44,7 @@ node scripts/build_park_detail.mjs raw/park_detail.geojson data/park_detail.json
 osmium tags-filter raw/baku.osm.pbf w/railway=rail r/route=train -o raw/rail.osm.pbf --overwrite
 osmium cat raw/rail.osm.pbf -f opl -o raw/rail.opl --overwrite
 node scripts/build_rail.mjs raw/rail.opl data/rail.json
-osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 w357399633 w152193991 w997697649 w153131528 r2864616 w674677959 w687226634 w687226633 w178464252 w178464250 w1124802925 w178464251 w1124802926 w1124802924 w732972138 w152301644 w399442046 w387570161 w387570160 w1312434909 w1312434907 w152192792 w152192493 w1376705837 w356483868 w174900792 w299418024 -o raw/landmarks.osm.pbf --overwrite
+osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 w357399633 w152193991 w997697649 w153131528 r2864616 w674677959 w687226634 w687226633 w178464252 w178464250 w1124802925 w178464251 w1124802926 w1124802924 w732972138 w152301644 w399442046 w387570161 w387570160 w1312434909 w1312434907 w152192792 w152192493 w1376705837 w356483868 w174900792 w299418024 w337131956 -o raw/landmarks.osm.pbf --overwrite
 osmium export raw/landmarks.osm.pbf -f geojson -a type,id -o raw/landmarks.geojson --overwrite
 node scripts/build_landmarks.mjs raw/landmarks.geojson data/landmarks.json
 # Piers and breakwaters (platforms under buildings on piers)
@@ -60,6 +60,6 @@ osmium tags-filter raw/oldcity.osm.pbf w/highway -o raw/oldcity_ways.osm.pbf --o
 osmium export raw/oldcity_ways.osm.pbf -f geojson -o raw/oldcity_ways.geojson --overwrite
 node scripts/build_city_detail.mjs raw/city_detail.geojson data/city_detail.json raw/oldcity_ways.geojson
 # sightseeing stops re-modelled from photos: their OSM outlines and points (adds `sights` to city_detail.json)
-osmium getid -r raw/baku.osm.pbf w152190848 w152191003 w152809510 w174900792 w211468839 w273101274 w299450008 w357033239 w387070885 w249230198 n4432864367 n4452302341 n4618962458 n4827120023 w153876715 w170047092 w152184311 w25359715 -o raw/sights.osm.pbf --overwrite
+osmium getid -r raw/baku.osm.pbf w152190848 w152191003 w152809510 w174900792 w211468839 w273101274 w299450008 w357033239 w387070885 w249230198 n4432864367 n4452302341 n4618962458 n4827120023 w153876715 w170047092 w152184311 w25359715 w152190583 w174900796 -o raw/sights.osm.pbf --overwrite
 osmium export raw/sights.osm.pbf -f geojson -a type,id -o raw/sights.geojson --overwrite
 node scripts/build_sight_detail.mjs raw/sights.geojson data/buildings.json data/city_detail.json

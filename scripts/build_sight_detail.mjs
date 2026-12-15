@@ -3,7 +3,7 @@
 //
 //   osmium getid -r raw/baku.osm.pbf w152190848 w152191003 w152809510 w174900792 w211468839 w273101274 \
 //     w299450008 w357033239 w387070885 w249230198 n4432864367 n4452302341 n4618962458 n4827120023 \
-//     w153876715 w170047092 w152184311 w25359715 \
+//     w153876715 w170047092 w152184311 w25359715 w152190583 w174900796 \
 //     -o raw/sights.osm.pbf --overwrite
 //   osmium export raw/sights.osm.pbf -f geojson -a type,id -o raw/sights.geojson --overwrite
 //   node scripts/build_sight_detail.mjs raw/sights.geojson data/buildings.json data/city_detail.json
@@ -88,6 +88,10 @@ add('ismailiyya', 'venetian', inside(outline(feat('way', 153876715))), { col: 0x
 add('puppet-theatre', 'classic', inside(outline(feat('way', 152184311))), { col: 0xeadcae, fh: 6, cupolas: 2, h: 12 })
 // Museum Centre (1980s, the former Lenin Museum): slim white piers in front of dark glass
 add('museum-center', 'fins', inside(outline(feat('way', 25359715))), { col: 0xeee8dc, h: 18 })
+// Four Seasons (2012): Beaux-Arts sandstone, a verdigris mansard with domed corner pavilions (Commons photos)
+add('four-seasons', 'classic', inside(outline(feat('way', 152190583))), { col: 0xd9c49b, fh: 4, h: 30, mansard: true })
+// National Drama Theatre (1960): a stone box fronted by a colonnade of tall square piers (Commons)
+add('drama-theatre', 'fins', inside(outline(feat('way', 174900796))), { col: 0xe3d8bf, h: 22 })
 // Old City monuments in Absheron limestone
 add('shirvanshahs-palace', 'stone', inside(outline(feat('way', 299450008))))
 add('caravanserais', 'stone', near([49.8370, 40.3668], 28, 12))

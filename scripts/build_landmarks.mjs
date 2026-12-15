@@ -2,7 +2,7 @@
 //
 //   osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 w357399633 w152193991 w997697649 w153131528 r2864616 w674677959 w687226634 w687226633 \
 //     w178464252 w178464250 w1124802925 w178464251 w1124802926 w1124802924 w732972138 w152301644 w399442046 w387570161 w387570160 w1312434909 w1312434907 \
-//     w152192792 w152192493 w1376705837 w356483868 w174900792 w299418024 \
+//     w152192792 w152192493 w1376705837 w356483868 w174900792 w299418024 w337131956 \
 //     -o raw/landmarks.osm.pbf --overwrite
 //   osmium export raw/landmarks.osm.pbf -f geojson -a type,id -o raw/landmarks.geojson --overwrite
 //   node scripts/build_landmarks.mjs raw/landmarks.geojson data/landmarks.json
@@ -176,6 +176,8 @@ const out = {
 			[49.835978, 40.360898, 6.8, 12.5], [49.835938, 40.360713, 8, 15.9], [49.835898, 40.360549, 6.8, 13.7], [49.835643, 40.36061, 17.1, 23.9]],
 		bridges: [[[49.835951, 40.361541], [49.83626, 40.361541]], [[49.835764, 40.360812], [49.836112, 40.360804]]] },
 	boulevardRail: boulevardRail(),
+	// National Gymnastics Arena: OSM's outline; wall and dome heights from the Commons photos (5 levels in OSM)
+	gymnasticsArena: { ring: outer(pick('way', 337131956, 'MultiPolygon')), h: 22, rise: 7 },
 	// Təzəpir Mosque: OSM's outline is the domed hall; the portal and minarets face the courtyard (its fountain,
 	// on the aerial imagery); heights scaled on the Commons photos (minarets about twice the dome's top)
 	tazaPir: { ring: outer(pick('way', 174900792, 'MultiPolygon')), hallH: 12, domeR: 9.5, drum: 17, h: 28, minaret: 46, portal: 16,
