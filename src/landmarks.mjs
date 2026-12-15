@@ -1,7 +1,7 @@
 // Landmarks: hand-made models placed on real OSM positions/footprints (data/landmarks.json):
 // TV Tower, National Flag Square flagpole + flag, Baku Eye, Crystal Hall LED facade,
 // Heydar Aliyev Center shell, and blinking aviation lights on tall buildings.
-import { isFlameTower, flameTips } from './nightLayers.mjs?v=9'
+import { isFlameTower, flameTips, flameShowOnModel } from './nightLayers.mjs?v=10'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { terrainMode } from './terrain.mjs?v=6'
@@ -1019,7 +1019,7 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 			for (let i = 0; i < whQueue.length; i++) { const q = whQueue[i], d = (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2; if (d < bd) { bd = d; best = i } }
 			const { w, holder } = whQueue.splice(best, 1)[0]
 			whBusy++
-			loadGLB(new URL(`../${w.file}?v=2`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); terrainMode(holder, 'off'); copyBlocks(w, m) } }).finally(() => whBusy--)
+			loadGLB(new URL(`../${w.file}?v=3`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); if (w.name === 'flame_towers') flameModel(m); terrainMode(holder, 'off'); copyBlocks(w, m) } }).finally(() => whBusy--)
 		}
 	}
 	if (doc.flamePodium && ground) group.add(flamePodium(doc.flamePodium, proj, uNight, ground))
@@ -1037,9 +1037,22 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 	for (const t of tops) t.y += baseAt(t.x, t.z)
 	// the Flame Towers stand on their podium's plaza (index.html)
 	const flameBase = doc.flamePodium && ground ? podiumTop(doc.flamePodium, proj, ground) : null
-	for (const t of flameTips(buildings.filter(isFlameTower), proj)) { t.y += flameBase ?? baseAt(t.x, t.z); tops.push(t) }
+	const flameB = buildings.filter(isFlameTower), flameAt = tops.length
+	for (const t of flameTips(flameB, proj)) { t.y += flameBase ?? baseAt(t.x, t.z); tops.push(t) }
 	const av = aviationLights(tops, uNight)
 	group.add(av.obj)
+	// the downloaded Flame Towers model (data/warehouse.json) replaces the lofted towers once it loads: the
+	// LED show moves onto its surfaces and the towers' aviation lights onto its tips; the page then hides
+	// its own towers (api.onFlameModel)
+	const flameModel = m => {
+		group.updateMatrixWorld(true)
+		const tips = flameShowOnModel(m, flameB, proj, uNight, uTime), P = av.obj.geometry.attributes.position
+		tips.forEach((t, i) => P.setXYZ(flameAt + i, t.x, t.y, t.z))
+		P.needsUpdate = true
+		av.obj.geometry.computeBoundingSphere()
+		api.onFlameModel?.()
+	}
 
-	return { group, reuse, lights: av.obj, setWind: fp.setWind, update(cam) { fp.update(); eye.update(); av.update(uTime.value); if (cam && whQueue.length) whPump(cam) } }
+	const api = { group, reuse, lights: av.obj, setWind: fp.setWind, onFlameModel: null, update(cam) { fp.update(); eye.update(); av.update(uTime.value); if (cam && whQueue.length) whPump(cam) } }
+	return api
 }

@@ -58,8 +58,28 @@ for (const s of spec) {
 	let plates = 0
 	for (const node of root.listNodes()) if (node.getMesh() && isPlate(node, area)) { node.getMesh().dispose(); node.dispose(); plates++ }
 	// and every other piece textured with Google Earth imagery (SketchUp names its material "Google Earth
-	// Snapshot"): ground patches and kerbs the plate test misses. Google's imagery is not the author's to license.
-	for (const mesh of root.listMeshes()) for (const p of mesh.listPrimitives()) if (/^Google Earth Snapshot/i.test(p.getMaterial()?.getName() ?? '')) { p.dispose(); plates++ }
+	// Snapshot"; Google's imagery is not the author's to license): at ground level (patches and kerbs the
+	// plate test misses) it goes; above it, it is the building's roof, which the old Google Earth models
+	// textured with the aerial photo: kept, plain, or the building would stand open to the sky
+	const base = getBounds(scene).min[1]
+	let roofMat = null, roofs = 0
+	for (const node of root.listNodes()) {
+		const mesh = node.getMesh(); if (!mesh) continue
+		const snaps = mesh.listPrimitives().filter(p => /^Google Earth Snapshot/i.test(p.getMaterial()?.getName() ?? ''))
+		if (!snaps.length) continue
+		const V = worldVerts(node), prims = mesh.listPrimitives(), offs = new Map()
+		prims.reduce((n, q) => { offs.set(q, n); return n + q.getAttribute('POSITION').getCount() }, 0)
+		for (const p of snaps) {
+			const keep = []
+			for (const [i, j, k] of p.__tris) if ((V[i][1] + V[j][1] + V[k][1]) / 3 > base + 2.5) keep.push(i, j, k)
+			if (!keep.length) { p.dispose(); plates++; continue }
+			// __tris index the node's vertices across its primitives: back to this primitive's own indices
+			const off = offs.get(p)
+			p.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(keep.map(i => i - off))).setBuffer(root.listBuffers()[0]))
+			roofMat ||= doc.createMaterial('roof').setBaseColorFactor([0.5, 0.5, 0.48, 1]).setRoughnessFactor(0.9).setMetallicFactor(0).setDoubleSided(true)
+			p.setMaterial(roofMat); roofs++
+		}
+	}
 	// `scale`: a few authors drew at the wrong scale (a school model of the Hajinski house came out six times life
 	// size); applied about the origin, before the turn
 	if (s.scale) for (const n of scene.listChildren()) { n.setTranslation(n.getTranslation().map(v => v * s.scale)); n.setScale(n.getScale().map(v => v * s.scale)) }
@@ -91,7 +111,7 @@ for (const s of spec) {
 	const hr = hull(pts.map(p => [p[0], p[2]])), rings = s.foot ? s.foot.map(toLL) : [toLL(hr.concat([hr[0]]))]
 	const lonlat = rings[0]
 	let tris = 0; for (const m of root.listMeshes()) for (const p of m.listPrimitives()) tris += (p.getIndices()?.getCount() ?? p.getAttribute('POSITION').getCount()) / 3
-	console.log(s.name, 'plates', plates, 'tris', Math.round(tris), 'h', (maxY - minY).toFixed(1), (fs.statSync(`${repo}/${out}`).size / 1024).toFixed(0) + ' KB')
+	console.log(s.name, 'plates', plates, 'roofs', roofs, 'tris', Math.round(tris), 'h', (maxY - minY).toFixed(1), (fs.statSync(`${repo}/${out}`).size / 1024).toFixed(0) + ' KB')
 	models.push({ name: s.name, title: s.title, author: s.author, url: `https://3dwarehouse.sketchup.com/model/${s.id}`, file: out, at: s.at, ring: lonlat, ...(rings.length > 1 ? { rings } : {}) })
 }
 fs.writeFileSync(`${repo}/data/warehouse.json`, JSON.stringify({ source: '3D Warehouse (SketchUp), used under its General Model License; geolocated by their authors', models }))

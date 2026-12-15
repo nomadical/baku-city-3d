@@ -107,6 +107,50 @@ const NOISE = `
 	float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * vnoise(p); p *= 2.03; a *= 0.5; } return v; }
 `
 
+// The Flame Towers' LED show, as an emissive term over vT (0..1 up the tower), vU (0..1 round it) and
+// vP (metres round, metres up, perimeter, height); used on the lofted towers and on a downloaded model
+const FLAME_SHOW = `				{
+					// The LED show cycles (60 s here) like the real one: fire, the national flag waving across
+					// the towers, then water filling them up, and back to fire.
+					float ph = mod(uTime, 60.0);
+					float wFlag = smoothstep(37.0, 39.0, ph) * (1.0 - smoothstep(50.0, 52.0, ph));
+					float wWater = smoothstep(50.0, 52.0, ph) * (1.0 - smoothstep(58.0, 60.0, ph));
+					float wFire = 1.0 - wFlag - wWater;
+					// rising fire: domain-warped fbm scrolling upward, thinning toward the tip
+					vec2 q = vec2(vU * 14.0, vT * 4.0 - uTime * 1.1);
+					float w = fbm(q * 0.8 + vec2(0.0, -uTime * 0.35));
+					float n = fbm(q + vec2(w * 1.6, 0.0));
+					float flame = smoothstep(0.32, 0.78, n * 1.15 + 0.32 - vT * 0.62);
+					vec3 fc = mix(vec3(0.85, 0.05, 0.0), vec3(1.0, 0.45, 0.04), smoothstep(0.2, 0.8, flame));
+					fc = mix(fc, vec3(1.0, 0.8, 0.35), smoothstep(0.88, 1.0, flame));
+					vec3 fire = fc * flame + vec3(0.9, 0.2, 0.02) * 0.06 * (1.0 - vT);
+					// flag: blue, red and green bands rippling across, the crescent and star on the red band
+					// facing two ways round each tower
+					float wave = 2.2 * sin(vP.x * 0.12 - uTime * 2.4) + 1.2 * sin(vP.x * 0.05 - uTime * 1.3);
+					float fy = vP.y + wave, H = vP.w;
+					float b0 = H * 0.08, b1 = H * 0.32, b2 = H * 0.56;
+					vec3 flagC = fy < b0 ? vec3(0.0) : fy < b1 ? vec3(0.05, 0.45, 0.04) : fy < b2 ? vec3(0.85, 0.02, 0.04) : fy < H * 0.8 ? vec3(0.0, 0.32, 0.85) : vec3(0.0);
+					float perim = vP.z;
+					vec2 e = vec2(mod(vP.x, perim * 0.5) - perim * 0.25, fy - (b1 + b2) * 0.5);
+					float cres = step(length(e), H * 0.07) * step(H * 0.058, length(e - vec2(H * 0.02, 0.0)));
+					vec2 sp = e - vec2(H * 0.07, 0.0);
+					float ang = atan(sp.y, sp.x), rr = length(sp);
+					float star = step(rr, H * 0.03 * mix(0.5, 1.0, pow(abs(cos(ang * 4.0)), 4.0)));
+					flagC = mix(flagC, vec3(1.0), clamp(cres + star, 0.0, 1.0) * step(b1, fy) * step(fy, b2));
+					// water filling the towers, with a rippling surface and caustics under it
+					float lvl = clamp((ph - 51.0) / 7.0, 0.0, 1.0) * 1.1 - 0.05;
+					float surf = lvl + 0.015 * sin(vU * 60.0 - uTime * 3.0);
+					float under = step(vT, surf);
+					float caus = fbm(vec2(vU * 30.0, vT * 12.0 - uTime * 0.6));
+					vec3 water = under * mix(vec3(0.0, 0.18, 0.55), vec3(0.2, 0.65, 1.0), smoothstep(0.4, 0.8, caus))
+						+ vec3(0.8, 0.95, 1.0) * smoothstep(0.012, 0.0, abs(vT - surf));
+					// LED pixel grid, faded so it does not shimmer at distance
+					float led = step(0.18, fract(vU * 260.0)) * step(0.18, fract(vT * 70.0));
+					vec3 show = fire * wFire + flagC * 0.75 * wFlag + water * wWater;
+					totalEmissiveRadiance += show * mix(1.0, led, 0.3) * uNight * 1.6;
+				}
+`
+
 // Loft the real OSM footprint up to a flame tip: each level is the footprint scaled toward an anchor
 // pulled slightly toward the trio's centre, so the inner faces stay upright and the outer faces curve in.
 function flameAnchor(P, C, groupCentre) {
@@ -184,13 +228,56 @@ export function isFlameTower(b) {
 	return Math.abs(lon - 49.8264) < 0.002 && Math.abs(lat - 40.3600) < 0.0015
 }
 
-// skirt: the towers' walls reach this far below their base (down the podium's lower terraces)
-export function buildFlameTowers(towers, proj, uNight, uTime, { skirt = 0 } = {}) {
-	const cents = towers.map(b => {
+// a downloaded model of the three towers: each vertex gets the tower it belongs to (nearest OSM footprint),
+// its height up that tower (from the model's own base and tip) and its place round it, so the LED show runs
+// over the model's surfaces. Returns the tip of each tower in world space (for its aviation light), in the
+// order of `towers`.
+export function flameShowOnModel(model, towers, proj, uNight, uTime) {
+	model.updateMatrixWorld(true)
+	const T = towers.map(b => {
 		const P = b.r.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
-		return P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0])
+		const c = P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0])
+		let per = 0; for (let i = 0; i < P.length; i++) { const a = P[i], q = P[(i + 1) % P.length]; per += Math.hypot(q[0] - a[0], q[1] - a[1]) }
+		return { c, per: per * 1.05, lo: Infinity, hi: -Infinity, tip: new THREE.Vector3() }
 	})
-	const G = cents.reduce((a, c) => [a[0] + c[0] / cents.length, a[1] + c[1] / cents.length], [0, 0])
+	const v = new THREE.Vector3(), meshes = []
+	const near = (x, z) => { let b = 0, bd = Infinity; T.forEach((t, j) => { const d = (x - t.c[0]) ** 2 + (z - t.c[1]) ** 2; if (d < bd) { bd = d; b = j } }); return b }
+	model.traverse(o => { if (o.isMesh && o.geometry.attributes.position) meshes.push(o) })
+	// pass 1: each tower's base and tip
+	for (const o of meshes) {
+		const P = o.geometry.attributes.position
+		for (let i = 0; i < P.count; i++) {
+			v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld)
+			const t = T[near(v.x, v.z)]
+			if (v.y < t.lo) t.lo = v.y
+			if (v.y > t.hi) { t.hi = v.y; t.tip.copy(v) }
+		}
+	}
+	// pass 2: the show's coordinates
+	for (const o of meshes) {
+		const P = o.geometry.attributes.position, n = P.count
+		const aT = new Float32Array(n), aU = new Float32Array(n), aP = new Float32Array(n * 4)
+		for (let i = 0; i < n; i++) {
+			v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld)
+			const t = T[near(v.x, v.z)], H = Math.max(t.hi - t.lo, 1), y = v.y - t.lo
+			const u = Math.atan2(v.z - t.c[1], v.x - t.c[0]) / (2 * Math.PI) + 0.5
+			aT[i] = y / H; aU[i] = u
+			aP.set([u * t.per, y, t.per, H], i * 4)
+		}
+		o.geometry.setAttribute('aT', new THREE.BufferAttribute(aT, 1))
+		o.geometry.setAttribute('aU', new THREE.BufferAttribute(aU, 1))
+		o.geometry.setAttribute('aP', new THREE.BufferAttribute(aP, 4))
+	}
+	// its own surfaces are a flat swatch: the lofted towers' glass and LED show instead
+	const glass = flameGlass(uNight, uTime)
+	glass.side = THREE.DoubleSide // SketchUp faces come either way round
+	for (const o of meshes) { o.material = glass; o.castShadow = o.receiveShadow = true }
+	return T.map(t => t.tip.clone().setY(t.hi + 1))
+}
+
+// the towers' material: reflective blue curtain wall (floor lines, mullions, the dark plant band) by day and
+// the LED show at night, over the aT / aU / aP the geometry carries
+export function flameGlass(uNight, uTime) {
 	const mat = new THREE.MeshStandardMaterial({ color: 0x4a6684, metalness: 0.75, roughness: 0.1, envMapIntensity: 1.0 })
 	mat.onBeforeCompile = sh => {
 		sh.uniforms.uNight = uNight
@@ -212,48 +299,19 @@ export function buildFlameTowers(towers, proj, uNight, uTime, { skirt = 0 } = {}
 					float crown = smoothstep(0.815, 0.82, vT) * (1.0 - smoothstep(0.835, 0.84, vT));
 					diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.04, 0.05, 0.06), crown);
 				}`)
-			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-				{
-					// The LED show cycles (60 s here) like the real one: fire, the national flag waving across
-					// the towers, then water filling them up, and back to fire.
-					float ph = mod(uTime, 60.0);
-					float wFlag = smoothstep(37.0, 39.0, ph) * (1.0 - smoothstep(50.0, 52.0, ph));
-					float wWater = smoothstep(50.0, 52.0, ph) * (1.0 - smoothstep(58.0, 60.0, ph));
-					float wFire = 1.0 - wFlag - wWater;
-					// rising fire: domain-warped fbm scrolling upward, thinning toward the tip
-					vec2 q = vec2(vU * 14.0, vT * 4.0 - uTime * 1.1);
-					float w = fbm(q * 0.8 + vec2(0.0, -uTime * 0.35));
-					float n = fbm(q + vec2(w * 1.6, 0.0));
-					float flame = smoothstep(0.32, 0.78, n * 1.15 + 0.32 - vT * 0.62);
-					vec3 fc = mix(vec3(0.85, 0.05, 0.0), vec3(1.0, 0.45, 0.04), smoothstep(0.2, 0.8, flame));
-					fc = mix(fc, vec3(1.0, 0.8, 0.35), smoothstep(0.88, 1.0, flame));
-					vec3 fire = fc * flame + vec3(0.9, 0.2, 0.02) * 0.06 * (1.0 - vT);
-					// flag: blue, red and green bands rippling across, the crescent and star on the red band
-					// facing two ways round each tower
-					float wave = 2.2 * sin(vP.x * 0.12 - uTime * 2.4) + 1.2 * sin(vP.x * 0.05 - uTime * 1.3);
-					float fy = vP.y + wave, H = vP.w;
-					float b0 = H * 0.08, b1 = H * 0.32, b2 = H * 0.56;
-					vec3 flagC = fy < b0 ? vec3(0.0) : fy < b1 ? vec3(0.05, 0.45, 0.04) : fy < b2 ? vec3(0.85, 0.02, 0.04) : fy < H * 0.8 ? vec3(0.0, 0.32, 0.85) : vec3(0.0);
-					float perim = vP.z;
-					vec2 e = vec2(mod(vP.x, perim * 0.5) - perim * 0.25, fy - (b1 + b2) * 0.5);
-					float cres = step(length(e), H * 0.07) * step(H * 0.058, length(e - vec2(H * 0.02, 0.0)));
-					vec2 sp = e - vec2(H * 0.07, 0.0);
-					float ang = atan(sp.y, sp.x), rr = length(sp);
-					float star = step(rr, H * 0.03 * mix(0.5, 1.0, pow(abs(cos(ang * 4.0)), 4.0)));
-					flagC = mix(flagC, vec3(1.0), clamp(cres + star, 0.0, 1.0) * step(b1, fy) * step(fy, b2));
-					// water filling the towers, with a rippling surface and caustics under it
-					float lvl = clamp((ph - 51.0) / 7.0, 0.0, 1.0) * 1.1 - 0.05;
-					float surf = lvl + 0.015 * sin(vU * 60.0 - uTime * 3.0);
-					float under = step(vT, surf);
-					float caus = fbm(vec2(vU * 30.0, vT * 12.0 - uTime * 0.6));
-					vec3 water = under * mix(vec3(0.0, 0.18, 0.55), vec3(0.2, 0.65, 1.0), smoothstep(0.4, 0.8, caus))
-						+ vec3(0.8, 0.95, 1.0) * smoothstep(0.012, 0.0, abs(vT - surf));
-					// LED pixel grid, faded so it does not shimmer at distance
-					float led = step(0.18, fract(vU * 260.0)) * step(0.18, fract(vT * 70.0));
-					vec3 show = fire * wFire + flagC * 0.75 * wFlag + water * wWater;
-					totalEmissiveRadiance += show * mix(1.0, led, 0.3) * uNight * 1.6;
-				}`)
+			.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + FLAME_SHOW)
 	}
+	return mat
+}
+
+// skirt: the towers' walls reach this far below their base (down the podium's lower terraces)
+export function buildFlameTowers(towers, proj, uNight, uTime, { skirt = 0 } = {}) {
+	const cents = towers.map(b => {
+		const P = b.r.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
+		return P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0])
+	})
+	const G = cents.reduce((a, c) => [a[0] + c[0] / cents.length, a[1] + c[1] / cents.length], [0, 0])
+	const mat = flameGlass(uNight, uTime)
 	const group = new THREE.Group()
 	towers.forEach(b => {
 		const m = new THREE.Mesh(flameGeometry(b.r, b.h * 1.05, G, proj, skirt), mat)
