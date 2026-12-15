@@ -78,7 +78,6 @@ add('ritz-carlton', 'ogive', under([49.86476, 40.389161]), { col: 0x8c9aa6, fh: 
 // Baku Sea Terminal (Dəniz Vağzalı): the cream hall under its deep roof slab and piers (from photos)
 add('sea-terminal', 'modern', inside(outline(feat('way', 25402557))), { col: 0xe6dfcf, fh: 4.5, h: 10, exact: true, terminal: true, front: 340 })
 add('house-of-government', 'stalinist', inside(outline(feat('way', 152809510))), { col: 0xdcc7a0, fh: 3.4, front: 150, h: 34 })
-add('mugham-center', 'modern', inside(outline(feat('way', 152191003))), { col: 0xf1eee6 })
 add('heydar-aliyev-palace', 'fins', inside(outline(feat('way', 211468839))), { col: 0xeee8dc })
 // Ismailiyya (1913, now the Academy of Sciences' Presidium): Venetian Gothic in sandstone, three tall storeys;
 // pinnacles along the parapet, stepped gables and spires on the corner bays (Commons photos)
@@ -97,7 +96,7 @@ add('ismailiyya', 'venetian', inside(outline(feat('way', 153876715))), { col: 0x
 	const core = [meet(front_, left), meet(front_, right), meet(back, right), meet(back, left)]
 	add('academy', 'academy', inside(R), { col: 0xd6bd8c, fh: 4.4, h: 18, core: [...core, core[0]], coreH: 36, towerH: 9, exact: true })
 }
-// Puppet Theatre and Museum Center: 3D Warehouse models (data/warehouse.json)
+// Puppet Theatre, Museum Center and the Mugham Center: 3D Warehouse models (data/warehouse.json)
 // Museum Centre (1980s, the former Lenin Museum): slim white piers in front of dark glass
 // Four Seasons (2012): Beaux-Arts sandstone, a verdigris mansard with domed corner pavilions (Commons photos)
 add('four-seasons', 'classic', inside(outline(feat('way', 152190583))), { col: 0xd9c49b, fh: 4, h: 30, mansard: true })

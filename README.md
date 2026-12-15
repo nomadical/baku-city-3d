@@ -44,6 +44,7 @@ three.js, SunCalc and earcut load from CDNs.
 - Metro car interior: ["Baku metro wagon blender cycles"](https://sketchfab.com/3d-models/baku-metro-wagon-blender-cycles-47f31fe192d74c9fa48dc8cc7cdb9d26) by ruzgvr96, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); simplified, compressed, window panes and outer box hidden.
 - Buildings from [SketchUp 3D Warehouse](https://3dwarehouse.sketchup.com/), used under its [General Model License](https://3dwarehouse.sketchup.com/tos), geolocated by their authors; ground plates (old Google Earth snapshots) removed, compressed by `scripts/import_warehouse.mjs`:
   - Baku State Circus: [model](https://3dwarehouse.sketchup.com/model/61628569261d092e9c3aa586bd5727ed) by Optimus
+  - International Mugham Center: [model](https://3dwarehouse.sketchup.com/model/dd12cf86a2dc10ba6229f60fe81cd946) by Tural C.
   - JW Marriott Absheron: [model](https://3dwarehouse.sketchup.com/model/eb011468bcc03beccdd1e08b2b03eec) by Tural C.
   - Baku Business Centre: [model](https://3dwarehouse.sketchup.com/model/d79a1d0f7fad628c3b57208c4baa6192) by Tural C.
   - ISR Plaza: [model](https://3dwarehouse.sketchup.com/model/10be70c04927ec5f678d1c31d6fc8b20) by Tural C.
