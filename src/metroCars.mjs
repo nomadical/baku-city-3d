@@ -2,7 +2,7 @@
 // README credits), five per train, each car placed on the track at its own distance along the line so the
 // train bends through curves; drawn faint, as the lines run underground. Far away the glowing map markers (index.html) stand in for them.
 import * as THREE from 'three'
-import { loadGLB } from './glb.mjs?v=3'
+import { loadGLB } from './glb.mjs?v=4'
 import { pointAt } from './metroSim.mjs?v=6'
 import { terrainMode } from './terrain.mjs?v=6'
 

@@ -5,7 +5,27 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
-export const loadGLB = url => new Promise(res => loader.load(String(url), g => res(g.scene), undefined, e => { console.warn('model failed', String(url), e); res(null) }))
+export const loadGLB = url => new Promise(res => loader.load(String(url), g => res(fixNormals(g.scene)), undefined, e => { console.warn('model failed', String(url), e); res(null) }))
+
+// lit materials normalise the normal: a zero one (degenerate faces the simplifier left, or a part exported
+// without normals) shades to NaN, and at night bloom smears a single NaN pixel into a black block over the
+// screen. Parts without normals get computed ones; zero or broken normals point up.
+function fixNormals(root) {
+	root.traverse(o => {
+		if (!o.isMesh || !o.geometry) return
+		const g = o.geometry, N = g.attributes.normal
+		if (!N) { g.computeVertexNormals(); return }
+		let out = null
+		for (let i = 0; i < N.count; i++) {
+			const x = N.getX(i), y = N.getY(i), z = N.getZ(i), l = Math.hypot(x, y, z)
+			if (Number.isFinite(l) && l > 1e-4) { if (out) out.setXYZ(i, x / l, y / l, z / l); continue }
+			if (!out) { out = new THREE.BufferAttribute(new Float32Array(N.count * 3), 3); for (let j = 0; j < i; j++) out.setXYZ(j, N.getX(j), N.getY(j), N.getZ(j)) }
+			out.setXYZ(i, 0, 1, 0)
+		}
+		if (out) g.setAttribute('normal', out)
+	})
+	return root
+}
 
 // by day a model's own colours are lifted a little (emissive = its texture or colour, so the lift keeps the
 // hue, where the sky's reflection would bleach it): the hemisphere and ambient light alone leave a
