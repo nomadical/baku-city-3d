@@ -75,6 +75,8 @@ add('behbudov-theatre', 'classic', under(at(feat('node', 4417690790))), { col: 0
 add('telephone-exchange', 'classic', under([49.848059, 40.379827]), { col: 0xd9c6a0, fh: 5, h: 11, towers: 2, towerW: 3.6, towerH: 2.2, towerCap: 0x5d6b70, front: 160 })
 // the Ritz-Carlton (ex-Trump Tower): a pointed-arch slab, 130 m (OSM height), from photos
 add('ritz-carlton', 'ogive', under([49.86476, 40.389161]), { col: 0x8c9aa6, fh: 4, h: 130, exact: true, y0: 35, front: 200 })
+// Baku Sea Terminal (Dəniz Vağzalı): the cream hall under its deep roof slab and piers (from photos)
+add('sea-terminal', 'modern', inside(outline(feat('way', 25402557))), { col: 0xe6dfcf, fh: 4.5, h: 10, exact: true, terminal: true, front: 340 })
 add('house-of-government', 'stalinist', inside(outline(feat('way', 152809510))), { col: 0xdcc7a0, fh: 3.4, front: 150, h: 34 })
 add('mugham-center', 'modern', inside(outline(feat('way', 152191003))), { col: 0xf1eee6 })
 add('heydar-aliyev-palace', 'fins', inside(outline(feat('way', 211468839))), { col: 0xeee8dc })

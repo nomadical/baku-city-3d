@@ -477,6 +477,34 @@ function stadium(s, proj, facade, parts) {
 	parts.push(paint(place(new THREE.BoxGeometry(0.4, 0.45, 68), f.c[0], 0.28, f.c[1], ry), 0xf2f2f2)) // halfway line
 }
 
+// ---------- Baku Sea Terminal (Dəniz Vağzalı, 1960s), from photos: a cream two-storey hall under a deep flat
+// roof slab that overhangs it on every side, its fascia angled at the ends, carried along both long sides by
+// a row of tapered piers standing clear of the glazed wall
+function terminalParts(s, P, H, parts) {
+	const f = frame(P), ry = -Math.atan2(f.u[1], f.u[0]), CREAM = 0xe3dccb, OV = 4.5, R0 = H + 1.2, RT = 2.2
+	// the roof slab and its fascia band (a touch lighter), the ends cut back like the photos' angled corners
+	parts.push(paint(place(new THREE.BoxGeometry(f.L * 2 + OV * 2, RT, f.W * 2 + OV * 2), f.c[0], R0 + RT / 2, f.c[1], ry), CREAM))
+	parts.push(paint(place(new THREE.BoxGeometry(f.L * 2 + OV * 2 + 0.3, 0.5, f.W * 2 + OV * 2 + 0.3), f.c[0], R0 + 0.25, f.c[1], ry), 0xcfc7b4))
+	// a band of wall between the hall's roof and the slab
+	parts.push(paint(place(new THREE.BoxGeometry(f.L * 2, R0 - H, f.W * 2), f.c[0], H + (R0 - H) / 2, f.c[1], ry), 0xd8d0bd))
+	// tapered piers every ~7 m along both long sides, out under the eaves
+	const n = Math.max(3, Math.round(f.L * 2 / 7))
+	for (let i = 0; i <= n; i++) {
+		const l = -f.L + 2 * f.L * i / n
+		for (const w of [f.W + OV * 0.55, -(f.W + OV * 0.55)]) {
+			const [x, z] = at(f, l, w)
+			const g = new THREE.CylinderGeometry(0.75, 0.4, R0, 4, 1); g.rotateY(Math.PI / 4); g.scale(1, 1, 0.6)
+			parts.push(paint(place(g, x, R0 / 2, z, ry), CREAM))
+		}
+	}
+	// the steps up to the forecourt, along the city side
+	const fr = front(f, s.front ?? 0)
+	for (let k = 0; k < 3; k++) {
+		const d = fr.depth + OV + 1 + k * 0.6, [x, z] = [f.c[0] + fr.n[0] * d, f.c[1] + fr.n[1] * d]
+		parts.push(paint(place(new THREE.BoxGeometry(fr.half * 1.6, 0.6 - k * 0.2, 0.6), x, (0.6 - k * 0.2) / 2, z, -Math.atan2(fr.t[1], fr.t[0])), 0xbdb5a3))
+	}
+}
+
 // ---------- the Ritz-Carlton (ex-Trump Tower, 2015), from photos: a slab whose broad faces are a tall
 // pointed arch, the walls curving in from low down to meet at the top; bronze floor bands with glass
 // ribbons between them; a canopy over the entrance. The footprint's frame gives the slab's width and depth.
@@ -555,6 +583,7 @@ export function buildSightDetail(doc, proj, uNight, stoneMat) {
 			if (s.style === 'gothic') gothicParts(s, P, b.h, parts)
 			if (s.style === 'stalinist') stalinistParts(s, P, b.h, parts)
 			if (s.style === 'venetian') venetianParts(s, P, b.h, parts)
+			if (s.terminal) terminalParts(s, P, b.h, parts)
 		}
 		// the Academy's nine-storey core rises from the wings' roofs
 		if (s.style === 'academy' && s.core) { extrude(s.core, null, s.coreH, s.h, proj, s.col, st, s.fh, facades); academyParts(s, proj, parts) }
