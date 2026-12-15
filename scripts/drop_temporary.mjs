@@ -14,6 +14,7 @@
 // footprints) carry the Baku City Circuit's temporary F1 pit garages and stands, traced from imagery
 // taken during a race. The square is open the rest of the year.
 import fs from 'node:fs'
+import { orientedBox } from '../src/footprint.mjs'
 
 const CLEAR = [
 	{ name: 'Freedom Square (F1 pit lane)', ring: [[49.8511, 40.372949], [49.854549, 40.374121], [49.855554, 40.37238], [49.852106, 40.371208]] },
@@ -133,6 +134,18 @@ for (const b of osm.buildings) for (const f of HEIGHT) {
 	if (f.h && b.h !== f.h) { b.h = f.h; fixed++ }
 	if (f.g && !b.g) { b.g = 1; fixed++ }
 }
+// untagged (class 0) low buildings that are long, or long and thin, are not flats: on Esri imagery they are
+// rows of shops and garages along roads, market stalls, depot and warehouse sheds. Class 3 (industrial:
+// a few scattered windows) instead of the apartment facade. Two-storey housing blocks (~60 x 12 m) stay.
+let sheds = 0
+for (const b of osm.buildings) {
+	if (b.k !== 0 || b.h > 8 || b.g) continue
+	const box = orientedBox(b.r.slice(0, -1).map(m))
+	if (!box) continue
+	const L = box.hl * 2, W = box.hs * 2
+	if (L >= 80 || (L >= 40 && L / W >= 7)) { b.k = 3; sheds++ }
+}
+console.log('long low untagged buildings made sheds (class 3):', sheds)
 fs.writeFileSync(osmPath, JSON.stringify(osm))
 console.log('OSM buildings dropped:', n0 - osm.buildings.length, '· buildings fixed:', fixed)
 
