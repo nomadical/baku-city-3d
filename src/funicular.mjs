@@ -5,7 +5,7 @@
 // Sunday 10:00-13:00 and 14:00-20:00 (funicular.az); out of hours the cars wait at the stations.
 import * as THREE from 'three'
 import { terrainMode } from './terrain.mjs?v=6'
-import { bakuSeconds } from './metroSim.mjs?v=5'
+import { bakuSeconds } from './metroSim.mjs?v=6'
 
 const HEADWAY = 600, TRIP = 240, HOURS = [[10, 13], [14, 20]]
 

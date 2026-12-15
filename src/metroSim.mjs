@@ -48,7 +48,7 @@ export function buildMetro(doc) {
 	return { patterns }
 }
 
-function pointAt(p, d) {
+export function pointAt(p, d) {
 	const { pts, cum } = p
 	let lo = 0, hi = cum.length - 1
 	while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= d) lo = m; else hi = m }

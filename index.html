@@ -144,6 +144,7 @@
 				<li>Weather: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0)</li>
 				<li>Maiden Tower model: <a href="https://github.com/nasraddinzade/maiden-tower-simulator" target="_blank" rel="noopener">Ramin Nəsrəddinzadə</a></li>
 				<li>Old railway station: <a href="https://sketchfab.com/3d-models/baku-sabunchi-surakhani-railway-station-669ed1acd9554f07a4ceb5aa41c46523" target="_blank" rel="noopener">Karpulya</a> (CC BY 4.0)</li>
+				<li>Metro trains (81-717/714): <a href="https://sketchfab.com/3d-models/81-717-numbered-81-717-c89b6fd4794e4e319e40025b7e579928" target="_blank" rel="noopener">gildermanvladimir089</a> (CC BY 4.0)</li>
 				<li>Metro car interior: <a href="https://sketchfab.com/3d-models/baku-metro-wagon-blender-cycles-47f31fe192d74c9fa48dc8cc7cdb9d26" target="_blank" rel="noopener">ruzgvr96</a> (CC BY 4.0)</li>
 				<li>Baku State Circus: <a href="https://3dwarehouse.sketchup.com/model/61628569261d092e9c3aa586bd5727ed" target="_blank" rel="noopener">Optimus</a> (3D Warehouse)</li>
 				<li>JW Marriott Absheron: <a href="https://3dwarehouse.sketchup.com/model/eb011468bcc03beccdd1e08b2b03eec" target="_blank" rel="noopener">Tural C.</a> (3D Warehouse)</li>
@@ -284,7 +285,8 @@
 		import earcut from 'https://esm.sh/earcut@2.2.4'
 		import { buildGbaTiles, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=11'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
-		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=5'
+		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=6'
+		import { createMetroCars } from './src/metroCars.mjs?v=5'
 		import { createCinematic } from './src/cinematic.mjs?v=11'
 		import { createMetroInterior } from './src/metroInterior.mjs?v=11'
 		import { createWalk } from './src/walk.mjs?v=7'
@@ -302,10 +304,10 @@
 		import { buildMonuments } from './src/monuments.mjs?v=6'
 		import { buildParkDetail } from './src/parkDetail.mjs?v=3'
 		import { buildBusModel } from './src/busModel.mjs?v=1'
-		import { bakuSeconds } from './src/metroSim.mjs?v=5'
+		import { bakuSeconds } from './src/metroSim.mjs?v=6'
 		import { buildStreetLights, buildFlameTowers, isFlameTower } from './src/nightLayers.mjs?v=9'
 		import { podiumTop } from './src/flamePodium.mjs?v=1'
-		import { buildFunicular } from './src/funicular.mjs?v=1'
+		import { buildFunicular } from './src/funicular.mjs?v=2'
 		import { buildMartyrsLane } from './src/martyrsLane.mjs?v=1'
 		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=61'
 		import { littleVenice, boulevardRail } from './src/boulevard.mjs?v=4'
@@ -1111,6 +1113,9 @@
 		trains.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
 		trains.count = 0
 		scene.add(trains)
+		// near the camera the markers fade out and the trains are drawn as their 81-717/714 cars
+		const metroCars = createMetroCars(new URL('./data/models/metro_81717.glb?v=1', location.href))
+		scene.add(metroCars.group)
 
 		// long-exposure light trails behind every vehicle, cut from its own route geometry
 		const trails = createTrails(proj)
@@ -1514,6 +1519,7 @@
 			trains.instanceMatrix.needsUpdate = true
 			if (trains.instanceColor) trains.instanceColor.needsUpdate = true
 			elTrains.textContent = nt
+			metroCars.update(tl, proj, ground, camera.position, cine.riding?.id ?? (cine.mode === 'follow' && cine.target?.kind === 'metro' ? cine.target.id : null))
 
 			funicular?.update(date)
 			const rl = trainsAt(railNet, date)
@@ -1568,7 +1574,6 @@
 			uTime.value = now / 1000
 			// lights follow the virtual clock the buses obey; in time-lapse they run at real speed instead of flickering
 			uSig.value = speed === 1 ? (virtual / 1000) % SIG_CYCLE : (uSig.value + dtSec) % SIG_CYCLE
-			trainFade.value = cine.mode === 'ride' || (cine.mode === 'follow' && cine.target && cine.target.kind === 'metro') ? 0 : 1
 			landmarks.update()
 			fountains.update(uNight.value); monuments.update(uNight.value)
 			if (groundLod) groundLod.update(camera.position)
@@ -1598,7 +1603,7 @@
 			interior.resize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { interior, monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { interior, metroCars, monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>
