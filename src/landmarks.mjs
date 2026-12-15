@@ -989,7 +989,7 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 			for (let i = 0; i < whQueue.length; i++) { const q = whQueue[i], d = (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2; if (d < bd) { bd = d; best = i } }
 			const { w, holder } = whQueue.splice(best, 1)[0]
 			whBusy++
-			loadGLB(new URL(`../${w.file}?v=1`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); terrainMode(holder, 'off'); copyBlocks(w, m) } }).finally(() => whBusy--)
+			loadGLB(new URL(`../${w.file}?v=2`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); terrainMode(holder, 'off'); copyBlocks(w, m) } }).finally(() => whBusy--)
 		}
 	}
 	if (doc.flamePodium && ground) group.add(flamePodium(doc.flamePodium, proj, uNight, ground))

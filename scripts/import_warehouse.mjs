@@ -57,6 +57,9 @@ for (const s of spec) {
 	const b0 = getBounds(scene), area = (b0.max[0] - b0.min[0]) * (b0.max[2] - b0.min[2])
 	let plates = 0
 	for (const node of root.listNodes()) if (node.getMesh() && isPlate(node, area)) { node.getMesh().dispose(); node.dispose(); plates++ }
+	// and every other piece textured with Google Earth imagery (SketchUp names its material "Google Earth
+	// Snapshot"): ground patches and kerbs the plate test misses. Google's imagery is not the author's to license.
+	for (const mesh of root.listMeshes()) for (const p of mesh.listPrimitives()) if (/^Google Earth Snapshot/i.test(p.getMaterial()?.getName() ?? '')) { p.dispose(); plates++ }
 	// `turn` (radians about +y): the author's placement drifts a few degrees on some models; with `at` moved
 	// to match (see the spec's maker) the model is turned about its own origin here
 	if (s.turn) {
