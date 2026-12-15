@@ -355,6 +355,7 @@
 		const BATCH = !new URLSearchParams(location.search).has('nobatch') // ?nobatch: one draw per tile, for comparison
 		import { makePalette } from './src/palette.mjs?v=5'
 		import { buildRailPlatforms } from './src/railPlatforms.mjs?v=1'
+		import { buildOilTanks } from './src/oilTanks.mjs?v=4'
 		import { buildTerrainLod } from './src/terrainLod.mjs?v=2'
 		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=17'
 		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=3'
@@ -579,11 +580,11 @@
 		const monumentsReq = fetch('./data/monuments.json?v=6').then(r => r.ok ? r.json() : {}).catch(() => ({}))
 		const terrainReq = loadTerrain(new URLSearchParams(location.search).has('flat') ? null : './data/terrain') // ?flat: the old flat city, for comparison
 		// the GBA houses: downloaded, parsed and built into tiles by a worker (gbaWorker.mjs), started now
-		const GBA_URL = new URL('./data/buildings_gba.json?v=9', location.href).href
+		const GBA_URL = new URL('./data/buildings_gba.json?v=11', location.href).href
 		let gbaWorker = null
 		try { gbaWorker = new Worker(new URL('./src/gbaWorker.mjs?v=8', location.href), { type: 'module' }); gbaWorker.postMessage({ fetch: GBA_URL }) } catch (e) { gbaWorker = null }
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, treesBuf] = await Promise.all([
-			fetch('./data/buildings.json?v=21').then(r => r.json()),
+			fetch('./data/buildings.json?v=23').then(r => r.json()),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
 			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
 				.catch(() => fetch('./data/bus_routes_osm.json').then(r => r.ok ? r.json() : { routes: [] }))
@@ -929,6 +930,8 @@
 			scene.add(isl)
 		}
 
+		// oil tanks of the Black City and the refinery (traced on imagery: oilTanks.mjs); loaded on their own
+		fetch('./data/oil_tanks.json?v=2').then(r => r.ok ? r.json() : null).then(d => { if (d) scene.add(buildOilTanks(d, proj)) }).catch(() => {})
 		// piers and breakwaters: concrete decks 1.4 m above the water (buildings on piers stand on them)
 		{
 			const geos = []

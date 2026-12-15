@@ -35,6 +35,7 @@ node scripts/south_strip.mjs raw/baku.osm.pbf raw/osm_detail_south.json
 node scripts/build_detail.mjs raw/osm_detail_south.json raw/south_buildings.json raw/south_green.json raw/gba_baku.json raw/south_gba.json
 node scripts/drop_temporary.mjs raw/south_buildings.json raw/south_gba.json
 node scripts/merge_south.mjs raw/south_buildings.json raw/south_green.json raw/south_gba.json
+node scripts/build_oil_tanks.mjs # the Black City's tanks, refinery units and sheds, traced on imagery
 # fountains (basins and points)
 osmium tags-filter raw/city.osm.pbf nwr/amenity=fountain -o raw/fountains.osm.pbf --overwrite
 osmium export raw/fountains.osm.pbf -f geojson -a type,id -o raw/fountains.geojson --overwrite
