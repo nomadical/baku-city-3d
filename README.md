@@ -113,3 +113,7 @@ three.js, SunCalc and earcut load from CDNs.
 - Built with [three.js](https://threejs.org), [SunCalc](https://github.com/mourner/suncalc) and [earcut](https://github.com/mapbox/earcut). Inspired by [Mini Tokyo 3D](https://github.com/nagix/mini-tokyo-3d).
 
 Code: MIT. Data: ODbL; data derived from GlobalBuildingAtlas (building heights in `data/buildings.json`, all of `data/buildings_gba.json`) is also under CC BY-NC 4.0, so non-commercial use only.
+
+---
+
+Made by [Alex Zeynalov](https://nomadic.al/). More about this project: [nomadic.al/projects/baku-city-3d](https://nomadic.al/projects/baku-city-3d/).
