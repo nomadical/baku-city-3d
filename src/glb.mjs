@@ -7,12 +7,15 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 export const loadGLB = url => new Promise(res => loader.load(String(url), g => res(g.scene), undefined, e => { console.warn('model failed', String(url), e); res(null) }))
 
-// opaque, shadow-casting: Sketchfab exports often mark whole materials as blended, which sorts badly in a city
+// opaque, shadow-casting, sky reflection damped: Sketchfab exports often mark whole materials as blended, which sorts badly in a city
 export function solidify(obj) {
 	obj.traverse(o => {
 		if (!o.isMesh) return
 		o.castShadow = o.receiveShadow = true
-		for (const m of [].concat(o.material)) { if (m.transparent && (m.opacity ?? 1) > 0.95) { m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true } }
+		for (const m of [].concat(o.material)) {
+			if (m.transparent && (m.opacity ?? 1) > 0.95) { m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true }
+			m.envMapIntensity = 0.35 // as the city's own facades: the bright day sky at full strength washes a model out white
+		}
 	})
 	return obj
 }

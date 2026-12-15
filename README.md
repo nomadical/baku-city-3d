@@ -39,6 +39,17 @@ three.js, SunCalc and earcut load from CDNs.
 - Maiden Tower geometry from Ramin Nəsrəddinzadə's [Maiden Tower simulator](https://github.com/nasraddinzade/maiden-tower-simulator): code Apache-2.0, data CC BY 4.0.
 - Old railway station on 28 May square: ["Baku-Sabunchi-Surakhani Railway Station"](https://sketchfab.com/3d-models/baku-sabunchi-surakhani-railway-station-669ed1acd9554f07a4ceb5aa41c46523) by Karpulya, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); materials converted, compressed.
 - Metro car interior: ["Baku metro wagon blender cycles"](https://sketchfab.com/3d-models/baku-metro-wagon-blender-cycles-47f31fe192d74c9fa48dc8cc7cdb9d26) by ruzgvr96, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); simplified, compressed, window panes and outer box hidden.
+- Buildings from [SketchUp 3D Warehouse](https://3dwarehouse.sketchup.com/), used under its [General Model License](https://3dwarehouse.sketchup.com/tos), geolocated by their authors; ground plates (old Google Earth snapshots) removed, compressed by `scripts/import_warehouse.mjs`:
+  - Baku State Circus: [model](https://3dwarehouse.sketchup.com/model/61628569261d092e9c3aa586bd5727ed) by Optimus
+  - JW Marriott Absheron: [model](https://3dwarehouse.sketchup.com/model/eb011468bcc03beccdd1e08b2b03eec) by Tural C.
+  - Baku Business Centre: [model](https://3dwarehouse.sketchup.com/model/d79a1d0f7fad628c3b57208c4baa6192) by Tural C.
+  - ISR Plaza: [model](https://3dwarehouse.sketchup.com/model/10be70c04927ec5f678d1c31d6fc8b20) by Tural C.
+  - Kapital Bank: [model](https://3dwarehouse.sketchup.com/model/e5897266b193c0a7678d1c31d6fc8b20) by Tural C.
+  - 28 May metro station: [model](https://3dwarehouse.sketchup.com/model/b345e901084a729d02961446ff0cd83) by Tural C.
+  - Hajibeyov Baku Music Academy: [model](https://3dwarehouse.sketchup.com/model/6dee648e05bcb68d2a3a2d6c0c07d411) by Teymur H.
+  - Azerbaijan State Opera and Ballet Theatre: [model](https://3dwarehouse.sketchup.com/model/2b0438c7e518475a28d9312cf8e19ede) by Teymur H.
+  - State Property Committee: [model](https://3dwarehouse.sketchup.com/model/3d257bb40f9c684c28d9312cf8e19ede) by Teymur H.
+  - Turkish Martyrs' Mosque: [model](https://3dwarehouse.sketchup.com/model/b259de9846dc5af46f1a3a6335ac330b) by Alili Ramiz
 - Built with [three.js](https://threejs.org), [SunCalc](https://github.com/mourner/suncalc) and [earcut](https://github.com/mapbox/earcut). Inspired by [Mini Tokyo 3D](https://github.com/nagix/mini-tokyo-3d).
 
 Code: MIT. Data: ODbL; data derived from GlobalBuildingAtlas (building heights in `data/buildings.json`, all of `data/buildings_gba.json`) is also under CC BY-NC 4.0, so non-commercial use only.

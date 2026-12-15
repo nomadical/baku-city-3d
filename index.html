@@ -145,6 +145,16 @@
 				<li>Maiden Tower model: <a href="https://github.com/nasraddinzade/maiden-tower-simulator" target="_blank" rel="noopener">Ramin Nəsrəddinzadə</a></li>
 				<li>Old railway station: <a href="https://sketchfab.com/3d-models/baku-sabunchi-surakhani-railway-station-669ed1acd9554f07a4ceb5aa41c46523" target="_blank" rel="noopener">Karpulya</a> (CC BY 4.0)</li>
 				<li>Metro car interior: <a href="https://sketchfab.com/3d-models/baku-metro-wagon-blender-cycles-47f31fe192d74c9fa48dc8cc7cdb9d26" target="_blank" rel="noopener">ruzgvr96</a> (CC BY 4.0)</li>
+				<li>Baku State Circus: <a href="https://3dwarehouse.sketchup.com/model/61628569261d092e9c3aa586bd5727ed" target="_blank" rel="noopener">Optimus</a> (3D Warehouse)</li>
+				<li>JW Marriott Absheron: <a href="https://3dwarehouse.sketchup.com/model/eb011468bcc03beccdd1e08b2b03eec" target="_blank" rel="noopener">Tural C.</a> (3D Warehouse)</li>
+				<li>Baku Business Centre: <a href="https://3dwarehouse.sketchup.com/model/d79a1d0f7fad628c3b57208c4baa6192" target="_blank" rel="noopener">Tural C.</a> (3D Warehouse)</li>
+				<li>ISR Plaza: <a href="https://3dwarehouse.sketchup.com/model/10be70c04927ec5f678d1c31d6fc8b20" target="_blank" rel="noopener">Tural C.</a> (3D Warehouse)</li>
+				<li>Kapital Bank: <a href="https://3dwarehouse.sketchup.com/model/e5897266b193c0a7678d1c31d6fc8b20" target="_blank" rel="noopener">Tural C.</a> (3D Warehouse)</li>
+				<li>28 May metro station: <a href="https://3dwarehouse.sketchup.com/model/b345e901084a729d02961446ff0cd83" target="_blank" rel="noopener">Tural C.</a> (3D Warehouse)</li>
+				<li>Hajibeyov Baku Music Academy: <a href="https://3dwarehouse.sketchup.com/model/6dee648e05bcb68d2a3a2d6c0c07d411" target="_blank" rel="noopener">Teymur H.</a> (3D Warehouse)</li>
+				<li>Azerbaijan State Opera and Ballet Theatre: <a href="https://3dwarehouse.sketchup.com/model/2b0438c7e518475a28d9312cf8e19ede" target="_blank" rel="noopener">Teymur H.</a> (3D Warehouse)</li>
+				<li>State Property Committee: <a href="https://3dwarehouse.sketchup.com/model/3d257bb40f9c684c28d9312cf8e19ede" target="_blank" rel="noopener">Teymur H.</a> (3D Warehouse)</li>
+				<li>Turkish Martyrs&#x27; Mosque: <a href="https://3dwarehouse.sketchup.com/model/b259de9846dc5af46f1a3a6335ac330b" target="_blank" rel="noopener">Alili Ramiz</a> (3D Warehouse)</li>
 			</ul>
 		</div>
 	</div>
@@ -276,7 +286,7 @@
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=5'
 		import { createCinematic } from './src/cinematic.mjs?v=11'
-		import { createMetroInterior } from './src/metroInterior.mjs?v=10'
+		import { createMetroInterior } from './src/metroInterior.mjs?v=11'
 		import { createWalk } from './src/walk.mjs?v=7'
 		import { createNav } from './src/nav.mjs?v=1'
 		import { buildGreen, buildTrees, decodeTrees, canopyTest, treeLodGeometry } from './src/groundLayers.mjs?v=8'
@@ -289,7 +299,7 @@
 		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=3'
 		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=2'
 		import { buildFountains } from './src/fountains.mjs?v=4'
-		import { buildMonuments } from './src/monuments.mjs?v=5'
+		import { buildMonuments } from './src/monuments.mjs?v=6'
 		import { buildParkDetail } from './src/parkDetail.mjs?v=3'
 		import { buildBusModel } from './src/busModel.mjs?v=1'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
@@ -297,12 +307,12 @@
 		import { podiumTop } from './src/flamePodium.mjs?v=1'
 		import { buildFunicular } from './src/funicular.mjs?v=1'
 		import { buildMartyrsLane } from './src/martyrsLane.mjs?v=1'
-		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=59'
+		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=61'
 		import { littleVenice, boulevardRail } from './src/boulevard.mjs?v=4'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=19'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=4'
-		import { detailGround, detailGrass, detailSea, FACADE_DAY, buildRoofClutter, NOISE } from './src/surfaceDetail.mjs?v=16'
+		import { detailGround, detailGrass, detailSea, FACADE_DAY, NOISE } from './src/surfaceDetail.mjs?v=17'
 		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=17'
 		import { buildTunnelPortals } from './src/tunnels.mjs?v=3'
 		import { junctionAsphalt } from './src/gores.mjs?v=4'
@@ -510,7 +520,7 @@
 		let gbaWorker = null
 		try { gbaWorker = new Worker(new URL('./src/gbaWorker.mjs?v=4', location.href), { type: 'module' }); gbaWorker.postMessage({ fetch: GBA_URL }) } catch (e) { gbaWorker = null }
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, treesBuf] = await Promise.all([
-			fetch('./data/buildings.json?v=11').then(r => r.json()),
+			fetch('./data/buildings.json?v=12').then(r => r.json()),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
 			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
 				.catch(() => fetch('./data/bus_routes_osm.json').then(r => r.ok ? r.json() : { routes: [] }))
@@ -519,7 +529,7 @@
 			fetch('./data/metro.json').then(r => r.json()),
 			fetch('./data/roads.json?v=7').then(r => r.json()),
 			fetch('./data/green.json?v=2').then(r => r.json()),
-			fetch('./data/landmarks.json?v=21').then(r => r.json()),
+			fetch('./data/landmarks.json?v=21').then(r => r.json()).then(d => fetch('./data/warehouse.json?v=1').then(r => r.json()).then(w => ({ ...d, warehouse: w.models }))),
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
 			fetch('./data/city_detail.json?v=9').then(r => r.ok ? r.json() : {}).catch(() => ({})),
@@ -698,6 +708,8 @@
 		// Old City walls, mosque domes and minarets, Carpet Museum, boats in the bay (simulated)
 		// mosques with their own model (landmarks) lose the generic dome and minaret
 		if (detailDoc.mosques) detailDoc.mosques = detailDoc.mosques.filter(p => !isLandmark({ r: [p, p] }))
+		// sights replaced by a downloaded model (the Opera) lose their drawn facade
+		if (detailDoc.sights) detailDoc.sights = detailDoc.sights.filter(s => !s.b?.length || !isLandmark({ r: s.b[0].r }))
 		const detail = buildCityDetail(detailDoc, buildingsDoc.buildings, proj, uNight, BAY_LOOPS)
 		baseFromFootprints(detail.group, ground, fpIndex, 4)
 		detail.rebase(ground) // the Old City wall: one level base per piece
@@ -802,14 +814,6 @@
 		const fountains = buildFountains(await fetch('./data/fountains.json?v=5').then(r => r.ok ? r.json() : {}).catch(() => ({})), proj,
 			{ exclude: (detailDoc.sights || []).filter(s => s.style === 'fountains').map(s => s.ring) })
 		scene.add(fountains.group)
-		// rooftop clutter (stair housings, vents); landmark models keep clean roofs
-		// none on buildings replaced by models (glass pyramids, Carpet Museum, sights) or under a mosque's dome
-		const mosquePts = detailDoc.mosques || []
-		const ringHas = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c } return c }
-		const underMosque = b => mosquePts.some(([lon, lat]) => Math.abs(lon - b.r[0][0]) < 0.002 && Math.abs(lat - b.r[0][1]) < 0.002 && ringHas(b.r, lon, lat))
-		const roofs = buildRoofClutter(buildingsDoc.buildings, proj, b => isFlameTower(b) || isLandmark(b) || isDetail(b) || b.pitch || underMosque(b))
-		terrainMode(roofs.group, 'off') // already on their building's base
-		scene.add(roofs.group)
 		scene.add(parkTrees.group)
 
 		// --- water: Caspian + Baku Bay + salt lakes, from OSM coastline ---

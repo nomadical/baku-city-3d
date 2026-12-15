@@ -55,6 +55,9 @@ const HEIGHT = [
 	// w307000322: untagged 381 m L-shaped outline; on Esri imagery the podium of a shopping
 	// complex (glass dome, pyramid and atrium skylights), not flats: k 3 for mostly blank cladding (the commercial class draws a full window grid)
 	{ name: 'shopping podium (w307000322)', at: [49.853932, 40.414373], n: 33, k: 3 },
+	// w188605208: the railway station's one-storey concourse hall behind the old station (flat roof with
+	// skylights on imagery); untagged class gave it flats' windows at 3.2 m: a tall plain hall
+	{ name: 'railway station concourse (w188605208)', at: [49.84967, 40.38082], n: 9, h: 8, k: 3 },
 	// SOCAR Tower annex (w357399623): the 6-storey podium at the tower's foot is a glass building; g marks it
 	// for the curtain-wall facade (otherwise only towers of 45 m and more get one)
 	{ name: 'SOCAR Tower annex', at: [49.883219, 40.4057], n: 24, g: 1 },

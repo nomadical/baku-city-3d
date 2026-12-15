@@ -11,7 +11,7 @@ import { conventionCenter } from './conventionCenter.mjs?v=3'
 import { heydarMosque } from './heydarMosque.mjs?v=2'
 import { tazaPir, jumaMosque, bibiHeybat } from './mosques.mjs?v=1'
 import { gymnasticsArena } from './arenas.mjs?v=1'
-import { loadGLB, solidify, placeModel } from './glb.mjs?v=1'
+import { loadGLB, solidify, placeModel } from './glb.mjs?v=2'
 import { flagSquare, FLAG_BASE } from './flagSquare.mjs?v=4'
 import { hilton, parkBulvar } from './boulevard.mjs?v=4'
 
@@ -32,7 +32,7 @@ const ringCentroid = r => {
 
 // buildings whose generic extrusion is replaced by a landmark model
 export function makeLandmarkFilter(doc) {
-	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent, doc.maidenTower, doc.socarTower, doc.bahramovStadium, doc.ganjlikMall, doc.denizMall, doc.conventionCenter, doc.hilton, doc.parkBulvar, doc.tazaPir, doc.jumaMosque, doc.bibiHeybat, doc.gymnasticsArena, doc.oldStation, doc.heydarMosque && doc.heydarMosque, doc.heydarMosque && { ring: doc.heydarMosque.dome }, doc.flagSquare, doc.flamePodium, doc.flamePodium && { ring: doc.flamePodium.north }, ...(doc.portBaku || [])].filter(Boolean).map(x => x.ring)
+	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent, doc.maidenTower, doc.socarTower, doc.bahramovStadium, doc.ganjlikMall, doc.denizMall, doc.conventionCenter, doc.hilton, doc.parkBulvar, doc.tazaPir, doc.jumaMosque, doc.bibiHeybat, doc.gymnasticsArena, doc.oldStation, ...(doc.warehouse || []), doc.heydarMosque && doc.heydarMosque, doc.heydarMosque && { ring: doc.heydarMosque.dome }, doc.flagSquare, doc.flamePodium, doc.flamePodium && { ring: doc.flamePodium.north }, ...(doc.portBaku || [])].filter(Boolean).map(x => x.ring)
 	// the residence comb is matched by its exact outline: the mall interlocking with it has its centroid inside
 	const res = doc.portBakuResidence && doc.portBakuResidence.ring
 	const isRes = b => res && b.r.length === res.length && b.r[0][0] === res[0][0] && b.r[0][1] === res[0][1]
@@ -892,6 +892,13 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 		const s = doc.oldStation, holder = new THREE.Group(), [x, z] = proj(...s.at)
 		holder.position.set(x, 0, z)
 		loadGLB(new URL('../data/models/old_station.glb?v=1', import.meta.url)).then(m => { if (m) { placeModel(holder, solidify(m), s); terrainMode(holder, 'off') } })
+		group.add(holder)
+	}
+	// 3D Warehouse models: georeferenced (origin at their lon/lat, north -Z, metres), base already at y = 0
+	for (const w of doc.warehouse || []) {
+		const holder = new THREE.Group(), [x, z] = proj(...w.at)
+		holder.position.set(x, 0, z)
+		loadGLB(new URL(`../${w.file}?v=1`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); terrainMode(holder, 'off') } })
 		group.add(holder)
 	}
 	if (doc.flamePodium && ground) group.add(flamePodium(doc.flamePodium, proj, uNight, ground))

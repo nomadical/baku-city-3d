@@ -1,5 +1,5 @@
 // Surface detail without texture files: shader patches (world-space procedural noise) for the
-// ground, parks, roads and sea, daytime facades for the merged building mesh, and rooftop clutter.
+// ground, parks, roads and sea, daytime facades for the merged building mesh.
 import * as THREE from 'three'
 import { orientedBox } from './footprint.mjs?v=1'
 
@@ -225,58 +225,3 @@ export const FACADE_DAY = `
 	}
 `
 
-// rooftop clutter: a stair/lift housing over each stairwell section along the roof's spine, square to the
-// building (its oriented bounding box) and clear of the parapet. skip(b): no clutter at all (modelled buildings, mosques, pitched roofs)
-export function buildRoofClutter(buildings, proj, skip = () => false) {
-	let seed = 7
-	const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-	const inside = ([x, z], P) => {
-		let s = false
-		for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
-			const [xi, zi] = P[i], [xj, zj] = P[j]
-			if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) s = !s
-		}
-		return s
-	}
-	const housings = []
-	for (const b of buildings) {
-		if (b.h < 9 || b.mh || b.g || skip(b)) continue // glass buildings: plant hidden behind their curtain walls
-		const P = b.topP || b.r.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
-		const box = orientedBox(P)
-		if (!box || box.hs < 4.5 || box.hl < 5) continue
-		const y = b.h + (b.base || 0), rot = Math.atan2(-box.uz, box.ux)
-		const at = (a, c) => [box.cx + box.ux * a + box.vx * c, box.cz + box.uz * a + box.vz * c]
-		// clear of the parapet: every corner (1 m margin) on the roof
-		const fits = (a, c, hw, hd) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([i, j]) => inside(at(a + i * (hw + 1), c + j * (hd + 1)), P))
-		// one stairwell section per ~26 m of block; towers (short both ways) get one lift housing
-		const sections = Math.max(1, Math.round(box.hl * 2 / 26))
-		for (let k = 0; k < sections; k++) {
-			const a = -box.hl + (k + 0.5) * box.hl * 2 / sections + (rnd() - 0.5) * 2
-			const hw = 1.6 + rnd() * 0.5, hd = 2 + rnd() * 0.6
-			if (!fits(a, 0, hw, hd)) continue
-			const [x, z] = at(a, 0)
-			housings.push({ x, z, y, w: hw * 2, d: hd * 2, h: 2.6 + rnd() * 0.6, rot, t: rnd() })
-		}
-	}
-	const group = new THREE.Group()
-	const dummy = new THREE.Object3D(), col = new THREE.Color()
-	// walls full colour, the roof slab darker (tarred), so a housing reads as a box on the roof from above
-	const shaded = (geo, top) => {
-		const n = geo.attributes.position.count, c = new Float32Array(n * 3), nr = geo.attributes.normal
-		for (let i = 0; i < n; i++) { const v = nr.getY(i) > 0.5 ? top : 1; c[i * 3] = c[i * 3 + 1] = c[i * 3 + 2] = v }
-		geo.setAttribute('color', new THREE.BufferAttribute(c, 3))
-		return geo
-	}
-	const make = (list, geo, colour) => {
-		const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: true }), list.length)
-		list.forEach((o, i) => {
-			dummy.position.set(o.x, o.y, o.z); dummy.scale.set(o.w, o.h, o.d); dummy.rotation.set(0, o.rot, 0); dummy.updateMatrix()
-			mesh.setMatrixAt(i, dummy.matrix); mesh.setColorAt(i, colour(col, o.t))
-		})
-		mesh.castShadow = true; mesh.receiveShadow = true
-		group.add(mesh)
-	}
-	// plastered housings, a little darker than the roofs round them (pale boxes read as floating from above)
-	make(housings, shaded(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), 0.55), (c, t) => c.setRGB(0.075 + 0.03 * t, 0.07 + 0.026 * t, 0.062 + 0.02 * t))
-	return { group, count: housings.length }
-}
