@@ -193,12 +193,7 @@ const out = {
 	// minaret (about 22 m) off the hall's north-east corner (photos; placed on the aerial imagery)
 	jumaMosque: { ring: outer(pick('way', 299418024, 'MultiPolygon')), hallH: 9, domeR: 3.3, portal: 8, front: [49.835517, 40.365187],
 		minaretAt: [49.835817, 40.365496], minaret: 22 },
-	// Bibi-Heybat Mosque: OSM has only a point (n2947442051); hall, domes and minarets traced on the Esri aerial
-	// imagery (reference only), heights scaled on the Commons photos
-	bibiHeybat: { ring: [[49.820198, 40.308951], [49.820461, 40.308914], [49.820345, 40.30843], [49.820082, 40.308467], [49.820198, 40.308951]],
-		hallH: 13, portal: 18, front: [49.820666, 40.308635],
-		domes: [[49.820275, 40.308816, 6, 26], [49.820243, 40.308684, 7, 28], [49.820214, 40.308563, 5, 23]],
-		minarets: [[49.820486, 40.308928, 45], [49.820362, 40.308411, 36]] },
+	// (Bibi-Heybat Mosque: Teymur H.'s 3D Warehouse model now, data/warehouse.json; the drawn one is in src/mosques.mjs)
 	crescent: (() => { const f = pick('way', 901738189, 'MultiPolygon'); return { ring: outer(f), at: centroid(outer(f)), h: +f.properties.height || 166 } })(),
 }
 fs.writeFileSync(outPath, JSON.stringify(out))

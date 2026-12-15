@@ -106,6 +106,9 @@ three.js, SunCalc and earcut load from CDNs.
   - School No. 141: [model](https://3dwarehouse.sketchup.com/model/f550d5122d1554c7e6098c2979f51258) by Optimus
   - Office building: [model](https://3dwarehouse.sketchup.com/model/ua1d8d1e7-dab1-46c1-8edf-bffe8d2b4f69) by Fuad K.
   - Baku International Bus Terminal: [model](https://3dwarehouse.sketchup.com/model/df81db47-c142-4e8b-a623-7346e83302e4) by Ismayil Z. (not geolocated by its author: placed on its OSM outline by best overlap, its forecourt and approach roads cut off)
+  - Bibi-Heybat Mosque: [model](https://3dwarehouse.sketchup.com/model/35efd423bc02993628d9312cf8e19ede) by Teymur H. (in place of the one drawn from photos)
+  - Hajinski House: [model](https://3dwarehouse.sketchup.com/model/f0fec575-3ee4-47a4-93be-6fcecc17fd97) by Isayeva Naida (not geolocated by its author: scaled to life size, the model is six times too big, and placed on its OSM outline)
+  - Murad Hotel: [model](https://3dwarehouse.sketchup.com/model/u3f41b8cd-1150-4ddd-a967-cc186c0a62e8) by Shaig Agayev
   - Copies of the two five-storey block models (House 2, House 3) also stand on 50 other blocks of the same outline (`scripts/reuse_blocks.mjs`)
 - Built with [three.js](https://threejs.org), [SunCalc](https://github.com/mourner/suncalc) and [earcut](https://github.com/mapbox/earcut). Inspired by [Mini Tokyo 3D](https://github.com/nagix/mini-tokyo-3d).
 

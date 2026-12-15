@@ -20,19 +20,21 @@ fs.rmSync(tmp, { recursive: true })
 
 const geom = ring => ring.map(([lon, lat]) => ({ lat, lon }))
 const mean = P => P.reduce((s, p) => s + p[1], 0) / P.length
-const elements = []
+// osmium exports a closed way twice, as a line and as an area: keyed by type and id, the area wins
+const byId = new Map()
 for (const l of lines) {
 	if (!l.trim()) continue
 	const f = JSON.parse(l.replace(/^\x1e/, '')), g = f.geometry, p = f.properties
 	const tags = Object.fromEntries(Object.entries(p).filter(([k]) => !k.startsWith('@')))
 	const type = p['@type'], id = p['@id']
-	if (g.type === 'Point') { if (g.coordinates[1] < EDGE) elements.push({ type: 'node', id, tags, lat: g.coordinates[1], lon: g.coordinates[0] }) ; continue }
-	if (g.type === 'LineString') { if (mean(g.coordinates) < EDGE) elements.push({ type: 'way', id, tags, geometry: geom(g.coordinates) }); continue }
+	if (g.type === 'Point') { if (g.coordinates[1] < EDGE) byId.set(`n${id}`, { type: 'node', id, tags, lat: g.coordinates[1], lon: g.coordinates[0] }); continue }
+	if (g.type === 'LineString') { if (mean(g.coordinates) < EDGE && !byId.has(`${type}${id}`)) byId.set(`${type}${id}`, { type: 'way', id, tags, geometry: geom(g.coordinates) }); continue }
 	const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []
 	if (!polys.length || mean(polys[0][0]) >= EDGE) continue
-	if (type === 'way' && polys.length === 1 && polys[0].length === 1) elements.push({ type: 'way', id, tags, geometry: geom(polys[0][0]) })
-	else elements.push({ type: 'relation', id, tags, members: polys.flatMap(P => P.map((r, i) => ({ type: 'way', role: i ? 'inner' : 'outer', geometry: geom(r) }))) })
+	if (type === 'way' && polys.length === 1 && polys[0].length === 1) byId.set(`${type}${id}`, { type: 'way', id, tags, geometry: geom(polys[0][0]) })
+	else byId.set(`${type}${id}`, { type: 'relation', id, tags, members: polys.flatMap(P => P.map((r, i) => ({ type: 'way', role: i ? 'inner' : 'outer', geometry: geom(r) }))) })
 }
+const elements = [...byId.values()]
 fs.writeFileSync(out, JSON.stringify({ elements }))
 const n = k => elements.filter(e => e.tags[k]).length
 console.log('south strip:', elements.length, 'features;', n('building'), 'buildings,', n('leisure') + n('landuse'), 'green,', n('natural'), 'trees')

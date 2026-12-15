@@ -6,7 +6,7 @@
 // Needs @gltf-transform/{core,extensions,functions}, meshoptimizer and sharp resolvable from this file
 // (e.g. run a copy from a folder where they are installed):
 //   node import_warehouse.mjs <spec.json> <inDir> <repoDir>
-// spec.json: [{ name, id, title, author, at: [lon, lat], turn?: radians, simplify?: ratio, error?, tex?: max texture px, foot?: [[[x, z], ...], ...] }]; <inDir>/<name>.glb (KHR spec-gloss already converted to metal-rough)
+// spec.json: [{ name, id, title, author, at: [lon, lat], turn?: radians, scale?: factor, simplify?: ratio, error?, tex?: max texture px, foot?: [[[x, z], ...], ...] }]; <inDir>/<name>.glb (KHR spec-gloss already converted to metal-rough)
 import fs from 'fs'
 import { NodeIO } from '@gltf-transform/core'
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
@@ -60,6 +60,9 @@ for (const s of spec) {
 	// and every other piece textured with Google Earth imagery (SketchUp names its material "Google Earth
 	// Snapshot"): ground patches and kerbs the plate test misses. Google's imagery is not the author's to license.
 	for (const mesh of root.listMeshes()) for (const p of mesh.listPrimitives()) if (/^Google Earth Snapshot/i.test(p.getMaterial()?.getName() ?? '')) { p.dispose(); plates++ }
+	// `scale`: a few authors drew at the wrong scale (a school model of the Hajinski house came out six times life
+	// size); applied about the origin, before the turn
+	if (s.scale) for (const n of scene.listChildren()) { n.setTranslation(n.getTranslation().map(v => v * s.scale)); n.setScale(n.getScale().map(v => v * s.scale)) }
 	// `turn` (radians about +y): the author's placement drifts a few degrees on some models; with `at` moved
 	// to match (see the spec's maker) the model is turned about its own origin here
 	if (s.turn) {
