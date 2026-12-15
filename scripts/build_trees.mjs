@@ -211,7 +211,8 @@ for (const park of JSON.parse(fs.readFileSync('scripts/planted_parks.json'))) {
 		const P = w.p.map(([lo, la]) => proj(lo, la))
 		for (let i = 1; i < P.length; i++) if (near(P[i]) || near(P[i - 1])) segs.push([...P[i - 1], ...P[i], clear])
 	}
-	const plazas = (roadsDoc.plazas || []).map(a => a.r.map(([lo, la]) => proj(lo, la))).filter(P => P.some(near))
+	// `paved`: a tree-lined pedestrian street, planted in its paving (plazas don't count; the walkway centre line keeps clear)
+	const plazas = park.paved ? [] : (roadsDoc.plazas || []).map(a => a.r.map(([lo, la]) => proj(lo, la))).filter(P => P.some(near))
 	const segD = (x, z, s) => { const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz, t = l2 ? Math.min(Math.max(((x - s[0]) * dx + (z - s[1]) * dz) / l2, 0), 1) : 0; return Math.hypot(x - s[0] - dx * t, z - s[1] - dz * t) }
 	const S = park.spacing, rnd = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v) }
 	for (let i = Math.floor(px0 / S); i <= px1 / S; i++) for (let j = Math.floor(pz0 / S); j <= pz1 / S; j++) {

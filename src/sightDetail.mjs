@@ -197,12 +197,52 @@ function classicParts(s, P, H, parts) {
 	}
 	if (s.cupolas) for (const l of [-0.55, 0.55]) { const [x, z] = at(f, f.L * l, 0); tower(parts, x, z, H, Math.min(6, f.W * 0.6), 2.5, s.col, 'dome', DOME_GREY) }
 	if (s.towers) {
-		const fr = front(f, s.front ?? 180), cx = f.c[0] + fr.n[0] * (fr.depth - 3), cz = f.c[1] + fr.n[1] * (fr.depth - 3)
+		const tw = s.towerW ?? 6.5, th = s.towerH ?? 9, fr = front(f, s.front ?? 180)
+		const cx = f.c[0] + fr.n[0] * (fr.depth - tw / 2), cz = f.c[1] + fr.n[1] * (fr.depth - tw / 2)
 		for (const k of [-1, 1]) {
-			const o = (fr.half - 4) * k
-			tower(parts, cx + fr.t[0] * o, cz + fr.t[1] * o, H, 6.5, 9, s.col, 'dome', 0x4f7a6a)
+			const o = (fr.half - tw / 2) * k
+			tower(parts, cx + fr.t[0] * o, cz + fr.t[1] * o, H, tw, th, s.col, 'dome', s.towerCap ?? 0x4f7a6a)
 		}
 	}
+	if (s.opera) operaParts(s, f, H, parts)
+}
+
+// Opera and Ballet Theatre (Mailov theatre, 1911), from photos of its Nizami Street front: ochre brick on
+// a dark green-grey stone base; two octagonal corner towers in the same brick rising a storey and a half
+// over the roof, each with a lantern, a dark dome and a spire; a balcony on four columns over the entrance
+// steps between them; the roof is verdigris on imagery.
+function operaParts(s, f, H, parts) {
+	const fr = front(f, s.front), t = fr.t, n = fr.n, ry = -Math.atan2(t[1], t[0])
+	const pos = (l, w) => [f.c[0] + t[0] * l + n[0] * w, f.c[1] + t[1] * l + n[1] * w]
+	const BASE = 0x3e4843, DARK = 0x2f3437, ROOF = 0x7ea08e, BRICK = 0x8a6a2c // parts take full sun: darker than the facade colour
+	// the stone base: a band round the frame, a little proud of the wall
+	const bandL = new THREE.BoxGeometry(fr.half * 2 + 0.6, 3.2, 0.6), bandW = new THREE.BoxGeometry(0.6, 3.2, fr.depth * 2 + 0.6)
+	for (const k of [-1, 1]) {
+		const [x1, z1] = pos(0, (fr.depth + 0.1) * k); parts.push(paint(place(bandL.clone(), x1, 1.6, z1, ry), BASE))
+		const [x2, z2] = pos((fr.half + 0.1) * k, 0); parts.push(paint(place(bandW.clone(), x2, 1.6, z2, ry), BASE))
+	}
+	// verdigris roof slab and a cornice
+	{ const [x, z] = pos(0, 0); parts.push(paint(place(new THREE.BoxGeometry(fr.half * 2 - 1, 0.5, fr.depth * 2 - 1), x, H + 0.25, z, ry), ROOF)) }
+	{ const [x, z] = pos(0, 0); parts.push(paint(place(new THREE.BoxGeometry(fr.half * 2 + 0.8, 0.8, fr.depth * 2 + 0.8), x, H - 0.4, z, ry), BRICK)) }
+	// corner towers: octagonal shafts from the ground, a lantern, a dark ribbed dome, a spire
+	const R = 3.4, TH = H + 7
+	for (const k of [-1, 1]) {
+		const [x, z] = pos((fr.half - R * 0.7) * k, fr.depth - R * 0.7)
+		parts.push(paint(place(new THREE.CylinderGeometry(R, R, TH, 8), x, TH / 2, z, Math.PI / 8 + ry), BRICK))
+		parts.push(paint(place(new THREE.CylinderGeometry(R + 0.4, R + 0.4, 0.6, 8), x, TH, z, Math.PI / 8 + ry), BRICK))
+		parts.push(paint(place(new THREE.CylinderGeometry(R * 0.72, R * 0.72, 3.4, 8), x, TH + 2, z, Math.PI / 8 + ry), BRICK))
+		const d = new THREE.SphereGeometry(R * 0.78, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2); d.scale(1, 1.5, 1)
+		parts.push(paint(place(d, x, TH + 3.7, z, Math.PI / 8 + ry), DARK))
+		parts.push(paint(place(new THREE.ConeGeometry(0.25, 5, 6), x, TH + 3.7 + R * 1.15 + 2.5, z), DARK))
+	}
+	// entrance: four columns, the balcony on them with its balustrade, steps
+	const PD = 3 // portico depth in front of the wall
+	for (const l of [-4.5, -1.5, 1.5, 4.5]) { const [x, z] = pos(l, fr.depth + PD - 0.6); parts.push(paint(place(new THREE.CylinderGeometry(0.42, 0.5, 6.4, 10), x, 3.2, z), BRICK)) }
+	{ const [x, z] = pos(0, fr.depth + PD / 2); parts.push(paint(place(new THREE.BoxGeometry(11, 0.6, PD + 0.4), x, 6.7, z, ry), BRICK)) }
+	{ const [x, z] = pos(0, fr.depth + PD - 0.1); parts.push(paint(place(new THREE.BoxGeometry(11, 1.0, 0.25), x, 7.5, z, ry), BRICK)) }
+	for (let i = 0; i < 3; i++) { const [x, z] = pos(0, fr.depth + PD + 0.6 + i * 0.5); parts.push(paint(place(new THREE.BoxGeometry(12 - i * 0.6, 0.5 * (3 - i), 0.6), x, 0.25 * (3 - i), z, ry), BASE)) }
+	// the great arched window over the balcony: a dark recess in the wall
+	{ const g = archShape(7, 7.5), [x, z] = pos(0, fr.depth + 0.05); g.rotateY(Math.atan2(n[0], n[1])); parts.push(paint(place(g, x, 8.2, z), OPENING)) } // facing out (+Z turned to n) }
 }
 
 function gothicParts(s, P, H, parts) {

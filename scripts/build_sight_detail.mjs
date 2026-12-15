@@ -3,7 +3,7 @@
 //
 //   osmium getid -r raw/baku.osm.pbf w152190848 w152191003 w152809510 w174900792 w211468839 w273101274 \
 //     w299450008 w357033239 w387070885 w249230198 n4432864367 n4452302341 n4618962458 n4827120023 \
-//     w153876715 w170047092 w152184311 w25359715 w152190583 w174900796 \
+//     w153876715 w170047092 w152184311 w25359715 w152190583 w174900796 w179120750 n3745104603 n4417690790 \
 //     -o raw/sights.osm.pbf --overwrite
 //   osmium export raw/sights.osm.pbf -f geojson -a type,id -o raw/sights.geojson --overwrite
 //   node scripts/build_sight_detail.mjs raw/sights.geojson data/buildings.json data/city_detail.json
@@ -63,7 +63,16 @@ add('philharmonic', 'classic', inside(outline(feat('way', 152190848))), { col: 0
 add('palace-of-happiness', 'gothic', inside(outline(feat('way', 387070885))), { col: 0xc8a466, fh: 5.6, h: 17 })
 add('nizami-museum', 'arcade', under(at(feat('node', 4452302341))), { col: 0xe9d9a4, fh: 6 })
 add('history-museum', 'classic', under(at(feat('node', 4618962458))), { col: 0xdccb98, fh: 5.5 })
-add('opera', 'classic', under(at(feat('node', 4432864367))), { col: 0xc9a54c, fh: 6, towers: 2, front: 120 })
+add('opera', 'classic', under(at(feat('node', 4432864367))), { col: 0xc9a54c, fh: 6, opera: true, front: 155, h: 20 }) // main front on Nizami Street, SSE (towers on imagery)
+// State Theatre for Young Spectators across from the Opera, Akhundov National Library and the Rashid
+// Behbudov Song Theatre beside them (stone fronts; heights read from photos)
+add('youth-theatre', 'classic', inside(outline(feat('way', 179120750))), { col: 0xe2d2ae, fh: 5.5, h: 15, exact: true })
+add('akhundov-library', 'classic', under(at(feat('node', 3745104603))), { col: 0xe6dcc4, fh: 6, h: 20, exact: true })
+add('behbudov-theatre', 'classic', under(at(feat('node', 4417690790))), { col: 0xd8c39a, fh: 5.5, h: 15 })
+// Baku's first telephone exchange (1887, which gave 28 May Street its old name, Telefonnaya): the
+// two-storey stone house with domed corner turrets facing Station Square, between the 28 May metro
+// pavilion and the Oil Academy; untagged in OSM, located by a point on it
+add('telephone-exchange', 'classic', under([49.848059, 40.379827]), { col: 0xd9c6a0, fh: 5, h: 11, towers: 2, towerW: 3.6, towerH: 2.2, towerCap: 0x5d6b70, front: 160 })
 add('house-of-government', 'stalinist', inside(outline(feat('way', 152809510))), { col: 0xdcc7a0, fh: 3.4, front: 150, h: 34 })
 add('mugham-center', 'modern', inside(outline(feat('way', 152191003))), { col: 0xf1eee6 })
 add('heydar-aliyev-palace', 'fins', inside(outline(feat('way', 211468839))), { col: 0xeee8dc })
