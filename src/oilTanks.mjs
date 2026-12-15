@@ -94,5 +94,39 @@ export function buildOilTanks(doc, proj) {
 		mesh.frustumCulled = false
 		group.add(mesh)
 	}
+
+	// night: the farms and the refinery are floodlit. Amber lamps on the tank rims (one on most tanks, a
+	// second on the big ones) and up the columns every ~12 m; a red warning light on top of the tallest stack.
+	// Points follow the ground like the rest (terrain.mjs patches every vertex shader); fixed-size dots, as
+	// the street lamps, so they read from across the city, and bright enough to bloom.
+	const lp = [], lc = []
+	const lamp = (x, y, z, r, g, b) => { lp.push(x, y, z); lc.push(r, g, b) }
+	for (const [lon, lat, r] of doc.tanks || []) {
+		const [x, z] = proj(lon, lat), h = tankHeight(r)
+		const u = Math.abs(Math.sin(lon * 52361 + lat * 91373)) % 1
+		if (u < 0.25 && r < 10) continue
+		const a = u * 2 * Math.PI
+		lamp(x + Math.cos(a) * r, h + 0.6, z + Math.sin(a) * r, 2.2, 1.45, 0.7)
+		if (r >= 15) lamp(x - Math.cos(a) * r, h + 0.6, z - Math.sin(a) * r, 2.2, 1.45, 0.7)
+	}
+	const top = cols.reduce((t, c) => (!t || c[3] > t[3] ? c : t), null)
+	for (const c of cols) {
+		const [lon, lat, r, h] = c, [x, z] = proj(lon, lat)
+		for (let y = 10, i = 0; y < h - 3; y += 12, i++) { const a = i * 2.4; lamp(x + Math.cos(a) * (r + 0.4), y, z + Math.sin(a) * (r + 0.4), 2.2, 1.5, 0.75) }
+		if (c === top) lamp(x, h + 0.8, z, 3.0, 0.15, 0.1)
+	}
+	let lights = null
+	if (lp.length) {
+		const g = new THREE.BufferGeometry()
+		g.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3))
+		g.setAttribute('color', new THREE.Float32BufferAttribute(lc, 3))
+		const mat = new THREE.PointsMaterial({ size: 3, sizeAttenuation: false, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
+		lights = new THREE.Points(g, mat)
+		lights.frustumCulled = false
+		lights.visible = false
+		group.add(lights)
+	}
+	// night 0..1 from the frame loop
+	group.userData.night = n => { if (!lights) return; lights.visible = n > 0.02; lights.material.opacity = Math.min(1, n * 1.4) }
 	return group
 }

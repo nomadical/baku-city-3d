@@ -355,7 +355,7 @@
 		const BATCH = !new URLSearchParams(location.search).has('nobatch') // ?nobatch: one draw per tile, for comparison
 		import { makePalette } from './src/palette.mjs?v=5'
 		import { buildRailPlatforms } from './src/railPlatforms.mjs?v=1'
-		import { buildOilTanks } from './src/oilTanks.mjs?v=4'
+		import { buildOilTanks } from './src/oilTanks.mjs?v=5'
 		import { buildTerrainLod } from './src/terrainLod.mjs?v=2'
 		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=17'
 		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=3'
@@ -936,7 +936,8 @@
 		}
 
 		// oil tanks of the Black City and the refinery (traced on imagery: oilTanks.mjs); loaded on their own
-		fetch('./data/oil_tanks.json?v=2').then(r => r.ok ? r.json() : null).then(d => { if (d) scene.add(buildOilTanks(d, proj)) }).catch(() => {})
+		let oilTanks = null
+		fetch('./data/oil_tanks.json?v=2').then(r => r.ok ? r.json() : null).then(d => { if (d) scene.add(oilTanks = buildOilTanks(d, proj)) }).catch(() => {})
 		// piers and breakwaters: concrete decks 1.4 m above the water (buildings on piers stand on them)
 		{
 			const geos = []
@@ -1658,6 +1659,7 @@
 			uSig.value = speed === 1 ? (virtual / 1000) % SIG_CYCLE : (uSig.value + dtSec) % SIG_CYCLE
 			landmarks.update(camera.position)
 			fountains.update(uNight.value); monuments.update(uNight.value)
+			if (oilTanks) oilTanks.userData.night(uNight.value)
 			if (groundLod) groundLod.update(camera.position)
 			const castersChanged = balconies.update(camera.position) | streetTrees.update(camera.position) | parkedCars.update(camera.position) | (parkDetail ? parkDetail.update(camera.position, uNight.value) : false) | parkTrees.update(camera.position) | (gbaLod ? gbaLod.update(camera.position) : false)
 			if (castersChanged || speed > 1 || now - shadowAt > 250) { renderer.shadowMap.needsUpdate = true; shadowAt = now }
