@@ -375,7 +375,7 @@
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=4'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, NOISE } from './src/surfaceDetail.mjs?v=19'
-		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=17'
+		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=21'
 		import { buildTunnelPortals } from './src/tunnels.mjs?v=3'
 		import { junctionAsphalt } from './src/gores.mjs?v=4'
 		import { buildElevation } from './src/elevation.mjs?v=11'
@@ -590,7 +590,7 @@
 				.catch(() => ({ routes: [] })),
 			fetch('./data/water.json').then(r => r.json()),
 			fetch('./data/metro.json').then(r => r.json()),
-			fetch('./data/roads.json?v=11').then(r => r.json()),
+			fetch('./data/roads.json?v=12').then(r => r.json()),
 			fetch('./data/green.json?v=4').then(r => r.json()),
 			fetch('./data/landmarks.json?v=26').then(r => r.json()).then(d => fetch('./data/warehouse.json?v=11').then(r => r.json()).then(w => fetch('./data/block_reuse.json?v=2').then(r => r.ok ? r.json() : { copies: [] }).catch(() => ({ copies: [] })).then(c => ({ ...d, warehouse: w.models, blockReuse: c.copies })))),
 			fetch('./data/rail.json').then(r => r.json()),

@@ -190,6 +190,8 @@ const PAVE_GLSL = `
 	diffuseColor.rgb *= mix(0.86, 1.06, sdFbm(sdW.xz / 40.0)); // grime
 	// granite kerb along the carriageway edge
 	if (kind < 0.5 && a < 0.3) diffuseColor.rgb = vec3(0.56, 0.55, 0.52) * (0.9 + 0.1 * sdNoise(sdW.xz));
+	// warm sandstone slabs (the Bayil promenade: pinkish beige on the imagery)
+	if (kind > 2.5) diffuseColor.rgb *= vec3(1.75, 1.32, 1.05);
 `
 
 function patch(mat, attrs, body, key) {
@@ -316,7 +318,7 @@ export function buildStreets(doc, proj, elev = null, { far = false, mats = null 
 	for (const pl of doc.plazas || []) {
 		const P = pl.r.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
 		if (P.length < 3) continue
-		pave.poly(P, (pl.i || []).map(h => h.slice(0, -1).map(([lon, lat]) => proj(lon, lat))), pl.y ?? PLAZA_Y, () => ({ aPv: [0, 1, 2] })) // y: parks paved under their lawns
+		pave.poly(P, (pl.i || []).map(h => h.slice(0, -1).map(([lon, lat]) => proj(lon, lat))), pl.y ?? PLAZA_Y, () => ({ aPv: [0, 1, pl.c ? 3 : 2] })) // y: parks paved under their lawns
 	}
 
 	let asphaltMat, paveMat
