@@ -10,7 +10,7 @@
 // The tile ends at 50°E: the last ~2 km of the city's east edge (to 50.02°E) have no GBA footprints.
 import fs from 'fs'; import readline from 'readline'
 const [,, dir, out] = process.argv
-const BB = [49.755, 40.325, 50.025, 40.465]
+const BB = [49.755, 40.29, 50.025, 40.465] // south to 40.29: the strip to Bibiheybat
 const R = 6378137, toLon = x => x / R * 180 / Math.PI, toLat = y => (2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) * 180 / Math.PI
 const H = JSON.parse(fs.readFileSync(dir + '/lod1.json', 'utf8'))
 const res = []
