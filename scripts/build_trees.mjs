@@ -201,6 +201,7 @@ console.log('OSM trees added', osm)
 // over the lawns, clear of the paths, plazas and roads that cross them
 let planted = 0
 const roadsDoc = JSON.parse(fs.readFileSync('data/roads.json'))
+const greens = JSON.parse(fs.readFileSync('data/green.json')).parks.filter(g => g.k === 0).map(g => g.r.map(([lo, la]) => proj(lo, la)))
 for (const park of JSON.parse(fs.readFileSync('scripts/planted_parks.json'))) {
 	const R = park.ring.map(([lo, la]) => proj(lo, la))
 	let px0 = Infinity, px1 = -Infinity, pz0 = Infinity, pz1 = -Infinity
@@ -215,6 +216,28 @@ for (const park of JSON.parse(fs.readFileSync('scripts/planted_parks.json'))) {
 	const plazas = park.paved ? [] : (roadsDoc.plazas || []).map(a => a.r.map(([lo, la]) => proj(lo, la))).filter(P => P.some(near))
 	const segD = (x, z, s) => { const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz, t = l2 ? Math.min(Math.max(((x - s[0]) * dx + (z - s[1]) * dz) / l2, 0), 1) : 0; return Math.hypot(x - s[0] - dx * t, z - s[1] - dz * t) }
 	const S = park.spacing, rnd = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v) }
+	// `edges`: trees in a row round each lawn (the green areas inside the park), 1.5 m in from its edge,
+	// as on the seafront boulevards; otherwise a jittered grid over the whole park
+	if (park.edges) {
+		const lawns = greens.filter(G => { const c = G.reduce((a, q) => [a[0] + q[0] / G.length, a[1] + q[1] / G.length], [0, 0]); return near(c) && inside(c[0], c[1], R) })
+		for (const G of lawns) {
+			const c = G.reduce((a, q) => [a[0] + q[0] / G.length, a[1] + q[1] / G.length], [0, 0])
+			for (let e = 1; e < G.length; e++) {
+				const a = G[e - 1], b = G[e], L = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.floor(L / S)
+				for (let q = 0; q < k; q++) {
+					const f = (q + 0.5) / k, x0 = a[0] + (b[0] - a[0]) * f, z0 = a[1] + (b[1] - a[1]) * f
+					// step 1.5 m towards the lawn's inside (the side its centroid is on)
+					let nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L
+					if ((c[0] - x0) * nx + (c[1] - z0) * nz < 0) { nx = -nx; nz = -nz }
+					const x = x0 + nx * 1.5, z = z0 + nz * 1.5
+					if (!inside(x, z, G) || inBuilding(x, z) || segs.some(s => segD(x, z, s) < Math.min(s[4], 2))) continue
+					if ((tcells.get(key(Math.floor(x / TC) + 32768, Math.floor(z / TC) + 32768)) || []).some(t => Math.hypot(t[0] - x, t[1] - z) < S * 0.6)) continue
+					const t = [x, z, park.h * (0.8 + 0.4 * rnd(e, q, 3)), park.r * (0.8 + 0.4 * rnd(e, q, 4))]; out.push(t); addTree(t); planted++
+				}
+			}
+		}
+		continue
+	}
 	for (let i = Math.floor(px0 / S); i <= px1 / S; i++) for (let j = Math.floor(pz0 / S); j <= pz1 / S; j++) {
 		const x = (i + 0.2 + 0.6 * rnd(i, j, 1)) * S, z = (j + 0.2 + 0.6 * rnd(i, j, 2)) * S
 		if (!inside(x, z, R) || inBuilding(x, z) || segs.some(s => segD(x, z, s) < s[4]) || plazas.some(P => inside(x, z, P))) continue

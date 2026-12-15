@@ -44,20 +44,21 @@ const point = f => f.geometry.coordinates.map(r6)
 const flag = pick('node', 2632141262)
 const tv = pick('way', 1375055417, 'MultiPolygon')
 // the boulevard's sea wall: the coastline the city draws (data/water.json, OSM) from just north of Deniz Mall
-// to the Port Baku marina, moved 0.8 m inland (away from the sea polygon)
+// to the Port Baku marina and along White City Boulevard, moved 0.8 m inland (away from the sea polygon)
 function boulevardRail() {
 	const sea = JSON.parse(fs.readFileSync('data/water.json', 'utf8')).sea
 	const inSea = ([x, y]) => { let c = false; for (let i = 0, j = sea.length - 1; i < sea.length; j = i++) { const [xi, yi] = sea[i], [xj, yj] = sea[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c } return c }
 	const KX = Math.cos(40.37 * Math.PI / 180) * 111320, KY = 110540
-	const run = sea.filter(([x, y]) => x > 49.8255 && x < 49.8562 && y > 40.359 && y < 40.374)
-	const out = run.map((p, i) => {
+	const line = (x0, x1, y0, y1) => { const run = sea.filter(([x, y]) => x > x0 && x < x1 && y > y0 && y < y1)
+	return run.map((p, i) => {
 		const a = run[Math.max(0, i - 1)], b = run[Math.min(run.length - 1, i + 1)]
 		const dx = (b[0] - a[0]) * KX, dy = (b[1] - a[1]) * KY, l = Math.hypot(dx, dy) || 1
 		let n = [-dy / l, dx / l]
 		if (inSea([p[0] + n[0] * 3 / KX, p[1] + n[1] * 3 / KY])) n = [-n[0], -n[1]]
 		return [r6(p[0] + n[0] * 0.8 / KX), r6(p[1] + n[1] * 0.8 / KY)]
-	})
-	return { lines: [out] }
+	}) }
+	// and White City Boulevard's quay, from the Port Baku marina east to the end of the park (w355301699)
+	return { lines: [line(49.8255, 49.8562, 40.359, 40.374), line(49.8636, 49.8879, 40.369, 40.3762)] }
 }
 const out = {
 	source: 'OpenStreetMap contributors (ODbL); heights not in OSM from published figures',
