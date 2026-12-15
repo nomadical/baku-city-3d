@@ -94,7 +94,8 @@ function maidenTower(spec, proj, uNight, url) {
 	// colour drift, diamond tooling fading in with height. Local coordinates stand in for its world
 	// ones (the tower sits at its origin there); its y = 0 is the first floor, 2 m above the street.
 	const mat = new THREE.MeshStandardMaterial({ color: 0xaa906d, roughness: 0.92, metalness: 0 })
-	const uGrade = { value: new THREE.Vector3(0.47, 0.37, 0.26) }
+	// graded to the photos: a warm grey limestone, not the orange tan the simulator's grade gave here
+	const uGrade = { value: new THREE.Vector3(0.41, 0.42, 0.44) }
 	mat.onBeforeCompile = sh => {
 		sh.uniforms.uNight = uNight
 		sh.uniforms.uGrade = uGrade
@@ -128,10 +129,39 @@ function maidenTower(spec, proj, uNight, url) {
 					vec3 stone = mix(uMortar, uLight, band);
 					stone *= 1.0 + drift * 0.12;
 					stone *= 1.0 - diamondAmount * 0.28 * (1.0 - diamond);
+					// weathering, as the photos show it: broad lighter and darker patches, grime streaks
+					// running down from the courses, a darker foot where the street splashes it
+					float blot = mNoise(vec2(around * 0.55, up * 0.22)) - 0.5;
+					float streak = mNoise(vec2(around * 9.0, up * 0.07));
+					stone *= 1.0 + blot * 0.42 + (mNoise(vec2(around * 2.4, up * 0.9)) - 0.5) * 0.18;
+					stone *= 1.0 - 0.26 * smoothstep(0.5, 0.85, streak) * faceness;
+					stone *= mix(0.78, 1.0, smoothstep(0.0, 3.5, up));
+					// each course juts over the one below: the underside of every rib lies in its own shadow,
+					// which reads in flat overcast light too (the bulge in the normal only shows in sun);
+					// strong on the upper drum, faint on the rubble base, faded where a course is under ~2 px
+					float ribAmt = mix(0.3, 1.0, smoothstep(6.0, 11.0, vLP.y)) * faceness * (1.0 - smoothstep(0.25, 0.6, fwidth(vLP.y / period)));
+					stone *= mix(1.0, mix(0.62, 1.0, smoothstep(0.0, 0.6, t)), ribAmt);
+					// the cut openings (slit windows, the entrance) look into a hollow shell: its inner face and
+					// the reveals go dark, so the slits read as slits; not on the roof, whose parapet faces in
+					float rr = length(vLP.xz);
+					float radial = dot(vLN.xz, vLP.xz / max(rr, 0.001));
+					float below = 1.0 - step(25.5, vLP.y);
+					float inward = smoothstep(-0.2, -0.6, radial) * below;
+					float reveal = (1.0 - smoothstep(0.3, 0.55, abs(radial))) * (1.0 - smoothstep(7.4, 7.9, rr)) * (1.0 - step(0.7, abs(vLN.y))) * below;
+					stone *= min(mix(1.0, 0.08, inward), mix(1.0, 0.4, reveal));
 					diffuseColor.rgb *= stone / max(uLight, vec3(0.001));
 					// calibrated against the simulator's render: this scene's cool sky and ambient light
 					// lift and grey warm stone, so the albedo is taken down and warmed to land on the same tone
 					diffuseColor.rgb *= uGrade;
+				}`)
+			.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+				{
+					float cy = vLP.y / 0.35;
+					float s = fract(cy) * 2.0 - 1.0;
+					float face = 1.0 - smoothstep(0.55, 0.92, abs(normalize(vLN).y));
+					float amp = mix(0.3, 1.0, smoothstep(6.0, 11.0, vLP.y)) * face * (1.0 - smoothstep(0.25, 0.6, fwidth(cy)));
+					vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+					normal = normalize(normal + upV * s * amp);
 				}`)
 			.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 				roughnessFactor = clamp(roughnessFactor + (1.0 - smoothstep(0.0, 0.28, fract(vLP.y / 0.35))) * 0.06, 0.0, 1.0);`)
