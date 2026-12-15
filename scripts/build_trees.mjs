@@ -197,6 +197,35 @@ for (const [lon, lat] of JSON.parse(fs.readFileSync('data/green.json')).trees) {
 }
 console.log('OSM trees added', osm)
 
+// parks planted after the canopy map's imagery (scripts/planted_parks.json): young trees on a jittered grid
+// over the lawns, clear of the paths, plazas and roads that cross them
+let planted = 0
+const roadsDoc = JSON.parse(fs.readFileSync('data/roads.json'))
+for (const park of JSON.parse(fs.readFileSync('scripts/planted_parks.json'))) {
+	const R = park.ring.map(([lo, la]) => proj(lo, la))
+	let px0 = Infinity, px1 = -Infinity, pz0 = Infinity, pz1 = -Infinity
+	for (const [x, z] of R) { px0 = Math.min(px0, x); px1 = Math.max(px1, x); pz0 = Math.min(pz0, z); pz1 = Math.max(pz1, z) }
+	const near = ([x, z]) => x > px0 - 20 && x < px1 + 20 && z > pz0 - 20 && z < pz1 + 20
+	const segs = [] // [ax, az, bx, bz, clearance]
+	for (const [list, clear] of [[roadsDoc.paths, 2.6], [roadsDoc.minor, 5], [roadsDoc.roads, 9]]) for (const w of list || []) {
+		const P = w.p.map(([lo, la]) => proj(lo, la))
+		for (let i = 1; i < P.length; i++) if (near(P[i]) || near(P[i - 1])) segs.push([...P[i - 1], ...P[i], clear])
+	}
+	const plazas = (roadsDoc.plazas || []).map(a => a.r.map(([lo, la]) => proj(lo, la))).filter(P => P.some(near))
+	const segD = (x, z, s) => { const dx = s[2] - s[0], dz = s[3] - s[1], l2 = dx * dx + dz * dz, t = l2 ? Math.min(Math.max(((x - s[0]) * dx + (z - s[1]) * dz) / l2, 0), 1) : 0; return Math.hypot(x - s[0] - dx * t, z - s[1] - dz * t) }
+	const S = park.spacing, rnd = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v) }
+	for (let i = Math.floor(px0 / S); i <= px1 / S; i++) for (let j = Math.floor(pz0 / S); j <= pz1 / S; j++) {
+		const x = (i + 0.2 + 0.6 * rnd(i, j, 1)) * S, z = (j + 0.2 + 0.6 * rnd(i, j, 2)) * S
+		if (!inside(x, z, R) || inBuilding(x, z) || segs.some(s => segD(x, z, s) < s[4]) || plazas.some(P => inside(x, z, P))) continue
+		let busy = false
+		for (let a = -1; a <= 1 && !busy; a++) for (let b = -1; b <= 1 && !busy; b++)
+			busy = (tcells.get(key(Math.floor(x / TC) + 32768 + a, Math.floor(z / TC) + 32768 + b)) || []).some(t => Math.hypot(t[0] - x, t[1] - z) < S * 0.6)
+		if (busy) continue
+		const t = [x, z, park.h * (0.8 + 0.4 * rnd(i, j, 3)), park.r * (0.8 + 0.4 * rnd(i, j, 4))]; out.push(t); addTree(t); planted++
+	}
+}
+console.log('planted park trees', planted)
+
 let x0 = Infinity, z0 = Infinity
 for (const [x, z] of out) { x0 = Math.min(x0, x); z0 = Math.min(z0, z) }
 x0 = Math.floor(x0); z0 = Math.floor(z0)

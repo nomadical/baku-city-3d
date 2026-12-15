@@ -20,6 +20,9 @@ const CLEAR = [
 	{ name: 'Freedom Square (F1 pit lane)', ring: [[49.8511, 40.372949], [49.854549, 40.374121], [49.855554, 40.37238], [49.852106, 40.371208]] },
 	// satellite footprints that cut the House of Government and its podium into separate houses
 	// (GBA only: the OSM outline there is the building itself)
+	// a satellite footprint under the Jafar Jabbarly monument on Station Square (the statue's plinth and
+	// flower beds read as a house); GBA only
+	{ name: 'Jafar Jabbarly monument', gbaOnly: true, ring: [[49.84772, 40.37918], [49.84814, 40.37918], [49.84814, 40.37947], [49.84772, 40.37947]] },
 	{ name: 'House of Government', gbaOnly: true, ring: [[49.851576, 40.373867], [49.853343, 40.374468], [49.853709, 40.373835], [49.851941, 40.373234]] },
 ]
 // National Flag Square: the platform is a model (src/flagSquare.mjs); satellite footprints on and right
@@ -58,6 +61,10 @@ const HEIGHT = [
 	// w188605208: the railway station's one-storey concourse hall behind the old station (flat roof with
 	// skylights on imagery); untagged class gave it flats' windows at 3.2 m: a tall plain hall
 	{ name: 'railway station concourse (w188605208)', at: [49.84967, 40.38082], n: 9, h: 8, k: 3 },
+	// Baku Central Railway Station's main hall (r3983639) and 28 Mall (w188605211): glazed fronts and
+	// atria on imagery and photos, not the commercial class's punched window grid; the hall is ~14 m, not 2 x 3.2
+	{ name: 'railway station hall (r3983639)', at: [49.848985, 40.380646], n: 15, h: 14, g: 1 },
+	{ name: '28 Mall (w188605211)', at: [49.846002, 40.379337], n: 23, g: 1 },
 	// SOCAR Tower annex (w357399623): the 6-storey podium at the tower's foot is a glass building; g marks it
 	// for the curtain-wall facade (otherwise only towers of 45 m and more get one)
 	{ name: 'SOCAR Tower annex', at: [49.883219, 40.4057], n: 24, g: 1 },

@@ -1,6 +1,6 @@
 // The metro trains near the camera as real cars: the 81-717/714 the Baku metro runs (Sketchfab model, see
 // README credits), five per train, each car placed on the track at its own distance along the line so the
-// train bends through curves; drawn see-through, as the lines run underground. Far away the glowing map markers (index.html) stand in for them.
+// train bends through curves; drawn faint, as the lines run underground. Far away the glowing map markers (index.html) stand in for them.
 import * as THREE from 'three'
 import { loadGLB } from './glb.mjs?v=2'
 import { pointAt } from './metroSim.mjs?v=6'
@@ -51,11 +51,11 @@ export function createMetroCars(url, max = 16) {
 			const b = g.boundingBox, c = b.getCenter(new THREE.Vector3())
 			// car centred, floor at 0, scaled to a real car's length
 			g.translate(-c.x, -b.min.y, -c.z).rotateY(turn).scale(k, k, k)
-			// the lines run underground: seen through the streets above, an x-ray of the train, not a train
-			// driving through the buildings
+			// the lines run underground: a faint train at street level, hidden by the buildings it passes under
+			// (drawn over everything it reads as lying on the roofs)
 			const mat = srcMat.clone()
 			mat.envMapIntensity = 0.35
-			mat.transparent = true; mat.opacity = 0.82; mat.depthTest = false; mat.depthWrite = false
+			mat.transparent = true; mat.opacity = 0.82; mat.depthWrite = false
 			mat.side = THREE.FrontSide
 			const count = ORDER.filter(n => n === name).length * max
 			const mesh = new THREE.InstancedMesh(g, mat, count)
