@@ -10,6 +10,7 @@
 // Positions and footprints are OSM (ODbL). Heights not in OSM come from published figures.
 
 import fs from 'node:fs'
+import { coastRuns } from './coast.mjs'
 
 const [inPath, outPath] = process.argv.slice(2)
 const fc = JSON.parse(fs.readFileSync(inPath, 'utf8'))
@@ -58,7 +59,9 @@ function boulevardRail() {
 		return [r6(p[0] + n[0] * 0.8 / KX), r6(p[1] + n[1] * 0.8 / KY)]
 	}) }
 	// and White City Boulevard's quay, from the Port Baku marina east to the end of the park (w355301699)
-	return { lines: [line(49.8255, 49.8562, 40.359, 40.374), line(49.8636, 49.8879, 40.369, 40.3762)] }
+	// and the Bayil seafront: the bay from Dəniz Mall south to the Flag Square marina (coast.mjs splits the
+	// run where the shore leaves the box, so it does not cut across the headland)
+	return { lines: [line(49.8255, 49.8562, 40.359, 40.374), line(49.8636, 49.8879, 40.369, 40.3762), ...coastRuns(49.836, 49.8425, 40.3445, 40.3592, 0.8, 2)] }
 }
 const out = {
 	source: 'OpenStreetMap contributors (ODbL); heights not in OSM from published figures',
