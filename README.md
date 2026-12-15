@@ -99,6 +99,12 @@ three.js, SunCalc and earcut load from CDNs.
   - Boulevard carousel: [model](https://3dwarehouse.sketchup.com/model/a24b5f02dfb59d092a3a2d6c0c07d411) by Teymur H.
   - HEYDƏR ƏLİYEV FONDU: [model](https://3dwarehouse.sketchup.com/model/dde1b72434cc7ed2a3a2d6c0c07d411) by Teymur H.
   - Azerbaijan Carpet Museum: [model](https://3dwarehouse.sketchup.com/model/efcc0966f8184da2798ee3cdd88f081c) by Tural C.
+  - AFEN Plaza: [model](https://3dwarehouse.sketchup.com/model/11ef962d202dba0030929c39ef04fbc5) by SH M.
+  - Dalğa Plaza: [model](https://3dwarehouse.sketchup.com/model/69aecbbc531cbcc32a3a2d6c0c07d411) by Teymur H.
+  - Crystal Plaza: [model](https://3dwarehouse.sketchup.com/model/d8d5584613efe65428d9312cf8e19ede) by Teymur H.
+  - Azinko residential complex, tower 2: [model](https://3dwarehouse.sketchup.com/model/ef27eef7d01b1e612a3a2d6c0c07d411) by Teymur H.
+  - School No. 141: [model](https://3dwarehouse.sketchup.com/model/f550d5122d1554c7e6098c2979f51258) by Optimus
+  - Office building: [model](https://3dwarehouse.sketchup.com/model/ua1d8d1e7-dab1-46c1-8edf-bffe8d2b4f69) by Fuad K.
   - Copies of the two five-storey block models (House 2, House 3) also stand on 50 other blocks of the same outline (`scripts/reuse_blocks.mjs`)
 - Built with [three.js](https://threejs.org), [SunCalc](https://github.com/mourner/suncalc) and [earcut](https://github.com/mapbox/earcut). Inspired by [Mini Tokyo 3D](https://github.com/nagix/mini-tokyo-3d).
 

@@ -204,6 +204,12 @@
 				<li>Boulevard carousel: <a href="https://3dwarehouse.sketchup.com/model/a24b5f02dfb59d092a3a2d6c0c07d411" target="_blank" rel="noopener">Teymur H.</a> (3D Warehouse)</li>
 				<li>HEYDƏR ƏLİYEV FONDU: <a href="https://3dwarehouse.sketchup.com/model/dde1b72434cc7ed2a3a2d6c0c07d411" target="_blank" rel="noopener">Teymur H.</a> (3D Warehouse)</li>
 				<li>Azerbaijan Carpet Museum: <a href="https://3dwarehouse.sketchup.com/model/efcc0966f8184da2798ee3cdd88f081c" target="_blank" rel="noopener">Tural C.</a> (3D Warehouse)</li>
+				<li>AFEN Plaza: <a href="https://3dwarehouse.sketchup.com/model/11ef962d202dba0030929c39ef04fbc5" target="_blank" rel="noopener">SH M.</a> (3D Warehouse)</li>
+				<li>Dalğa Plaza: <a href="https://3dwarehouse.sketchup.com/model/69aecbbc531cbcc32a3a2d6c0c07d411" target="_blank" rel="noopener">Teymur H.</a> (3D Warehouse)</li>
+				<li>Crystal Plaza: <a href="https://3dwarehouse.sketchup.com/model/d8d5584613efe65428d9312cf8e19ede" target="_blank" rel="noopener">Teymur H.</a> (3D Warehouse)</li>
+				<li>Azinko residential complex, tower 2: <a href="https://3dwarehouse.sketchup.com/model/ef27eef7d01b1e612a3a2d6c0c07d411" target="_blank" rel="noopener">Teymur H.</a> (3D Warehouse)</li>
+				<li>School No. 141: <a href="https://3dwarehouse.sketchup.com/model/f550d5122d1554c7e6098c2979f51258" target="_blank" rel="noopener">Optimus</a> (3D Warehouse)</li>
+				<li>Office building: <a href="https://3dwarehouse.sketchup.com/model/ua1d8d1e7-dab1-46c1-8edf-bffe8d2b4f69" target="_blank" rel="noopener">Fuad K.</a> (3D Warehouse)</li>
 			</ul>
 		</div>
 	</div>
@@ -582,7 +588,7 @@
 			fetch('./data/metro.json').then(r => r.json()),
 			fetch('./data/roads.json?v=10').then(r => r.json()),
 			fetch('./data/green.json?v=2').then(r => r.json()),
-			fetch('./data/landmarks.json?v=25').then(r => r.json()).then(d => fetch('./data/warehouse.json?v=4').then(r => r.json()).then(w => fetch('./data/block_reuse.json?v=2').then(r => r.ok ? r.json() : { copies: [] }).catch(() => ({ copies: [] })).then(c => ({ ...d, warehouse: w.models, blockReuse: c.copies })))),
+			fetch('./data/landmarks.json?v=25').then(r => r.json()).then(d => fetch('./data/warehouse.json?v=5').then(r => r.json()).then(w => fetch('./data/block_reuse.json?v=2').then(r => r.ok ? r.json() : { copies: [] }).catch(() => ({ copies: [] })).then(c => ({ ...d, warehouse: w.models, blockReuse: c.copies })))),
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
 			fetch('./data/city_detail.json?v=16').then(r => r.ok ? r.json() : {}).catch(() => ({})),

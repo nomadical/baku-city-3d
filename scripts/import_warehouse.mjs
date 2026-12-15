@@ -6,7 +6,7 @@
 // Needs @gltf-transform/{core,extensions,functions}, meshoptimizer and sharp resolvable from this file
 // (e.g. run a copy from a folder where they are installed):
 //   node import_warehouse.mjs <spec.json> <inDir> <repoDir>
-// spec.json: [{ name, id, title, author, at: [lon, lat], simplify?: ratio, error?, tex?: max texture px, foot?: [[[x, z], ...], ...] }]; <inDir>/<name>.glb (KHR spec-gloss already converted to metal-rough)
+// spec.json: [{ name, id, title, author, at: [lon, lat], turn?: radians, simplify?: ratio, error?, tex?: max texture px, foot?: [[[x, z], ...], ...] }]; <inDir>/<name>.glb (KHR spec-gloss already converted to metal-rough)
 import fs from 'fs'
 import { NodeIO } from '@gltf-transform/core'
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
@@ -57,6 +57,16 @@ for (const s of spec) {
 	const b0 = getBounds(scene), area = (b0.max[0] - b0.min[0]) * (b0.max[2] - b0.min[2])
 	let plates = 0
 	for (const node of root.listNodes()) if (node.getMesh() && isPlate(node, area)) { node.getMesh().dispose(); node.dispose(); plates++ }
+	// `turn` (radians about +y): the author's placement drifts a few degrees on some models; with `at` moved
+	// to match (see the spec's maker) the model is turned about its own origin here
+	if (s.turn) {
+		const c = Math.cos(s.turn / 2), q = [0, Math.sin(s.turn / 2), 0, c], cs = Math.cos(s.turn), sn = Math.sin(s.turn)
+		const mul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]]
+		for (const n of scene.listChildren()) {
+			const t = n.getTranslation()
+			n.setTranslation([t[0] * cs + t[2] * sn, t[1], -t[0] * sn + t[2] * cs]); n.setRotation(mul(q, n.getRotation()))
+		}
+	}
 	await doc.transform(prune(), dedup(), weld())
 	if (s.simplify) await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: s.simplify, error: s.error ?? 0.002 }))
 	// base to y = 0, keeping the georeferenced x/z origin
