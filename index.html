@@ -145,6 +145,7 @@
 				<li>Maiden Tower model: <a href="https://github.com/nasraddinzade/maiden-tower-simulator" target="_blank" rel="noopener">Ramin Nəsrəddinzadə</a></li>
 				<li>Old railway station: <a href="https://sketchfab.com/3d-models/baku-sabunchi-surakhani-railway-station-669ed1acd9554f07a4ceb5aa41c46523" target="_blank" rel="noopener">Karpulya</a> (CC BY 4.0)</li>
 				<li>Metro trains (81-717/714): <a href="https://sketchfab.com/3d-models/81-717-numbered-81-717-c89b6fd4794e4e319e40025b7e579928" target="_blank" rel="noopener">gildermanvladimir089</a> (CC BY 4.0)</li>
+				<li>Karabakh horses: <a href="https://sketchfab.com/3d-models/the-horse-ecfe459c6baa4377b487f89c57569d5c" target="_blank" rel="noopener">aaadragon</a> (CC BY 4.0)</li>
 				<li>Metro car interior: <a href="https://sketchfab.com/3d-models/baku-metro-wagon-blender-cycles-47f31fe192d74c9fa48dc8cc7cdb9d26" target="_blank" rel="noopener">ruzgvr96</a> (CC BY 4.0)</li>
 				<li>Baku State Circus: <a href="https://3dwarehouse.sketchup.com/model/61628569261d092e9c3aa586bd5727ed" target="_blank" rel="noopener">Optimus</a> (3D Warehouse)</li>
 				<li>JW Marriott Absheron: <a href="https://3dwarehouse.sketchup.com/model/eb011468bcc03beccdd1e08b2b03eec" target="_blank" rel="noopener">Tural C.</a> (3D Warehouse)</li>
@@ -515,7 +516,7 @@
 		// --- load data, build geometry ---
 		// GlobalBuildingAtlas houses OSM lacks (optional): fetched alongside, built after the city is on screen
 		const parkDetailReq = fetch('./data/park_detail.json?v=3').then(r => r.ok ? r.json() : null).catch(() => null)
-		const monumentsReq = fetch('./data/monuments.json?v=5').then(r => r.ok ? r.json() : {}).catch(() => ({}))
+		const monumentsReq = fetch('./data/monuments.json?v=6').then(r => r.ok ? r.json() : {}).catch(() => ({}))
 		const terrainReq = loadTerrain(new URLSearchParams(location.search).has('flat') ? null : './data/terrain') // ?flat: the old flat city, for comparison
 		// the GBA houses: downloaded, parsed and built into tiles by a worker (gbaWorker.mjs), started now
 		const GBA_URL = new URL('./data/buildings_gba.json?v=8', location.href).href

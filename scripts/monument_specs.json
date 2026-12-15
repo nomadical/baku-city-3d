@@ -56,5 +56,13 @@
 "n2027518063": {"kind": "standing", "coat": "dress"},
 "n3120160599": {"kind": "standing", "coat": "dress"},
 "n4271007489": {"kind": "bust", "fh": 1.6, "ph": 2.4, "ped": "tall", "stone": "red", "metal": "dark", "src": "half figure with violin"},
-"n4997036121": {"kind": "stele", "shape": "slab", "fh": 2, "w": 4, "d": 1.5, "src": "probably a train memorial; not identified"}
+"n4997036121": {"kind": "stele", "shape": "slab", "fh": 2, "w": 4, "d": 1.5, "src": "probably a train memorial; not identified"},
+"karabakh-horses-plinth": {"name": "Karabakh Horses Square", "kind": "stele", "at": [49.8905853, 40.3874892], "facing": 35, "fh": 0.8, "w": 8, "d": 42, "ph": 0, "ped": "none", "apron": 0, "flowers": 0, "stone": "dark", "src": "White City, 2025: seven bronze Karabakh horses on a long stone island between two carriageways; layout from Google satellite imagery"},
+"karabakh-horse-1": {"name": "Karabakh horse", "kind": "sculpture", "at": [49.8904563, 40.387373], "facing": 35, "model": "karabakh_horse_a", "fh": 2.3, "ph": 0.8, "ped": "none", "apron": 0, "flowers": 0, "metal": "bronze", "src": "pose baked from 'The Horse' by aaadragon (Sketchfab, CC BY)"},
+"karabakh-horse-2": {"name": "Karabakh horse", "kind": "sculpture", "at": [49.890525, 40.3873979], "facing": 35, "model": "karabakh_horse_b", "fh": 2.3, "ph": 0.8, "ped": "none", "apron": 0, "flowers": 0, "metal": "bronze", "src": "pose baked from 'The Horse' by aaadragon (Sketchfab, CC BY)"},
+"karabakh-horse-3": {"name": "Karabakh horse", "kind": "sculpture", "at": [49.890532, 40.387456], "facing": 35, "model": "karabakh_horse_c", "fh": 2.3, "ph": 0.8, "ped": "none", "apron": 0, "flowers": 0, "metal": "bronze", "src": "pose baked from 'The Horse' by aaadragon (Sketchfab, CC BY)"},
+"karabakh-horse-4": {"name": "Karabakh horse", "kind": "sculpture", "at": [49.8906007, 40.3874809], "facing": 35, "model": "karabakh_horse_a", "fh": 2.3, "ph": 0.8, "ped": "none", "apron": 0, "flowers": 0, "metal": "bronze", "src": "pose baked from 'The Horse' by aaadragon (Sketchfab, CC BY)"},
+"karabakh-horse-5": {"name": "Karabakh horse", "kind": "sculpture", "at": [49.8906077, 40.387539], "facing": 35, "model": "karabakh_horse_b", "fh": 2.3, "ph": 0.8, "ped": "none", "apron": 0, "flowers": 0, "metal": "bronze", "src": "pose baked from 'The Horse' by aaadragon (Sketchfab, CC BY)"},
+"karabakh-horse-6": {"name": "Karabakh horse", "kind": "sculpture", "at": [49.8906765, 40.3875639], "facing": 35, "model": "karabakh_horse_c", "fh": 2.3, "ph": 0.8, "ped": "none", "apron": 0, "flowers": 0, "metal": "bronze", "src": "pose baked from 'The Horse' by aaadragon (Sketchfab, CC BY)"},
+"karabakh-horse-7": {"name": "Karabakh horse", "kind": "sculpture", "at": [49.8906834, 40.387622], "facing": 35, "model": "karabakh_horse_a", "fh": 2.3, "ph": 0.8, "ped": "none", "apron": 0, "flowers": 0, "metal": "bronze", "src": "pose baked from 'The Horse' by aaadragon (Sketchfab, CC BY)"}
 }
