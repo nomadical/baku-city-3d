@@ -164,6 +164,19 @@ for (const b of osm.buildings) {
 	if (L >= 80 || (L >= 40 && L / W >= 7)) { b.k = 3; sheds++ }
 }
 console.log('long low untagged buildings made sheds (class 3):', sheds)
+// the oil-boom centre round the Old City (scripts/old_centre.json): its low and mid-rise houses, flats and
+// shops (up to ~5 storeys, 7-20 m) are the 1870s-1910s stone buildings: class 8, the stone-house facade.
+// Taller blocks there are Soviet or new; the Old City keeps its own houses; flagged glass stays glass.
+{
+	const oc = JSON.parse(fs.readFileSync(new URL('./old_centre.json', import.meta.url)))
+	let stone = 0
+	for (const b of osm.buildings) {
+		if (b.k > 2 || b.g || b.h < 7 || b.h > 20) continue
+		const n = b.r.length - 1, c = b.r.slice(0, n).reduce((a, q) => [a[0] + q[0] / n, a[1] + q[1] / n], [0, 0])
+		if (pointInRing(c, oc.centre) && !pointInRing(c, oc.oldCity)) { b.k = 8; stone++ }
+	}
+	console.log('old-centre stone houses (class 8):', stone)
+}
 // small tall buildings standing against a glass tower (within 6 m) are its annexes, stair and lift cores,
 // mapped as separate outlines: the tower's curtain wall (g), not a sliver of flats between glass towers
 {

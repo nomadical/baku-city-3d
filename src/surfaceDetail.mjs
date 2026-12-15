@@ -137,6 +137,57 @@ export const FACADE_DAY = `
 		if (k < -1.5) {
 			// class -2: glass balustrade, grey-green and reflective
 			roughnessFactor = 0.1; metalnessFactor = 0.6;
+		} else if (k > 7.5) {
+			// class 8: the oil-boom centre's stone houses (1870s-1910s, scripts/drop_temporary.mjs): honey limestone
+			// ashlar, tall storeys, a rusticated ground floor with arched openings, round-headed windows in light
+			// stone surrounds with a keystone and sill, a string course at every floor, pediments on the first floor
+			float near = 1.0 - smoothstep(90.0, 420.0, length(vViewPosition));
+			float FH = clamp(bh / max(1.0, floor(bh / 4.6 + 0.5)), 3.8, 5.4), WW = 3.4;
+			float fl = floor(vWPos.y / FH), fyh = fract(vWPos.y / FH), yl = fyh * FH; // floor index, height in it
+			float bx = fract(u / WW), xl = (bx - 0.5) * WW; // across the bay, metres from its centre
+			float grain = sdNoise(vec2(u, vWPos.y) * 1.3 + seed * 11.0);
+			float roofless = step(vWPos.y, bh - para - 0.6); // the cornice band keeps its own look
+			// ashlar: 0.45 m courses, staggered 0.9 m joints; deep rustication on the ground floor
+			float ground = 1.0 - step(FH, vWPos.y);
+			float cy = abs(fract(vWPos.y / 0.45) - 0.5), jx = abs(fract(u / 0.9 + 0.5 * floor(vWPos.y / 0.45)) - 0.5);
+			float course = smoothstep(0.40, 0.5, cy), joint = smoothstep(0.46, 0.5, jx);
+			diffuseColor.rgb *= mix(1.0, 0.93 + 0.12 * grain, wallF * near);
+			diffuseColor.rgb *= 1.0 - wallF * near * (ground > 0.5 ? 0.32 * smoothstep(0.32, 0.5, cy) + 0.12 * joint : 0.08 * max(course, joint));
+			// string course at each floor line: a light band with its shadow under it
+			float band = step(yl, 0.28) * step(0.5, fl) * wallF * roofless;
+			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.70, 0.52), band * 0.55);
+			diffuseColor.rgb *= 1.0 - 0.25 * step(0.28, yl) * step(yl, 0.4) * step(0.5, fl) * wallF * roofless;
+			// the opening: ground floor wide and arched (doors, shops), upper floors round-headed windows
+			float hw = ground > 0.5 ? 1.05 : 0.62, y0 = ground > 0.5 ? 0.15 : 0.95, y1 = ground > 0.5 ? FH - 0.75 : FH - 1.0;
+			float spring = y1 - hw; // where the arch starts
+			float inRect = step(abs(xl), hw) * step(y0, yl) * step(yl, spring);
+			float inArch = step(length(vec2(xl, yl - spring)), hw) * step(spring, yl);
+			float open = max(inRect, inArch) * wallF * roofless;
+			// the light stone surround, 0.18 m wide, a keystone on top, a sill under the window
+			float sr = 0.18;
+			float aroundRect = step(abs(xl), hw + sr) * step(y0 - sr * (1.0 - ground), yl) * step(yl, spring);
+			float aroundArch = step(length(vec2(xl, yl - spring)), hw + sr) * step(spring, yl);
+			float surround = max(aroundRect, aroundArch) * (1.0 - open) * wallF * roofless;
+			float key = step(abs(xl), 0.16) * step(y1 - 0.05, yl) * step(yl, y1 + sr + 0.12) * wallF * roofless;
+			float sill = (1.0 - ground) * step(abs(xl), hw + 0.3) * step(y0 - 0.2, yl) * step(yl, y0) * wallF * roofless;
+			vec3 lightStone = vec3(0.86, 0.77, 0.58);
+			diffuseColor.rgb = mix(diffuseColor.rgb, lightStone * (0.95 + 0.08 * grain), max(max(surround, key), sill) * 0.75);
+			diffuseColor.rgb *= 1.0 - 0.3 * (1.0 - ground) * step(abs(xl), hw + 0.3) * step(y0 - 0.32, yl) * step(yl, y0 - 0.2) * wallF * roofless;
+			// a triangular pediment over the first-floor windows on some houses
+			float ped = step(0.5, fl) * step(fl, 1.5) * step(0.45, seed) * wallF * roofless;
+			float py = yl - (y1 + sr + 0.15);
+			float tri = step(0.0, py) * step(py, 0.55 * (1.0 - abs(xl) / (hw + 0.45)));
+			diffuseColor.rgb = mix(diffuseColor.rgb, lightStone, ped * tri * 0.75);
+			// glass: dark, the sky towards the top; dark timber frames, a transom at the spring of the arch
+			float rr = fract(sin(dot(vec2(floor(u / WW), fl), vec2(41.3, 17.9))) * 9731.17);
+			vec3 g = glass + vec3(0.04) * rr + vec3(0.05, 0.07, 0.09) * smoothstep(y0, y1, yl) * near;
+			g = mix(g, vec3(0.40, 0.34, 0.28), step(0.75, rr) * step(yl, spring) * 0.55);
+			float fr = max(step(hw - 0.07, abs(xl)) * inRect, step(abs(xl), 0.035) + step(abs(yl - spring), 0.04));
+			g = mix(g, vec3(0.24, 0.17, 0.12), clamp(fr, 0.0, 1.0) * near);
+			diffuseColor.rgb = mix(diffuseColor.rgb, g, open);
+			roughnessFactor = mix(roughnessFactor, 0.15, open);
+			metalnessFactor = mix(metalnessFactor, 0.25, open);
+			diffuseColor.rgb *= 1.0 - 0.18 * wallF * (1.0 - smoothstep(0.3, 1.8, vWPos.y)); // grime at the foot
 		} else if (k > 6.5) {
 			// class 7: glazed core behind balcony slabs (Port Baku Residences): floor-to-ceiling glass
 			// with dark frames, stone piers between the flats

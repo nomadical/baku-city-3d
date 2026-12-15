@@ -294,7 +294,7 @@
 		import { tileMesh, adoptTiles, tileInstances, distanceLod } from './src/tiles.mjs?v=8'
 		import { batchTiles, batching } from './src/batch.mjs?v=1'
 		const BATCH = !new URLSearchParams(location.search).has('nobatch') // ?nobatch: one draw per tile, for comparison
-		import { makePalette } from './src/palette.mjs?v=1'
+		import { makePalette } from './src/palette.mjs?v=3'
 		import { buildTerrainLod } from './src/terrainLod.mjs?v=2'
 		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=17'
 		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=3'
@@ -313,7 +313,7 @@
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=22'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=4'
-		import { detailGround, detailGrass, detailSea, FACADE_DAY, NOISE } from './src/surfaceDetail.mjs?v=17'
+		import { detailGround, detailGrass, detailSea, FACADE_DAY, NOISE } from './src/surfaceDetail.mjs?v=18'
 		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=17'
 		import { buildTunnelPortals } from './src/tunnels.mjs?v=3'
 		import { junctionAsphalt } from './src/gores.mjs?v=4'
@@ -519,9 +519,9 @@
 		// the GBA houses: downloaded, parsed and built into tiles by a worker (gbaWorker.mjs), started now
 		const GBA_URL = new URL('./data/buildings_gba.json?v=8', location.href).href
 		let gbaWorker = null
-		try { gbaWorker = new Worker(new URL('./src/gbaWorker.mjs?v=4', location.href), { type: 'module' }); gbaWorker.postMessage({ fetch: GBA_URL }) } catch (e) { gbaWorker = null }
+		try { gbaWorker = new Worker(new URL('./src/gbaWorker.mjs?v=6', location.href), { type: 'module' }); gbaWorker.postMessage({ fetch: GBA_URL }) } catch (e) { gbaWorker = null }
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, treesBuf] = await Promise.all([
-			fetch('./data/buildings.json?v=15').then(r => r.json()),
+			fetch('./data/buildings.json?v=16').then(r => r.json()),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
 			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
 				.catch(() => fetch('./data/bus_routes_osm.json').then(r => r.ok ? r.json() : { routes: [] }))
@@ -634,14 +634,16 @@
 				.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + FACADE_DAY)
 				.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n'
 					// low houses (under 8 m, mostly the GlobalBuildingAtlas ones): own storey height and bays, as in FACADE_DAY
-					+ '{ float house=1.0-step(8.0,vB.y);'
+					+ '{ float house=1.0-step(8.0,vB.y), hist=step(7.5,vB.x)*step(vB.x,8.5);'
 					+ ' float fh=house>0.5?vB.y/max(1.0,floor(vB.y/2.8)):3.6, ww=house>0.5?3.4:4.2;'
+					// the old stone houses (class 8): their taller storeys and narrower bays, as in FACADE_DAY
+					+ ' if(hist>0.5&&house<0.5){ fh=clamp(vB.y/max(1.0,floor(vB.y/4.6+0.5)),3.8,5.4); ww=3.4; }'
 					+ ' float fy=fract(vWPos.y/fh);'
-					+ ' float row=step(0.30,fy)*step(fy,0.82)*(1.0-house*step(vB.y-0.05,vWPos.y));'
+					+ ' float row=hist>0.5&&house<0.5?step(0.95/fh,fy)*step(fy,1.0-1.0/fh):step(0.30,fy)*step(fy,0.82)*(1.0-house*step(vB.y-0.05,vWPos.y));'
 					// columns run along each wall: horizontal coordinate = position along the wall's tangent
 					+ ' vec2 tg=normalize(vec2(-vWNrm.z, vWNrm.x)+1e-5); float u=dot(vWPos.xz, tg);'
 					+ ' float cx=fract(u/ww);'
-					+ ' float colm=step(0.25,cx)*step(cx,0.80);'
+					+ ' float colm=hist>0.5&&house<0.5?step(abs(cx-0.5)*3.4,0.62):step(0.25,cx)*step(cx,0.80);'
 					+ ' vec2 cell=floor(vec2(u, vWPos.y)/vec2(ww,fh));'
 					+ ' float rr=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);'
 					// houses: most are lived in and lit in the evening, but some stand dark (empty, asleep, away)

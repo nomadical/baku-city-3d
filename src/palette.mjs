@@ -31,6 +31,7 @@ export function makePalette(Color) {
 			case 3: return c.setHSL(0.58, 0.06, 0.32 + r1 * 0.08)              // industrial
 			case 4: return c.setHSL(0.11, 0.42, 0.46 + r1 * 0.06)              // civic: pale cream stone
 			case 5: return c.setHSL(0.07, 0.22, 0.28 + r1 * 0.08)              // sheds, garages
+			case 8: return c.setHSL(0.095 + r2 * 0.02, 0.52 + r1 * 0.12, 0.44 + r1 * 0.07) // oil-boom stone houses: honey limestone
 			default:
 				if (r2 < 0.56) return c.setHSL(0.095 + r1 * 0.025, 0.42 + r1 * 0.16, 0.34 + r1 * 0.1) // Absheron limestone
 				if (r2 < 0.68) return c.setHSL(0.125, 0.5, 0.40 + r1 * 0.06)    // ochre-yellow paint
