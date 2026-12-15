@@ -43,7 +43,7 @@ function pointInRing([x, y], ring) {
 }
 const cleared = (c, gba = false) => CLEAR.some(a => (gba || !a.gbaOnly) && pointInRing(c, a.ring))
 
-// heights that come out wrong: OSM buildings without height tags that took a GlobalBuildingAtlas estimate,
+// heights (h), glass (g) or class (k) that come out wrong: OSM buildings without height tags that took a GlobalBuildingAtlas estimate, or untagged ones,
 // matched by the first vertex of their outline
 const HEIGHT = [
 	// Port Baku Mall (w286020273): untagged, GBA gives it 48 m, the height of the apartment block it
@@ -52,6 +52,9 @@ const HEIGHT = [
 	// (both mall outlines are glazed all round, white fins: g gives them the curtain-wall facade, not flats')
 	{ name: 'Port Baku Mall', at: [49.859392, 40.37511], n: 24, h: 16, g: 1 },
 	{ name: 'Port Baku Mall, west wing', at: [49.858554, 40.375389], n: 9, g: 1 },
+	// w307000322: untagged 381 m L-shaped outline; on Esri imagery the podium of a shopping
+	// complex (glass dome, pyramid and atrium skylights), not flats: k 3 for mostly blank cladding (the commercial class draws a full window grid)
+	{ name: 'shopping podium (w307000322)', at: [49.853932, 40.414373], n: 33, k: 3 },
 	// SOCAR Tower annex (w357399623): the 6-storey podium at the tower's foot is a glass building; g marks it
 	// for the curtain-wall facade (otherwise only towers of 45 m and more get one)
 	{ name: 'SOCAR Tower annex', at: [49.883219, 40.4057], n: 24, g: 1 },
@@ -133,6 +136,7 @@ for (const b of osm.buildings) for (const f of HEIGHT) {
 	if (b.r.length !== f.n || b.r[0][0] !== f.at[0] || b.r[0][1] !== f.at[1]) continue
 	if (f.h && b.h !== f.h) { b.h = f.h; fixed++ }
 	if (f.g && !b.g) { b.g = 1; fixed++ }
+	if (f.k !== undefined && b.k !== f.k) { b.k = f.k; fixed++ }
 }
 // untagged (class 0) low buildings that are long, or long and thin, are not flats: on Esri imagery they are
 // rows of shops and garages along roads, market stalls, depot and warehouse sheds. Class 3 (industrial:
