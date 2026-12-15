@@ -6,7 +6,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
-const STYLE = { classic: 1, gothic: 2, arcade: 3, stalinist: 4, modern: 5, fins: 6, stone: 7, stadium: 8, pavilion: 7, venetian: 2, academy: 4 }
+const STYLE = { classic: 1, gothic: 2, arcade: 3, stalinist: 4, modern: 5, fins: 6, stone: 7, stadium: 8, pavilion: 7, venetian: 2, academy: 4, ogive: 5 }
 const openRing = r => (r.length > 1 && r[0][0] === r.at(-1)[0] && r[0][1] === r.at(-1)[1] ? r.slice(0, -1) : r)
 const centroid = P => P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0])
 function pointInRing([x, y], ring) {
@@ -477,6 +477,42 @@ function stadium(s, proj, facade, parts) {
 	parts.push(paint(place(new THREE.BoxGeometry(0.4, 0.45, 68), f.c[0], 0.28, f.c[1], ry), 0xf2f2f2)) // halfway line
 }
 
+// ---------- the Ritz-Carlton (ex-Trump Tower, 2015), from photos: a slab whose broad faces are a tall
+// pointed arch, the walls curving in from low down to meet at the top; bronze floor bands with glass
+// ribbons between them; a canopy over the entrance. The footprint's frame gives the slab's width and depth.
+function ogive(s, P, H, st, facades, parts) {
+	const f = frame(P), L = f.L, W = f.W * 0.92, y0 = s.y0 ?? 35, N = 40
+	// a pointed arch over the width 2L: two arcs of radius R meeting at height H above the springing y0
+	const rise = H - y0, R = (rise * rise + L * L) / (2 * L)
+	const yAt = l => y0 + Math.sqrt(Math.max(0, R * R - (Math.abs(l) + R - L) ** 2))
+	const pos = [], push = (...v) => { for (const p of v) pos.push(...p) }
+	const pt = (l, w, y) => { const [x, z] = at(f, l, w); return [x, y, z] }
+	for (let i = 0; i < N; i++) {
+		const la = -L + 2 * L * i / N, lb = -L + 2 * L * (i + 1) / N, ya = yAt(la), yb = yAt(lb)
+		for (const w of [W, -W]) { // the broad faces, wound to face out
+			const q = [pt(la, w, 0), pt(lb, w, 0), pt(lb, w, yb), pt(la, w, ya)]
+			if (w > 0) push(q[0], q[2], q[1], q[0], q[3], q[2]); else push(q[0], q[1], q[2], q[0], q[2], q[3])
+		}
+		// the curved crown between them
+		const a1 = pt(la, W, ya), b1 = pt(lb, W, yb), a2 = pt(la, -W, ya), b2 = pt(lb, -W, yb)
+		push(a1, a2, b2, a1, b2, b1)
+	}
+	for (const [l, sg] of [[-L, -1], [L, 1]]) { // the narrow ends, up to the springing
+		const q = [pt(l, W, 0), pt(l, -W, 0), pt(l, -W, y0), pt(l, W, y0)]
+		if (sg > 0) push(q[0], q[1], q[2], q[0], q[2], q[3]); else push(q[0], q[2], q[1], q[0], q[3], q[2])
+	}
+	const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals()
+	paint(g, s.col)
+	const n = g.attributes.position.count, a = new Float32Array(n * 3)
+	for (let i = 0; i < n; i++) a.set([st, H, s.fh || 4.5], i * 3)
+	g.setAttribute('aS', new THREE.BufferAttribute(a, 3))
+	facades.push(g)
+	// entrance canopy on the broad face nearest the street
+	const fr = front(f, s.front ?? 0), [cx, cz] = [f.c[0] + fr.n[0] * (fr.depth + 4), f.c[1] + fr.n[1] * (fr.depth + 4)]
+	parts.push(paint(place(new THREE.BoxGeometry(18, 0.8, 9), cx, 7, cz, -Math.atan2(fr.t[1], fr.t[0])), 0x3a3634))
+	for (const k of [-1, 1]) parts.push(paint(place(new THREE.CylinderGeometry(0.4, 0.4, 7, 8), cx + fr.t[0] * 7 * k + fr.n[0] * 3, 3.5, cz + fr.t[1] * 7 * k + fr.n[1] * 3), 0x3a3634))
+}
+
 // ---------- fountains (Fountains Square) and the Double Gates' towers ----------
 function fountains(s, proj, parts) {
 	const P = openRing(s.ring).map(([lon, lat]) => proj(lon, lat))
@@ -513,6 +549,7 @@ export function buildSightDetail(doc, proj, uNight, stoneMat) {
 		for (const b of s.b) {
 			const P = openRing(b.r).map(([lon, lat]) => proj(lon, lat))
 			if (s.style === 'pavilion') { flames.push(pavilion(P, parts)); continue }
+			if (s.style === 'ogive') { ogive(s, P, b.h, st, facades, parts); continue }
 			extrude(b.r, b.i, b.h, b.mh, proj, s.col ?? 0xc0a27a, st, s.fh || 4, facades)
 			if (s.style === 'classic') classicParts(s, P, b.h, parts)
 			if (s.style === 'gothic') gothicParts(s, P, b.h, parts)
