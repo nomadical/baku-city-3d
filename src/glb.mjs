@@ -7,6 +7,17 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 export const loadGLB = url => new Promise(res => loader.load(String(url), g => res(g.scene), undefined, e => { console.warn('model failed', String(url), e); res(null) }))
 
+// by day a model's own colours are lifted a little (emissive = its texture or colour, so the lift keeps the
+// hue, where the sky's reflection would bleach it): the hemisphere and ambient light alone leave a
+// photo-textured model darker than the city's facades. Off at night. setModelDay(0..1) from the frame loop.
+const LIFT = 0.3, lifted = new Set()
+let dayNow = 1
+export function setModelDay(day) {
+	if (Math.abs(day - dayNow) < 0.01) return
+	dayNow = day
+	for (const m of lifted) m.emissiveIntensity = LIFT * day
+}
+
 // opaque, shadow-casting, sky reflection damped: Sketchfab exports often mark whole materials as blended, which sorts badly in a city
 export function solidify(obj) {
 	obj.traverse(o => {
@@ -14,7 +25,13 @@ export function solidify(obj) {
 		o.castShadow = o.receiveShadow = true
 		for (const m of [].concat(o.material)) {
 			if (m.transparent && (m.opacity ?? 1) > 0.95) { m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true }
-			m.envMapIntensity = 0.35 // as the city's own facades: the bright day sky at full strength washes a model out white
+			if (m.emissive && m.emissive.getHex() === 0 && !m.emissiveMap) {
+				if (m.map) { m.emissiveMap = m.map; m.emissive.setRGB(1, 1, 1) } else m.emissive.copy(m.color)
+				m.emissiveIntensity = LIFT * dayNow; lifted.add(m); m.needsUpdate = true
+			}
+			// the sky's reflection is bright enough to bleach a photo-textured model at a few per cent (0.06 already
+			// washes the Carpet Museum's gold out under an overcast sky): a trace of it, for the glass
+			m.envMapIntensity = 0.03
 		}
 	})
 	return obj

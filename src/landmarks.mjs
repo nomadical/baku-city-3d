@@ -12,7 +12,7 @@ import { conventionCenter } from './conventionCenter.mjs?v=3'
 import { heydarMosque } from './heydarMosque.mjs?v=2'
 import { tazaPir, jumaMosque, bibiHeybat } from './mosques.mjs?v=1'
 import { gymnasticsArena } from './arenas.mjs?v=1'
-import { loadGLB, solidify, placeModel } from './glb.mjs?v=2'
+import { loadGLB, solidify, placeModel } from './glb.mjs?v=3'
 import { flagSquare, FLAG_BASE } from './flagSquare.mjs?v=4'
 import { hilton, parkBulvar } from './boulevard.mjs?v=4'
 
@@ -33,7 +33,7 @@ const ringCentroid = r => {
 
 // buildings whose generic extrusion is replaced by a landmark model
 export function makeLandmarkFilter(doc) {
-	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent, doc.maidenTower, doc.socarTower, doc.bahramovStadium, doc.ganjlikMall, doc.denizMall, doc.conventionCenter, doc.hilton, doc.parkBulvar, doc.tazaPir, doc.jumaMosque, doc.bibiHeybat, doc.gymnasticsArena, doc.oldStation, ...(doc.warehouse || []), doc.heydarMosque && doc.heydarMosque, doc.heydarMosque && { ring: doc.heydarMosque.dome }, doc.flagSquare, doc.flamePodium, doc.flamePodium && { ring: doc.flamePodium.north }, ...(doc.portBaku || [])].filter(Boolean).map(x => x.ring)
+	const rings = [doc.crystalHall, doc.heydarAliyevCenter, doc.crescent, doc.maidenTower, doc.socarTower, doc.bahramovStadium, doc.ganjlikMall, doc.denizMall, doc.conventionCenter, doc.hilton, doc.parkBulvar, doc.tazaPir, doc.jumaMosque, doc.bibiHeybat, doc.gymnasticsArena, doc.oldStation, ...(doc.warehouse || []).flatMap(w => (w.rings || [w.ring]).map(ring => ({ ring }))), doc.heydarMosque && doc.heydarMosque, doc.heydarMosque && { ring: doc.heydarMosque.dome }, doc.flagSquare, doc.flamePodium, doc.flamePodium && { ring: doc.flamePodium.north }, ...(doc.portBaku || [])].filter(Boolean).map(x => x.ring)
 	// the residence comb is matched by its exact outline: the mall interlocking with it has its centroid inside
 	const res = doc.portBakuResidence && doc.portBakuResidence.ring
 	const isRes = b => res && b.r.length === res.length && b.r[0][0] === res[0][0] && b.r[0][1] === res[0][1]
@@ -41,7 +41,9 @@ export function makeLandmarkFilter(doc) {
 	// (and those right round it: the outline grown by 12 %, as scripts/drop_temporary.mjs does for GBA)
 	const fr = doc.flagSquare && doc.flagSquare.ring, fc = fr && ringCentroid(fr)
 	const flag = fr && fr.map(([x, y]) => [fc[0] + (x - fc[0]) * 1.12, fc[1] + (y - fc[1]) * 1.12])
-	return b => isRes(b) || rings.some(r => pointInRing(ringCentroid(b.r), r)) || !!flag && b.r.some(p => pointInRing(p, flag))
+	// the blocks a copy of a 3D Warehouse block model stands on (data/block_reuse.json), by their first vertex
+	const copies = new Set((doc.blockReuse || []).map(c => c.key))
+	return b => isRes(b) || copies.has(`${b.r[0][0]},${b.r[0][1]}`) || rings.some(r => pointInRing(ringCentroid(b.r), r)) || !!flag && b.r.some(p => pointInRing(p, flag))
 }
 
 // ---------- Port Baku Residences: three slabs stepping up in terraces ----------
@@ -943,11 +945,52 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 		group.add(holder)
 	}
 	// 3D Warehouse models: georeferenced (origin at their lon/lat, north -Z, metres), base already at y = 0
+	// 3D Warehouse models stream in nearest the camera first, three at a time, so the page does not wait on
+	// their ~20 MB (the generic buildings under them are already gone: a far one is briefly a gap)
+	const whQueue = []
 	for (const w of doc.warehouse || []) {
 		const holder = new THREE.Group(), [x, z] = proj(...w.at)
 		holder.position.set(x, 0, z)
-		loadGLB(new URL(`../${w.file}?v=1`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); terrainMode(holder, 'off') } })
 		group.add(holder)
+		whQueue.push({ w, holder, x, z })
+	}
+	// copies of the ordinary block models on their twins (scripts/reuse_blocks.mjs): one InstancedMesh per
+	// part of the model, each copy level on the lowest ground under its outline. Outside `group`, which the
+	// page grounds as a whole per child.
+	const reuse = new THREE.Group(), byModel = {}
+	for (const c of doc.blockReuse || []) (byModel[c.model] ||= []).push(c)
+	const copyBlocks = (w, model) => {
+		const C = byModel[w.name]; if (!C) return
+		const [ax, az] = proj(...w.at), R = w.ring.map(p => { const [x, z] = proj(...p); return [x - ax, z - az] })
+		const place = C.map(c => {
+			const [x, z] = proj(...c.at), cs = Math.cos(c.rot), sn = Math.sin(c.rot)
+			let y = Infinity
+			for (const [u, v] of R) y = Math.min(y, (ground || baseAt)(x + u * cs + v * sn, z - u * sn + v * cs))
+			return new THREE.Matrix4().makeRotationY(c.rot).setPosition(x, Number.isFinite(y) ? y : 0, z)
+		})
+		// each part's transform within the model (the model sits in its holder, already placed in the city)
+		model.parent.updateMatrixWorld(true)
+		const inv = model.parent.matrixWorld.clone().invert(), M = new THREE.Matrix4(), rel = new THREE.Matrix4()
+		model.traverse(o => {
+			if (!o.isMesh) return
+			rel.multiplyMatrices(inv, o.matrixWorld)
+			const im = new THREE.InstancedMesh(o.geometry, o.material, place.length)
+			place.forEach((P, i) => im.setMatrixAt(i, M.multiplyMatrices(P, rel)))
+			im.castShadow = im.receiveShadow = true
+			im.computeBoundingSphere()
+			reuse.add(im)
+		})
+		terrainMode(reuse, 'off')
+	}
+	let whBusy = 0
+	const whPump = cam => {
+		while (whBusy < 3 && whQueue.length) {
+			let best = 0, bd = Infinity
+			for (let i = 0; i < whQueue.length; i++) { const q = whQueue[i], d = (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2; if (d < bd) { bd = d; best = i } }
+			const { w, holder } = whQueue.splice(best, 1)[0]
+			whBusy++
+			loadGLB(new URL(`../${w.file}?v=1`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); terrainMode(holder, 'off'); copyBlocks(w, m) } }).finally(() => whBusy--)
+		}
 	}
 	if (doc.flamePodium && ground) group.add(flamePodium(doc.flamePodium, proj, uNight, ground))
 	if (doc.maidenTower) group.add(maidenTower(doc.maidenTower, proj, uNight, new URL('../data/models/maiden_tower.bin?v=2', import.meta.url)))
@@ -968,5 +1011,5 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 	const av = aviationLights(tops, uNight)
 	group.add(av.obj)
 
-	return { group, lights: av.obj, setWind: fp.setWind, update() { fp.update(); eye.update(); av.update(uTime.value) } }
+	return { group, reuse, lights: av.obj, setWind: fp.setWind, update(cam) { fp.update(); eye.update(); av.update(uTime.value); if (cam && whQueue.length) whPump(cam) } }
 }

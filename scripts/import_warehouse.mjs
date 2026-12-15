@@ -6,7 +6,7 @@
 // Needs @gltf-transform/{core,extensions,functions}, meshoptimizer and sharp resolvable from this file
 // (e.g. run a copy from a folder where they are installed):
 //   node import_warehouse.mjs <spec.json> <inDir> <repoDir>
-// spec.json: [{ name, id, title, author, at: [lon, lat], simplify?: ratio, error? }]; <inDir>/<name>.glb (KHR spec-gloss already converted to metal-rough)
+// spec.json: [{ name, id, title, author, at: [lon, lat], simplify?: ratio, error?, tex?: max texture px, foot?: [[[x, z], ...], ...] }]; <inDir>/<name>.glb (KHR spec-gloss already converted to metal-rough)
 import fs from 'fs'
 import { NodeIO } from '@gltf-transform/core'
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
@@ -62,14 +62,20 @@ for (const s of spec) {
 	// base to y = 0, keeping the georeferenced x/z origin
 	const pts = []
 	for (const node of root.listNodes()) if (node.getMesh()) for (const p of worldVerts(node)) pts.push(p)
-	const minY = Math.min(...pts.map(p => p[1]))
+	let minY = Infinity, maxY = -Infinity
+	for (const p of pts) { if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1] }
 	for (const n of scene.listChildren()) { const t = n.getTranslation(); n.setTranslation([t[0], t[1] - minY, t[2]]) }
-	await doc.transform(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [1024, 1024] }), meshopt({ encoder: MeshoptEncoder, level: 'medium' }))
+	await doc.transform(textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [s.tex ?? 1024, s.tex ?? 1024], quality: s.tex ? 72 : undefined }), meshopt({ encoder: MeshoptEncoder, level: 'medium' }))
 	const out = `data/models/wh_${s.name}.glb`
 	await io.write(`${repo}/${out}`, doc)
-	const ring = hull(pts.map(p => [p[0], p[2]])), lonlat = ring.concat([ring[0]]).map(([x, z]) => [+(s.at[0] + x / KX).toFixed(7), +(s.at[1] - z / KZ).toFixed(7)])
+	// the outline that removes the generic buildings under the model: its roofs' footprint when the spec
+	// gives one (`foot`: local x/z rings, measured on the raised roof faces, so the paving and kerbs some
+	// models carry round the building do not swallow the neighbours), else the convex hull of the model
+	const toLL = r => r.map(([x, z]) => [+(s.at[0] + x / KX).toFixed(7), +(s.at[1] - z / KZ).toFixed(7)])
+	const hr = hull(pts.map(p => [p[0], p[2]])), rings = s.foot ? s.foot.map(toLL) : [toLL(hr.concat([hr[0]]))]
+	const lonlat = rings[0]
 	let tris = 0; for (const m of root.listMeshes()) for (const p of m.listPrimitives()) tris += (p.getIndices()?.getCount() ?? p.getAttribute('POSITION').getCount()) / 3
-	console.log(s.name, 'plates', plates, 'tris', Math.round(tris), 'h', (Math.max(...pts.map(p => p[1])) - minY).toFixed(1), (fs.statSync(`${repo}/${out}`).size / 1024).toFixed(0) + ' KB')
-	models.push({ name: s.name, title: s.title, author: s.author, url: `https://3dwarehouse.sketchup.com/model/${s.id}`, file: out, at: s.at, ring: lonlat })
+	console.log(s.name, 'plates', plates, 'tris', Math.round(tris), 'h', (maxY - minY).toFixed(1), (fs.statSync(`${repo}/${out}`).size / 1024).toFixed(0) + ' KB')
+	models.push({ name: s.name, title: s.title, author: s.author, url: `https://3dwarehouse.sketchup.com/model/${s.id}`, file: out, at: s.at, ring: lonlat, ...(rings.length > 1 ? { rings } : {}) })
 }
 fs.writeFileSync(`${repo}/data/warehouse.json`, JSON.stringify({ source: '3D Warehouse (SketchUp), used under its General Model License; geolocated by their authors', models }))

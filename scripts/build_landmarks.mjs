@@ -171,10 +171,7 @@ const out = {
 	// Hilton Baku: 25 floors (press releases); podium, slab and crown band from the photos against the floor
 	// count; the drum's radius from the aerial imagery
 	hilton: { ring: outer(pick('way', 152192792, 'MultiPolygon')), podium: 12, h: 84, crown: 90, drum: 92, drumR: 10 },
-	// Park Bulvar: 4 floors above ground (Wikipedia); eave and vault crown from the photos; the central block
-	// is OSM's building:part (w1376705837); the two glass bubbles placed and sized on the aerial imagery
-	parkBulvar: { ring: outer(pick('way', 152192493, 'MultiPolygon')), block: outer(pick('way', 1376705837, 'MultiPolygon')), eave: 9, h: 22, blockH: 21,
-		bubbles: [[49.8505, 40.370971, 14], [49.84916, 40.370539, 6.5]] },
+	// Park Bulvar: Teymur H.'s 3D Warehouse model (data/warehouse.json) replaced the drawn vault
 	// Little Venice: OSM's water outline; the planted islands [lon, lat, width, length] (along the canals) and
 	// the two footbridges traced on Esri aerial imagery (reference only)
 	littleVenice: { ring: outer(pick('way', 356483868, 'MultiPolygon')),

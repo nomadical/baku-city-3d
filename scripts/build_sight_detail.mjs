@@ -97,10 +97,8 @@ add('ismailiyya', 'venetian', inside(outline(feat('way', 153876715))), { col: 0x
 	const core = [meet(front_, left), meet(front_, right), meet(back, right), meet(back, left)]
 	add('academy', 'academy', inside(R), { col: 0xd6bd8c, fh: 4.4, h: 18, core: [...core, core[0]], coreH: 36, towerH: 9, exact: true })
 }
-// Puppet Theatre (1910, the former Phenomen cinema): two storeys, white pilasters, two domed corner cupolas
-add('puppet-theatre', 'classic', inside(outline(feat('way', 152184311))), { col: 0xeadcae, fh: 6, cupolas: 2, h: 12 })
+// Puppet Theatre and Museum Center: 3D Warehouse models (data/warehouse.json)
 // Museum Centre (1980s, the former Lenin Museum): slim white piers in front of dark glass
-add('museum-center', 'fins', inside(outline(feat('way', 25359715))), { col: 0xeee8dc, h: 18 })
 // Four Seasons (2012): Beaux-Arts sandstone, a verdigris mansard with domed corner pavilions (Commons photos)
 add('four-seasons', 'classic', inside(outline(feat('way', 152190583))), { col: 0xd9c49b, fh: 4, h: 30, mansard: true })
 // National Drama Theatre (1960): a stone box fronted by a colonnade of tall square piers (Commons)

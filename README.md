@@ -51,6 +51,55 @@ three.js, SunCalc and earcut load from CDNs.
   - Hajibeyov Baku Music Academy: [model](https://3dwarehouse.sketchup.com/model/6dee648e05bcb68d2a3a2d6c0c07d411) by Teymur H.
   - State Property Committee: [model](https://3dwarehouse.sketchup.com/model/3d257bb40f9c684c28d9312cf8e19ede) by Teymur H.
   - Turkish Martyrs' Mosque: [model](https://3dwarehouse.sketchup.com/model/b259de9846dc5af46f1a3a6335ac330b) by Alili Ramiz
+  - Siniqqala Mosque (Muhammad Mosque): [model](https://3dwarehouse.sketchup.com/model/2195162d7dccb58a778dcb5523c590ef) by Murad A.
+  - Supreme Court: [model](https://3dwarehouse.sketchup.com/model/6e99f3cadab3c3f82a3a2d6c0c07d411) by Teymur H.
+  - State Russian Drama Theatre: [model](https://3dwarehouse.sketchup.com/model/2c2c8c33375a462c2a3a2d6c0c07d411) by Teymur H.
+  - Central Bank of Azerbaijan: [model](https://3dwarehouse.sketchup.com/model/22c8812f37b5689354bb66a999543af2) by Alili Ramiz
+  - Chirag Plaza: [model](https://3dwarehouse.sketchup.com/model/46e7dd92804c082a2a3a2d6c0c07d411) by Teymur H.
+  - Baku City Police Department: [model](https://3dwarehouse.sketchup.com/model/b27e1a4df26a0b6728d9312cf8e19ede) by Teymur H.
+  - Azerbaijan Railways headquarters: [model](https://3dwarehouse.sketchup.com/model/6d3bdec6085a02d72a3a2d6c0c07d411) by Teymur H.
+  - Baku City Executive Power: [model](https://3dwarehouse.sketchup.com/model/2f17cf65347c740c2a3a2d6c0c07d411) by Teymur H.
+  - Altes Plaza: [model](https://3dwarehouse.sketchup.com/model/90e58a8b45003f1dce9383f68b37e018) by Tural C.
+  - Park Bulvar (English: Park Boulevard): [model](https://3dwarehouse.sketchup.com/model/2838f1b8-5975-47bc-8569-c72e2c46ed61) by Teymur H.
+  - Museum Center: [model](https://3dwarehouse.sketchup.com/model/419dc42cd9c2a1d128d9312cf8e19ede) by Teymur H.
+  - RESPUBLIKA Hotel: [model](https://3dwarehouse.sketchup.com/model/44cb4fdc6ae41ef42a3a2d6c0c07d411) by Teymur H.
+  - 225 school: [model](https://3dwarehouse.sketchup.com/model/f39c75c0a49eda76b5b21fc4e69ab2b4) by Huseyn
+  - B.Nuriyev 16a: [model](https://3dwarehouse.sketchup.com/model/915278828ade16cc23df0e0c2781f4d6) by Nanit
+  - Neftqaztikinti tresti: [model](https://3dwarehouse.sketchup.com/model/4494a651-434e-4635-a906-f597b93fc244) by Qorkhmaz Jav
+  - School #6, Baku: [model](https://3dwarehouse.sketchup.com/model/6485e67ac39d87dff93fac323458d3d5) by Murad A.
+  - House 2: [model](https://3dwarehouse.sketchup.com/model/a0d99ec9f63b0fdcf4f80fe701a4967c) by Alili Ramiz
+  - DEDRX: [model](https://3dwarehouse.sketchup.com/model/accec840b35dd7e3c8bfb224ac35a952) by Rustam Kazim
+  - Residential complex: [model](https://3dwarehouse.sketchup.com/model/17f17a81ccc532ee28d9312cf8e19ede) by Teymur H.
+  - INFORMATION TECHNOLOGIES AND DATA MANAGE: [model](https://3dwarehouse.sketchup.com/model/86f7b80f-8c16-4fab-8854-d2c3a01c3618) by Teymur H.
+  - Elmalr29: [model](https://3dwarehouse.sketchup.com/model/f05d383e53044c3a3356da06127cf844) by mlgroup.az
+  - 267 Nömrəli orta məktəb: [model](https://3dwarehouse.sketchup.com/model/2b28282170672b30a4542e706891a889) by Sabuhi
+  - 15 mərtəbə: [model](https://3dwarehouse.sketchup.com/model/ade58d9e4248767ef34ddbca80cde56b) by Optimus
+  - AzeriQaz (SOCAR): [model](https://3dwarehouse.sketchup.com/model/1b8f6be1112241882a3a2d6c0c07d411) by Teymur H.
+  - Central Election Commission: [model](https://3dwarehouse.sketchup.com/model/153fa54995c30be92a3a2d6c0c07d411) by Teymur H.
+  - Residential block: [model](https://3dwarehouse.sketchup.com/model/c4847cd5f07cbe7728d9312cf8e19ede) by Teymur H.
+  - "Icheri Sheher" Subway Station: [model](https://3dwarehouse.sketchup.com/model/1b75e35bcdfbff282a3a2d6c0c07d411) by Teymur H.
+  - Elmlar2: [model](https://3dwarehouse.sketchup.com/model/77a3a87d8da2f716306fccccdbefb2aa) by mlgroup.az
+  - Nəsirəddin Tusi adına Klinika: [model](https://3dwarehouse.sketchup.com/model/348b72130b106dfb17161c5721dfa78f) by N.TUSI KLINI
+  - H.Cavid pr.54: [model](https://3dwarehouse.sketchup.com/model/599b63cd86b2d9ac49f171d4bc6dd66) by mlgroup.az
+  - Respublika Perinatal Mərkəzi: [model](https://3dwarehouse.sketchup.com/model/592b4f636c880fa428d9312cf8e19ede) by Teymur H.
+  - Puppet Theatre: [model](https://3dwarehouse.sketchup.com/model/80d8bc6224eeb4d52a3a2d6c0c07d411) by Teymur H.
+  - Дом Гаджинского: [model](https://3dwarehouse.sketchup.com/model/9da1253366f5697928d9312cf8e19ede) by Teymur H.
+  - Дом около гостиницы "Бакы": [model](https://3dwarehouse.sketchup.com/model/aea02f8a9c32800f2a3a2d6c0c07d411) by Teymur H.
+  - Жилой комплекс Azinko Holdinq (дом1): [model](https://3dwarehouse.sketchup.com/model/b8001f987534482c2a3a2d6c0c07d411) by Teymur H.
+  - Kindergarden at Yasamal: [model](https://3dwarehouse.sketchup.com/model/e6ac346e8d93abe642dbb1ff8e17ac2) by Huseyn
+  - "Mirvari" kafesi ( кафе "Жемчужина"): [model](https://3dwarehouse.sketchup.com/model/5970b54bdc238b0228d9312cf8e19ede) by Teymur H.
+  - House 3: [model](https://3dwarehouse.sketchup.com/model/cf1c6e78a7daaa744be97e2e28b1927d) by Alili Ramiz
+  - Azerbaijan Republic State Migration Serv: [model](https://3dwarehouse.sketchup.com/model/a7bed5bc24a89b012a3a2d6c0c07d411) by Teymur H.
+  - Жилой комплекс AZINKO: [model](https://3dwarehouse.sketchup.com/model/201d3b40a8fd237928d9312cf8e19ede) by Teymur H.
+  - AZINKO: [model](https://3dwarehouse.sketchup.com/model/32f46273a19bd4f428d9312cf8e19ede) by Teymur H.
+  - Дом возле Гагаринсокого моста: [model](https://3dwarehouse.sketchup.com/model/c894cb02c8f17ea62a3a2d6c0c07d411) by Teymur H.
+  - ARAL GROUP  ,ESRA PLAZA,   BAKI  AZERBAY: [model](https://3dwarehouse.sketchup.com/model/aec702aeb0476f997ea30b45d1e6f8c4) by Tural C.
+  - Lutheran Church of the Saviour: [model](https://3dwarehouse.sketchup.com/model/55fa18010af0e7092a3a2d6c0c07d411) by Teymur H.
+  - Residential block: [model](https://3dwarehouse.sketchup.com/model/10ed808d6b2ebd962a3a2d6c0c07d411) by Teymur H.
+  - Boulevard carousel: [model](https://3dwarehouse.sketchup.com/model/a24b5f02dfb59d092a3a2d6c0c07d411) by Teymur H.
+  - HEYDƏR ƏLİYEV FONDU: [model](https://3dwarehouse.sketchup.com/model/dde1b72434cc7ed2a3a2d6c0c07d411) by Teymur H.
+  - Azerbaijan Carpet Museum: [model](https://3dwarehouse.sketchup.com/model/efcc0966f8184da2798ee3cdd88f081c) by Tural C.
+  - Copies of the two five-storey block models (House 2, House 3) also stand on 50 other blocks of the same outline (`scripts/reuse_blocks.mjs`)
 - Built with [three.js](https://threejs.org), [SunCalc](https://github.com/mourner/suncalc) and [earcut](https://github.com/mapbox/earcut). Inspired by [Mini Tokyo 3D](https://github.com/nagix/mini-tokyo-3d).
 
 Code: MIT. Data: ODbL; data derived from GlobalBuildingAtlas (building heights in `data/buildings.json`, all of `data/buildings_gba.json`) is also under CC BY-NC 4.0, so non-commercial use only.
