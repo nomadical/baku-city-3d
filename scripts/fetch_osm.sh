@@ -25,10 +25,16 @@ osmium tags-filter raw/baku.osm.pbf r/route=bus,trolleybus,minibus,share_taxi r/
 osmium cat raw/bus.osm.pbf -f opl -o raw/bus.opl --overwrite
 node scripts/build_bus_osm.mjs raw/bus.opl data/bus_routes_osm.json
 # streets, footpaths, crossings and signals (lanes, one-way; tunnels dropped)
-osmium extract -b 49.76,40.33,50.02,40.46 raw/baku.osm.pbf -o raw/city.osm.pbf --overwrite -s complete_ways
+# (south to 40.29: the strip with Bibiheybat; the buildings' Overpass box above stops at 40.33, see south_strip.mjs)
+osmium extract -b 49.76,40.29,50.02,40.46 raw/baku.osm.pbf -o raw/city.osm.pbf --overwrite -s complete_ways
 osmium tags-filter raw/city.osm.pbf w/highway n/highway=crossing,traffic_signals -o raw/highways.osm.pbf --overwrite
 osmium export raw/highways.osm.pbf -f geojsonseq -a type,id -o raw/highways.geojsonseq --overwrite
 node scripts/build_roads.mjs raw/highways.geojsonseq data/roads.json
+# buildings and greenery of the strip south of the Overpass box (40.29-40.33: Bibiheybat), from this extract
+node scripts/south_strip.mjs raw/baku.osm.pbf raw/osm_detail_south.json
+node scripts/build_detail.mjs raw/osm_detail_south.json raw/south_buildings.json raw/south_green.json raw/gba_baku.json raw/south_gba_unused.json
+node scripts/drop_temporary.mjs raw/south_buildings.json
+node scripts/merge_south.mjs raw/south_buildings.json raw/south_green.json
 # fountains (basins and points)
 osmium tags-filter raw/city.osm.pbf nwr/amenity=fountain -o raw/fountains.osm.pbf --overwrite
 osmium export raw/fountains.osm.pbf -f geojson -a type,id -o raw/fountains.geojson --overwrite

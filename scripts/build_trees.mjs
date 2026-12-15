@@ -16,7 +16,7 @@ import zlib from 'node:zlib'
 const LON0 = 49.85, LAT0 = 40.375 // index.html's projection origin
 const KX = Math.cos(LAT0 * Math.PI / 180) * 111320, KY = 110540
 const proj = (lon, lat) => [(lon - LON0) * KX, -(lat - LAT0) * KY]
-const BOX = { lon0: 49.745, lon1: 50.026, lat0: 40.323, lat1: 40.545 } // the rendered city
+const BOX = { lon0: 49.745, lon1: 50.026, lat0: 40.29, lat1: 40.545 } // the rendered city (to 40.29: the strip south to Bibiheybat)
 const URL0 = 'https://dataforgood-fb-data.s3.amazonaws.com/forests/v1/alsgedi_global_v6_float/chm/'
 const QUADS = { '0,0': '123000110', '1,0': '123000111', '0,1': '123000112', '1,1': '123000113' }
 const R = 6378137, X0 = 5479006.187481433, Y0 = 5009377.085697312, RES = 1.1943285669559, T = 65536
