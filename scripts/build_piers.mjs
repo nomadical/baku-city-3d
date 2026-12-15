@@ -13,5 +13,12 @@ for (const f of JSON.parse(fs.readFileSync(inp)).features) {
 	else if (g.type === 'Polygon') { if (g.coordinates[0].some(inBB)) areas.push(g.coordinates[0].map(p => p.map(r6))) }
 	else if (g.type === 'LineString' && g.coordinates.some(inBB)) lines.push({ p: g.coordinates.map(p => p.map(r6)), w: kind === 'pier' ? 6 : 8 })
 }
+// osmium exports a closed way as an area and again as a line: the line copy would trace a 6 m walkway
+// round the platform's edge, so a closed line with the same vertices as an area is dropped
+const ringKey = r => r.slice(0, -1).map(p => p.join(',')).sort().join(';')
+const areaKeys = new Set(areas.map(ringKey))
+const lines1 = lines.filter(l => { const p = l.p, closed = p.length > 3 && p[0][0] === p.at(-1)[0] && p[0][1] === p.at(-1)[1]; return !(closed && areaKeys.has(ringKey(p))) })
+console.log('closed-way line copies dropped:', lines.length - lines1.length)
+lines.length = 0; lines.push(...lines1)
 fs.writeFileSync(out, JSON.stringify({ source: 'OpenStreetMap contributors (ODbL)', areas, lines }))
 console.log('piers: areas', areas.length, 'lines', lines.length)
