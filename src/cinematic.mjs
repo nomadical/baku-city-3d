@@ -25,7 +25,7 @@ export function createCinematic({ camera, controls, canvas, proj, walk, onChange
 	const lift = ([x, y, z]) => new THREE.Vector3(x, y + ground(x, z), z)
 	const posCurve = new THREE.CatmullRomCurve3(KEYS.map(k => lift(k[0])), true, 'centripetal')
 	const lookCurve = new THREE.CatmullRomCurve3(KEYS.map(k => lift(k[1])), true, 'centripetal')
-	let mode = 'free', droneT = 0, rideId = null
+	let mode = 'free', droneT = 0, rideId = null, riding = null, inside = false
 	// follow target: { kind: 'bus' | 'metro' | 'rail', id }; snap = jump there on the next frame
 	let target = null, snap = false
 	const look = new THREE.Vector3(), wantPos = new THREE.Vector3(), wantLook = new THREE.Vector3()
@@ -102,8 +102,9 @@ export function createCinematic({ camera, controls, canvas, proj, walk, onChange
 		onSight?.(sight)
 	}
 	const nextSight = d => visit(sight ? sight.index + d : 0)
-	canvas.addEventListener('pointerdown', () => { if (!firstPerson(mode)) setMode('free') })
-	canvas.addEventListener('wheel', () => { if (!firstPerson(mode)) setMode('free') }, { passive: true })
+	// inside a metro car, dragging looks round the car (metroInterior.mjs) and does not hand back the camera
+	canvas.addEventListener('pointerdown', () => { if (!firstPerson(mode) && !inside) setMode('free') })
+	canvas.addEventListener('wheel', () => { if (!firstPerson(mode) && !inside) setMode('free') }, { passive: true })
 
 	function update(dt, trains, fleet = {}) {
 		dt = Math.min(dt, 0.1) // no lurch after a stalled frame or a background tab
@@ -142,6 +143,7 @@ export function createCinematic({ camera, controls, canvas, proj, walk, onChange
 				if (!t) return
 				rideId = t.id
 			}
+			riding = t
 			const [x, z] = proj(t.lon, t.lat)
 			const rad = t.bearing * Math.PI / 180
 			const dx = Math.sin(rad), dz = -Math.cos(rad)
@@ -185,5 +187,5 @@ export function createCinematic({ camera, controls, canvas, proj, walk, onChange
 	// jump to a point of the flight (0..1); handy for recording a specific shot
 	function seek(t) { droneT = ((t % 1) + 1) % 1; camera.position.copy(posCurve.getPoint(droneT)); look.copy(lookCurve.getPoint(droneT)) }
 
-	return { update, setMode, seek, follow, visit, nextSight, sights: SIGHTS, get sight() { return sight }, get mode() { return mode }, get info() { return info }, get target() { return target }, get current() { return mode === 'follow' ? current : null } }
+	return { update, setMode, seek, follow, visit, nextSight, sights: SIGHTS, get sight() { return sight }, get mode() { return mode }, get info() { return info }, get target() { return target }, get current() { return mode === 'follow' ? current : null }, get riding() { return mode === 'ride' ? riding : null }, set inside(b) { inside = b }, get inside() { return inside } }
 }

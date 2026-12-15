@@ -34,6 +34,9 @@
 		#ride { margin-top: 7px; font-size: 11px; color: #e8b14a; min-height: 1.4em; }
 		#follow { display: flex; gap: 4px; margin-top: 5px; }
 		#follow[hidden] { display: none; }
+		#inside { width: 100%; margin-top: 5px; font: inherit; font-size: 11px; color: #9fb3c6; background: #0c131c; border: 1px solid #1d2a38; border-radius: 5px; padding: 4px 0; cursor: pointer; }
+		#inside[hidden] { display: none; }
+		#inside[aria-pressed="true"] { color: #0c131c; background: #e8b14a; border-color: #e8b14a; }
 		#follow button { flex: 1; font: inherit; font-size: 11px; color: #9fb3c6; background: #0c131c; border: 1px solid #1d2a38; border-radius: 5px; padding: 4px 0; cursor: pointer; }
 		#hint { margin-top: 6px; font-size: 12px; color: #8196aa; }
 		#hint kbd { font: inherit; color: #eaf4fb; background: #0c131c; border: 1px solid #2a3a4c; border-radius: 4px; padding: 0 4px; }
@@ -140,6 +143,8 @@
 				<li>Terrain: SRTM (NASA) via <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Terrain Tiles</a> on AWS Open Data</li>
 				<li>Weather: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0)</li>
 				<li>Maiden Tower model: <a href="https://github.com/nasraddinzade/maiden-tower-simulator" target="_blank" rel="noopener">Ramin Nəsrəddinzadə</a></li>
+				<li>Old railway station: <a href="https://sketchfab.com/3d-models/baku-sabunchi-surakhani-railway-station-669ed1acd9554f07a4ceb5aa41c46523" target="_blank" rel="noopener">Karpulya</a> (CC BY 4.0)</li>
+				<li>Metro car interior: <a href="https://sketchfab.com/3d-models/baku-metro-wagon-blender-cycles-47f31fe192d74c9fa48dc8cc7cdb9d26" target="_blank" rel="noopener">ruzgvr96</a> (CC BY 4.0)</li>
 			</ul>
 		</div>
 	</div>
@@ -243,6 +248,7 @@
 			<button id="sightNext" title="] next sight" aria-label="next sight">›</button>
 		</div>
 		<div id="ride"></div>
+		<button id="inside" hidden aria-pressed="false" title="I: sit inside the metro car">inside the car</button>
 		<div id="follow" hidden>
 			<button id="copyLink" title="link to this vehicle">copy link</button>
 			<button id="unfollow" title="Esc">stop following</button>
@@ -269,7 +275,8 @@
 		import { buildGbaTiles, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=11'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=5'
-		import { createCinematic } from './src/cinematic.mjs?v=10'
+		import { createCinematic } from './src/cinematic.mjs?v=11'
+		import { createMetroInterior } from './src/metroInterior.mjs?v=10'
 		import { createWalk } from './src/walk.mjs?v=7'
 		import { createNav } from './src/nav.mjs?v=1'
 		import { buildGreen, buildTrees, decodeTrees, canopyTest, treeLodGeometry } from './src/groundLayers.mjs?v=8'
@@ -282,7 +289,7 @@
 		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=3'
 		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=2'
 		import { buildFountains } from './src/fountains.mjs?v=4'
-		import { buildMonuments } from './src/monuments.mjs?v=4'
+		import { buildMonuments } from './src/monuments.mjs?v=5'
 		import { buildParkDetail } from './src/parkDetail.mjs?v=3'
 		import { buildBusModel } from './src/busModel.mjs?v=1'
 		import { bakuSeconds } from './src/metroSim.mjs?v=5'
@@ -290,7 +297,7 @@
 		import { podiumTop } from './src/flamePodium.mjs?v=1'
 		import { buildFunicular } from './src/funicular.mjs?v=1'
 		import { buildMartyrsLane } from './src/martyrsLane.mjs?v=1'
-		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=58'
+		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=59'
 		import { littleVenice, boulevardRail } from './src/boulevard.mjs?v=4'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=19'
 		import { createWeather } from './src/weather.mjs?v=2'
@@ -496,7 +503,7 @@
 		// --- load data, build geometry ---
 		// GlobalBuildingAtlas houses OSM lacks (optional): fetched alongside, built after the city is on screen
 		const parkDetailReq = fetch('./data/park_detail.json?v=3').then(r => r.ok ? r.json() : null).catch(() => null)
-		const monumentsReq = fetch('./data/monuments.json?v=4').then(r => r.ok ? r.json() : {}).catch(() => ({}))
+		const monumentsReq = fetch('./data/monuments.json?v=5').then(r => r.ok ? r.json() : {}).catch(() => ({}))
 		const terrainReq = loadTerrain(new URLSearchParams(location.search).has('flat') ? null : './data/terrain') // ?flat: the old flat city, for comparison
 		// the GBA houses: downloaded, parsed and built into tiles by a worker (gbaWorker.mjs), started now
 		const GBA_URL = new URL('./data/buildings_gba.json?v=6', location.href).href
@@ -512,7 +519,7 @@
 			fetch('./data/metro.json').then(r => r.json()),
 			fetch('./data/roads.json?v=7').then(r => r.json()),
 			fetch('./data/green.json?v=2').then(r => r.json()),
-			fetch('./data/landmarks.json?v=20').then(r => r.json()),
+			fetch('./data/landmarks.json?v=21').then(r => r.json()),
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
 			fetch('./data/city_detail.json?v=9').then(r => r.ok ? r.json() : {}).catch(() => ({})),
@@ -1121,6 +1128,16 @@
 			onMode: m => cine.setMode(m)
 		})
 		const elSightSel = document.getElementById('sightSel'), elUnfollow = document.getElementById('unfollow')
+		// ride mode can sit inside the car: its own small scene (metroInterior.mjs)
+		const elInside = document.getElementById('inside')
+		const interior = createMetroInterior(new URL('./data/models/metro_wagon.glb?v=2', location.href), renderer.domElement)
+		function setInside(b) {
+			interior.setActive(b); cine.inside = b
+			elInside.setAttribute('aria-pressed', String(b))
+			labelRenderer.domElement.style.display = b ? 'none' : ''
+		}
+		elInside.addEventListener('click', () => setInside(!interior.active))
+		addEventListener('keydown', e => { if ((e.key === 'i' || e.key === 'I') && cine.mode === 'ride' && !e.target.closest?.('input, select, textarea')) setInside(!interior.active) })
 		const cine = createCinematic({
 			camera, controls, canvas: renderer.domElement, proj, walk, ground,
 			onChange: m => {
@@ -1128,6 +1145,8 @@
 				labelRenderer.domElement.style.display = m === 'drone' || m === 'walk' || m === 'fly' ? 'none' : '' // clean frames
 				legendHere(m)
 				elRide.textContent = ''
+				elInside.hidden = m !== 'ride'
+				if (m !== 'ride' && interior.active) setInside(false)
 				elFollow.hidden = m !== 'follow' && m !== 'sight'
 				elUnfollow.textContent = m === 'sight' ? 'free camera' : 'stop following'
 				marker.visible = false
@@ -1552,9 +1571,12 @@
 			const castersChanged = balconies.update(camera.position) | streetTrees.update(camera.position) | parkedCars.update(camera.position) | (parkDetail ? parkDetail.update(camera.position, uNight.value) : false) | parkTrees.update(camera.position) | (gbaLod ? gbaLod.update(camera.position) : false)
 			if (castersChanged || speed > 1 || now - shadowAt > 250) { renderer.shadowMap.needsUpdate = true; shadowAt = now }
 			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
-			composer.render()
-			// station labels are fixed: lay them out again only when the view changed
-			if (labelsStale()) labelRenderer.render(scene, camera)
+			if (interior.active) { interior.update(dtSec, cine.riding, proj); interior.render(renderer) }
+			else {
+				composer.render()
+				// station labels are fixed: lay them out again only when the view changed
+				if (labelsStale()) labelRenderer.render(scene, camera)
+			}
 			elClock.textContent = date.toLocaleTimeString('en-GB', { timeZone: 'Asia/Baku' })
 			elHudMini.textContent = elClock.textContent
 			elCount.textContent = hasBuses ? n.toLocaleString() : 'no data'
@@ -1569,9 +1591,10 @@
 			renderer.setSize(innerWidth, innerHeight)
 			labelRenderer.setSize(innerWidth, innerHeight)
 			composer.setSize(innerWidth, innerHeight)
+			interior.resize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { interior, monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>

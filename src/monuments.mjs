@@ -6,6 +6,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { terrainMode } from './terrain.mjs?v=6'
+import { loadGLB, solidify } from './glb.mjs?v=1'
 
 const STONE = { grey: 0x75716c, red: 0x8c5a4c, pink: 0xb08a7c, black: 0x2c2c2f, white: 0xe6e2da, lime: 0xd6c9a8, dark: 0x55524e, sand: 0xc4ac84, pave: 0x8d887f }
 const METAL = { bronze: 0x4c3a24, dark: 0x30271d, patina: 0x3d4a3c, gold: 0xb08a3a, steel: 0xa7aaae, black: 0x1f1d1b }
@@ -237,6 +238,8 @@ export function monumentParts(m) {
 		case 'sculpture': fig = m.shape ? stele(m, fh) : standing(fh, m); w ??= fh * 0.35; d ??= w; break
 		default: fig = standing(fh, m); w ??= Math.max(0.9, fh * 0.36); d ??= w
 	}
+	// a downloaded scan stands on the pedestal instead (buildMonuments loads it): keep only the pedestal
+	if (m.model) { fig = []; seatParts = [] }
 	// a backdrop behind the figure (an arch, a wall, a pylon), on the pedestal: { shape, w, h, d, metal }
 	if (m.back) {
 		const b = m.back, bg = stele({ shape: b.shape, w: b.w, d: b.d || 0.6 }, b.h).map(g => g.translate(0, 0, -(d || 1) * 0.45))
@@ -274,12 +277,13 @@ export function buildMonuments(doc, proj, ground) {
 		g.setAttribute('aTBase', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(base), 1))
 		return g
 	})
-	const spots = []
+	const spots = [], models = []
 	for (const m of doc.monuments || []) {
 		const [x, z] = proj(...m.at), ry = Math.PI - (m.f || 0) * Math.PI / 180 // bearing -> rotation of local +z
 		const parts = monumentParts(m), base = ground(x, z)
 		metal.push(...place(parts.metal, x, z, ry, base)); stone.push(...place(parts.stone, x, z, ry, base))
 		spots.push({ x, z, r: Math.max(1.2, (m.pw || 2) * 0.8) })
+		if (m.model) models.push({ m, x, z, ry, base })
 	}
 	const group = new THREE.Group()
 	// floodlit at night: a warm glow on bronze and stone (update(night))
@@ -294,6 +298,20 @@ export function buildMonuments(doc, proj, ground) {
 		mesh.castShadow = mesh.receiveShadow = true; group.add(mesh)
 	}
 	terrainMode(group, 'base')
+	// scanned figures (data/models/<model>.glb): scaled to the figure height, centred on the pedestal top;
+	// the scan's own +z is the way the figure faces
+	for (const { m, x, z, ry, base } of models) {
+		const holder = new THREE.Group()
+		holder.position.set(x, base + (m.ph ?? 0), z); holder.rotation.y = ry
+		group.add(holder)
+		loadGLB(new URL(`../data/models/${m.model}.glb?v=1`, import.meta.url)).then(obj => {
+			if (!obj) return
+			const box = new THREE.Box3().setFromObject(obj), c = box.getCenter(new THREE.Vector3()), k = (m.fh || 2.5) / (box.max.y - box.min.y)
+			obj.position.set(-c.x, -box.min.y, -c.z)
+			const fit = new THREE.Group(); fit.scale.setScalar(k); fit.add(obj); holder.add(solidify(fit))
+			terrainMode(holder, 'off')
+		})
+	}
 	const update = night => { metalMat.emissiveIntensity = 0.09 * night; stoneMat.emissiveIntensity = 0.05 * night }
 	return { group, spots, update, count: (doc.monuments || []).length }
 }
