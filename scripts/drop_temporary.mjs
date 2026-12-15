@@ -160,6 +160,24 @@ for (const b of osm.buildings) {
 	if (L >= 80 || (L >= 40 && L / W >= 7)) { b.k = 3; sheds++ }
 }
 console.log('long low untagged buildings made sheds (class 3):', sheds)
+// small tall buildings standing against a glass tower (within 6 m) are its annexes, stair and lift cores,
+// mapped as separate outlines: the tower's curtain wall (g), not a sliver of flats between glass towers
+{
+	const glassy = b => b.g || b.h >= 45
+	const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy, t = l2 ? Math.min(Math.max(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2, 0), 1) : 0; return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t) }
+	const ringD = (A, B) => { let d = Infinity; for (const p of A) for (let i = 1; i < B.length; i++) d = Math.min(d, segD(p, B[i - 1], B[i])); return d }
+	const towers = osm.buildings.filter(glassy).map(b => { const P = b.r.map(m); return { P, c: P.reduce((s, q) => [s[0] + q[0] / P.length, s[1] + q[1] / P.length], [0, 0]) } })
+	let annexes = 0
+	for (const b of osm.buildings) {
+		if (glassy(b) || b.h < 15 || b.k > 2) continue
+		const P = b.r.map(m)
+		let a = 0; for (let i = 1; i < P.length; i++) a += P[i - 1][0] * P[i][1] - P[i][0] * P[i - 1][1]
+		if (Math.abs(a / 2) > 120) continue // a core or annex, ~10 x 10 m at most (a block of flats beside a tower stays flats)
+		const c = P.reduce((s, q) => [s[0] + q[0] / P.length, s[1] + q[1] / P.length], [0, 0])
+		if (towers.some(t => Math.hypot(t.c[0] - c[0], t.c[1] - c[1]) < 150 && Math.min(ringD(P, t.P), ringD(t.P, P)) < 6)) { b.g = 1; annexes++ }
+	}
+	console.log('small buildings against glass towers glazed:', annexes)
+}
 fs.writeFileSync(osmPath, JSON.stringify(osm))
 console.log('OSM buildings dropped:', n0 - osm.buildings.length, '· buildings fixed:', fixed)
 
@@ -179,6 +197,24 @@ if (gbaPath) {
 		return !vehicle(P, a[0] / 10) && !(a[0] < 100 && across(P)) // satellite houses: only low ones (taller ones there are over arches or the road is drawn off)
 	})
 	console.log('GBA vehicles and houses across main roads dropped:', g1 - gba.buildings.length)
+	// satellite slivers against a glass tower (small, tall, within 10 m): a piece of the tower (a core, a
+	// setback or roof plant) traced as its own house, drawn as a thin block of flats between the towers
+	{
+		const glassy = osm.buildings.filter(b => b.g || b.h >= 45).map(b => { const P = b.r.map(m); return { P, c: P.reduce((s, q) => [s[0] + q[0] / P.length, s[1] + q[1] / P.length], [0, 0]) } })
+		const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy, t = l2 ? Math.min(Math.max(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2, 0), 1) : 0; return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t) }
+		const ringD = (A, B) => { let d = Infinity; for (const p of A) for (let i = 1; i < B.length; i++) d = Math.min(d, segD(p, B[i - 1], B[i])); return d }
+		const g2 = gba.buildings.length
+		gba.buildings = gba.buildings.filter(a => {
+			if (a[0] < 150) return true // under 15 m
+			let x = 0, y = 0; const P = []
+			for (let i = 1; i < a.length; i += 2) { x += a[i]; y += a[i + 1]; P.push(m([cx + x * q, cy + y * q])) }
+			let ar = 0; for (let i = 1; i < P.length; i++) ar += P[i - 1][0] * P[i][1] - P[i][0] * P[i - 1][1]
+			if (Math.abs(ar / 2) > 150) return true
+			const c = P.reduce((s, p) => [s[0] + p[0] / P.length, s[1] + p[1] / P.length], [0, 0])
+			return !glassy.some(t => Math.hypot(t.c[0] - c[0], t.c[1] - c[1]) < 150 && Math.min(ringD(P, t.P), ringD(t.P, P)) < 10)
+		})
+		console.log('GBA slivers against glass towers dropped:', g2 - gba.buildings.length)
+	}
 	fs.writeFileSync(gbaPath, JSON.stringify(gba))
 	console.log('GBA houses dropped:', g0 - gba.buildings.length)
 }
