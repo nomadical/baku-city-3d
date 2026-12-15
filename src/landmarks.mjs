@@ -3,6 +3,7 @@
 // Heydar Aliyev Center shell, and blinking aviation lights on tall buildings.
 import { isFlameTower, flameTips } from './nightLayers.mjs?v=9'
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { terrainMode } from './terrain.mjs?v=6'
 import { bahramovStadium, ganjlikMall } from './stadiumMall.mjs?v=6'
 import { flamePodium, podiumTop } from './flamePodium.mjs?v=1'
@@ -202,6 +203,51 @@ function tvTower(at, H, proj, uNight, uTime) {
 	const [x, z] = proj(at[0], at[1])
 	m.position.set(x, 0, z)
 	return { mesh: m, top: new THREE.Vector3(x, H, z), extra: [new THREE.Vector3(x, 188, z)] }
+}
+
+// ---------- Parachute Tower (1936) on the boulevard: a 75 m steel lattice in the form of an oil derrick, the
+// legs tapering from a ~10 m square base, braced in X panels; the LED display box (time, temperature) near
+// the top, a small platform and a spire. Forms from photos; height from OSM.
+function parachuteTower(spec, proj, uNight, uTime) {
+	const H = spec.h || 75, TOP = H - 13, B = 5, T = 1.3, parts = []
+	const half = y => B + (T - B) * Math.min(1, y / TOP)
+	const strut = (a, b, r) => {
+		const d = new THREE.Vector3().subVectors(b, a), g = new THREE.CylinderGeometry(r, r, d.length(), 5, 1)
+		g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize()))
+		g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
+		parts.push(g)
+	}
+	const C = [[1, 1], [-1, 1], [-1, -1], [1, -1]], P = (i, y) => new THREE.Vector3(C[i % 4][0] * half(y), y, C[i % 4][1] * half(y))
+	const levels = []; for (let y = 0; y < TOP - 0.1; y += 5.2) levels.push(y); levels.push(TOP)
+	for (let k = 0; k < levels.length - 1; k++) {
+		const y0 = levels[k], y1 = levels[k + 1]
+		for (let i = 0; i < 4; i++) {
+			strut(P(i, y0), P(i, y1), 0.32)            // leg
+			strut(P(i, y1), P(i + 1, y1), 0.12)        // horizontal
+			strut(P(i, y0), P(i + 1, y1), 0.08)        // X bracing on each face
+			strut(P(i + 1, y0), P(i, y1), 0.08)
+		}
+	}
+	// platform, spire
+	const plat = new THREE.BoxGeometry(T * 2 + 2.4, 0.4, T * 2 + 2.4); plat.translate(0, TOP, 0); parts.push(plat)
+	const spire = new THREE.CylinderGeometry(0.12, 0.45, H - TOP, 6); spire.translate(0, TOP + (H - TOP) / 2, 0); parts.push(spire)
+	const g = mergeGeometries(parts.map(p => p.index ? p.toNonIndexed() : p))
+	const steel = new THREE.MeshStandardMaterial({ color: 0x3a3f45, roughness: 0.55, metalness: 0.6 })
+	const group = new THREE.Group()
+	const m = new THREE.Mesh(g, steel); m.castShadow = true; group.add(m)
+	// the display box: dark casing, amber LED faces lit at night and dimly by day
+	const yb = TOP - 11, hb = half(yb) + 0.9
+	const box = new THREE.BoxGeometry(hb * 2, 5, hb * 2); box.translate(0, yb, 0)
+	const led = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.4, metalness: 0.3, emissive: 0xffa030, emissiveIntensity: 0.25 })
+	led.onBeforeCompile = sh => {
+		sh.uniforms.uNight = uNight
+		sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;')
+			.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= (1.0 - abs(vNormal.y)) * (0.15 + 3.0 * uNight);')
+	}
+	const bm = new THREE.Mesh(box, led); group.add(bm)
+	const [x, z] = proj(spec.at[0], spec.at[1])
+	group.position.set(x, 0, z)
+	return { group, top: new THREE.Vector3(x, H, z) }
 }
 
 // ---------- flag of Azerbaijan on canvas ----------
@@ -866,6 +912,8 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 	if (doc.flagSquare) fp.group.add(flagSquare({ ...doc.flagSquare, at: doc.flagpole.at }, proj, uNight))
 	group.add(fp.group)
 	const eye = bakuEye(doc.bakuEye, proj, uNight, uTime)
+	const para = doc.parachuteTower ? parachuteTower(doc.parachuteTower, proj, uNight, uTime) : null
+	if (para) group.add(para.group)
 	group.add(eye.group)
 	group.add(crystalHall(doc.crystalHall, proj, uNight, uTime))
 	group.add(hacShell(doc.heydarAliyevCenter, proj, uNight))

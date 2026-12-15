@@ -69,6 +69,8 @@ const out = {
 	flagpole: { at: point(flag), h: 162, flagW: +flag.properties['flag:width'] || 70, flagH: +flag.properties['flag:height'] || 35 },
 	// Baku TV Tower: 310 m to the antenna tip, restaurant pod at ~175 m
 	tvTower: { at: centroid(outer(tv)), h: +tv.properties.height || 310 },
+	// the Parachute Tower on the boulevard (1936): OSM node 4720927490, 75 m
+	parachuteTower: { at: [49.8440045, 40.3685653], h: 75 },
 	// Baku Eye: 60 m wheel on the Boulevard
 	bakuEye: { at: point(pick('node', 3745028382)), d: 60 },
 	// Crystal Hall: faceted LED facade, ~25 m
