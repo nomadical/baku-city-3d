@@ -25,13 +25,27 @@ const MANUAL_PLAZAS = [
 	[[49.851618, 40.373169], [49.853989, 40.373975], [49.854433, 40.373206], [49.852062, 40.3724], [49.851618, 40.373169]],
 	// Heydar Mosque's square (traced from aerial imagery: OSM maps only the fountains in it)
 	[[49.824233,40.429648], [49.824555,40.4297], [49.82533,40.429648], [49.825464,40.429433], [49.825304,40.429002], [49.825116,40.428612], [49.824769,40.428509], [49.824448,40.428365], [49.8241,40.42816], [49.823805,40.428078], [49.823351,40.428232], [49.823377,40.428776], [49.823618,40.428837], [49.823859,40.429145], [49.824073,40.429433], [49.824233,40.429648]],
-	// Nizami Street's paved pedestrian stretch in front of the Opera (OSM maps it as a line): ±10 m about it
-	[[49.843991, 40.374039], [49.845736, 40.374607], [49.846231, 40.374767], [49.846323, 40.374601], [49.845828, 40.374441], [49.844083, 40.373873], [49.843991, 40.374039]],
 	// Deniz Mall's reclaimed quay, paved all round the mall: the OSM coastline, closed ~100 m west of the mall
 	[[49.836506, 40.357465], [49.837925, 40.357307], [49.837909, 40.357201], [49.838343, 40.357154], [49.838675, 40.358863],
 		[49.837068, 40.359196], [49.836177, 40.359196], [49.836177, 40.357465], [49.836506, 40.357465]],
 ]
 const r6 = c => [+c[0].toFixed(6), +c[1].toFixed(6)]
+// a closed ring round a line, `h` m each side (mitred at the joins, the mitre capped at 2h)
+const BKX = Math.cos(40.37 * Math.PI / 180) * 111320, BKY = 110540
+function buffer(p, h) {
+	const P = p.map(([x, y]) => [x * BKX, y * BKY]), L = [], R = []
+	for (let i = 0; i < P.length; i++) {
+		const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], d = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(...d) || 1
+		let n = [-d[1] / l, d[0] / l], k = 1
+		if (i > 0 && i < P.length - 1) {
+			const u = [P[i][0] - a[0], P[i][1] - a[1]], lu = Math.hypot(...u) || 1, nu = [-u[1] / lu, u[0] / lu]
+			k = Math.min(2, 1 / Math.max(0.5, n[0] * nu[0] + n[1] * nu[1]))
+		}
+		L.push([P[i][0] + n[0] * h * k, P[i][1] + n[1] * h * k]); R.push([P[i][0] - n[0] * h * k, P[i][1] - n[1] * h * k])
+	}
+	const ring = [...L, ...R.reverse()].map(([x, y]) => r6([x / BKX, y / BKY]))
+	return [...ring, ring[0]]
+}
 const roads = [], minor = [], paths = [], plazas = [], crossings = [], signals = [], tunnels = []
 for (const line of fs.readFileSync(inp, 'utf8').split('\n')) {
 	const s = line.replace(/^\x1e/, '').trim()
@@ -81,6 +95,10 @@ for (const line of fs.readFileSync(inp, 'utf8').split('\n')) {
 		} else if (PATH.has(hw)) {
 			if (t.footway === 'sidewalk' || t.footway === 'crossing') continue // sidewalks are drawn along roads; crossings as zebras
 			paths.push({ p, ...(hw === 'steps' ? { s: 1 } : {}), ...(t.bridge && t.bridge !== 'no' ? { b: 1 } : {}) })
+			// the centre's named pedestrian streets (Nizami/Torgovaya, Khagani, Gogol, Rasul Rza, ...) are paved
+			// wall to wall: OSM maps them as lines; paved to their tagged width, else ~14 m (Nizami) or ~10 m
+			if (hw === 'pedestrian' && t.name && p.every(([x, y]) => x > 49.82 && x < 49.87 && y > 40.36 && y < 40.385))
+				plazas.push({ r: buffer(p, (parseFloat(t.width) || (/Nizami/.test(t.name) ? 14 : 10)) / 2), i: [] })
 		}
 	}
 }
