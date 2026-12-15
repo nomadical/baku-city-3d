@@ -65,6 +65,9 @@ const HEIGHT = [
 	// atria on imagery and photos, not the commercial class's punched window grid; the hall is ~14 m, not 2 x 3.2
 	{ name: 'railway station hall (r3983639)', at: [49.848985, 40.380646], n: 15, h: 14, g: 1 },
 	{ name: '28 Mall (w188605211)', at: [49.846002, 40.379337], n: 23, g: 1 },
+	// the Bibi-Heybat Mosque's courtyard galleries (w291299391): untagged, low and long, so the shed rule took it;
+	// on the imagery cream stone under terracotta tiles. `rc`: its roof colour (HSL)
+	{ name: 'Bibi-Heybat galleries (w291299391)', at: [49.820201, 40.308388], n: 13, k: 4, rc: [0.03, 0.5, 0.3] },
 	// the Landmark office complex on Nizami Street: blue curtain-wall towers, not flats
 	{ name: 'Landmark III (w200195772)', at: [49.850714, 40.37606], n: 8, g: 1 },
 	{ name: 'Landmark I (w200195781)', at: [49.849935, 40.375776], n: 5, g: 1 },
@@ -151,6 +154,7 @@ for (const b of osm.buildings) for (const f of HEIGHT) {
 	if (f.h && b.h !== f.h) { b.h = f.h; fixed++ }
 	if (f.g && !b.g) { b.g = 1; fixed++ }
 	if (f.k !== undefined && b.k !== f.k) { b.k = f.k; fixed++ }
+	if (f.rc) { b.rc = f.rc; fixed++ }
 }
 // untagged (class 0) low buildings that are long, or long and thin, are not flats: on Esri imagery they are
 // rows of shops and garages along roads, market stalls, depot and warehouse sheds. Class 3 (industrial:

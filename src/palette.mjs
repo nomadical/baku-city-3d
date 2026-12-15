@@ -44,6 +44,7 @@ export function makePalette(Color) {
 	}
 	function roofColour(b, r1, r2) {
 		const c = new Color()
+		if (b.rc) return c.setHSL(b.rc[0], b.rc[1], b.rc[2]) // set by hand (scripts/drop_temporary.mjs)
 		// the Old City's flat roofs: pale stone and lime screed, some patched with bitumen
 		if (b.k === 9) return r1 < 0.9 ? c.setHSL(0.09, 0.2, 0.36 + r2 * 0.1) : c.setHSL(0.08, 0.07, 0.12 + r2 * 0.06)
 		if (b.h < 8) { // old houses: painted tin
