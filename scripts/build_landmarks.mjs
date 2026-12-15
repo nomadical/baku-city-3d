@@ -2,7 +2,7 @@
 //
 //   osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 w357399633 w152193991 w997697649 w153131528 r2864616 w674677959 w687226634 w687226633 \
 //     w178464252 w178464250 w1124802925 w178464251 w1124802926 w1124802924 w732972138 w152301644 w399442046 w387570161 w387570160 w1312434909 w1312434907 \
-//     w152192792 w152192493 w1376705837 w356483868 \
+//     w152192792 w152192493 w1376705837 w356483868 w174900792 w299418024 \
 //     -o raw/landmarks.osm.pbf --overwrite
 //   osmium export raw/landmarks.osm.pbf -f geojson -a type,id -o raw/landmarks.geojson --overwrite
 //   node scripts/build_landmarks.mjs raw/landmarks.geojson data/landmarks.json
@@ -176,6 +176,20 @@ const out = {
 			[49.835978, 40.360898, 6.8, 12.5], [49.835938, 40.360713, 8, 15.9], [49.835898, 40.360549, 6.8, 13.7], [49.835643, 40.36061, 17.1, 23.9]],
 		bridges: [[[49.835951, 40.361541], [49.83626, 40.361541]], [[49.835764, 40.360812], [49.836112, 40.360804]]] },
 	boulevardRail: boulevardRail(),
+	// Təzəpir Mosque: OSM's outline is the domed hall; the portal and minarets face the courtyard (its fountain,
+	// on the aerial imagery); heights scaled on the Commons photos (minarets about twice the dome's top)
+	tazaPir: { ring: outer(pick('way', 174900792, 'MultiPolygon')), hallH: 12, domeR: 9.5, drum: 17, h: 28, minaret: 46, portal: 16,
+		front: [49.829069, 40.372111] },
+	// Juma Mosque (Old City): OSM's hall; its portal stands in the courtyard wall in front, the 15th-century
+	// minaret (about 22 m) off the hall's north-east corner (photos; placed on the aerial imagery)
+	jumaMosque: { ring: outer(pick('way', 299418024, 'MultiPolygon')), hallH: 9, domeR: 3.3, portal: 8, front: [49.835517, 40.365187],
+		minaretAt: [49.835817, 40.365496], minaret: 22 },
+	// Bibi-Heybat Mosque: OSM has only a point (n2947442051); hall, domes and minarets traced on the Esri aerial
+	// imagery (reference only), heights scaled on the Commons photos
+	bibiHeybat: { ring: [[49.820198, 40.308951], [49.820461, 40.308914], [49.820345, 40.30843], [49.820082, 40.308467], [49.820198, 40.308951]],
+		hallH: 13, portal: 18, front: [49.820666, 40.308635],
+		domes: [[49.820275, 40.308816, 6, 26], [49.820243, 40.308684, 7, 28], [49.820214, 40.308563, 5, 23]],
+		minarets: [[49.820486, 40.308928, 45], [49.820362, 40.308411, 36]] },
 	crescent: (() => { const f = pick('way', 901738189, 'MultiPolygon'); return { ring: outer(f), at: centroid(outer(f)), h: +f.properties.height || 166 } })(),
 }
 fs.writeFileSync(outPath, JSON.stringify(out))

@@ -290,7 +290,7 @@
 		import { podiumTop } from './src/flamePodium.mjs?v=1'
 		import { buildFunicular } from './src/funicular.mjs?v=1'
 		import { buildMartyrsLane } from './src/martyrsLane.mjs?v=1'
-		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=56'
+		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=57'
 		import { littleVenice, boulevardRail } from './src/boulevard.mjs?v=4'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=17'
 		import { createWeather } from './src/weather.mjs?v=2'
@@ -512,7 +512,7 @@
 			fetch('./data/metro.json').then(r => r.json()),
 			fetch('./data/roads.json?v=7').then(r => r.json()),
 			fetch('./data/green.json?v=2').then(r => r.json()),
-			fetch('./data/landmarks.json?v=18').then(r => r.json()),
+			fetch('./data/landmarks.json?v=19').then(r => r.json()),
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
 			fetch('./data/city_detail.json?v=8').then(r => r.ok ? r.json() : {}).catch(() => ({})),
@@ -689,6 +689,8 @@
 		if (landmarksDoc.boulevardRail) scene.add(boulevardRail(landmarksDoc.boulevardRail, proj, ground, uNight))
 
 		// Old City walls, mosque domes and minarets, Carpet Museum, boats in the bay (simulated)
+		// mosques with their own model (landmarks) lose the generic dome and minaret
+		if (detailDoc.mosques) detailDoc.mosques = detailDoc.mosques.filter(p => !isLandmark({ r: [p, p] }))
 		const detail = buildCityDetail(detailDoc, buildingsDoc.buildings, proj, uNight, BAY_LOOPS)
 		baseFromFootprints(detail.group, ground, fpIndex, 4)
 		detail.rebase(ground) // the Old City wall: one level base per piece
