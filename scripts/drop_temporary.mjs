@@ -65,6 +65,10 @@ const HEIGHT = [
 	// atria on imagery and photos, not the commercial class's punched window grid; the hall is ~14 m, not 2 x 3.2
 	{ name: 'railway station hall (r3983639)', at: [49.848985, 40.380646], n: 15, h: 14, g: 1 },
 	{ name: '28 Mall (w188605211)', at: [49.846002, 40.379337], n: 23, g: 1 },
+	// the Landmark office complex on Nizami Street: blue curtain-wall towers, not flats
+	{ name: 'Landmark III (w200195772)', at: [49.850714, 40.37606], n: 8, g: 1 },
+	{ name: 'Landmark I (w200195781)', at: [49.849935, 40.375776], n: 5, g: 1 },
+	{ name: 'Landmark tower east', at: [49.851308, 40.375958], n: 7, g: 1 },
 	// SOCAR Tower annex (w357399623): the 6-storey podium at the tower's foot is a glass building; g marks it
 	// for the curtain-wall facade (otherwise only towers of 45 m and more get one)
 	{ name: 'SOCAR Tower annex', at: [49.883219, 40.4057], n: 24, g: 1 },
