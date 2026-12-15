@@ -2,6 +2,7 @@
 //
 //   osmium getid -r raw/baku.osm.pbf w249204041 w1375055417 r19380164 n2632141262 n3745028382 w901738189 w299418016 w357399633 w152193991 w997697649 w153131528 r2864616 w674677959 w687226634 w687226633 \
 //     w178464252 w178464250 w1124802925 w178464251 w1124802926 w1124802924 w732972138 w152301644 w399442046 w387570161 w387570160 w1312434909 w1312434907 \
+//     w152192792 w152192493 w1376705837 w356483868 \
 //     -o raw/landmarks.osm.pbf --overwrite
 //   osmium export raw/landmarks.osm.pbf -f geojson -a type,id -o raw/landmarks.geojson --overwrite
 //   node scripts/build_landmarks.mjs raw/landmarks.geojson data/landmarks.json
@@ -42,6 +43,22 @@ const point = f => f.geometry.coordinates.map(r6)
 
 const flag = pick('node', 2632141262)
 const tv = pick('way', 1375055417, 'MultiPolygon')
+// the boulevard's sea wall: the coastline the city draws (data/water.json, OSM) from just north of Deniz Mall
+// to the Port Baku marina, moved 0.8 m inland (away from the sea polygon)
+function boulevardRail() {
+	const sea = JSON.parse(fs.readFileSync('data/water.json', 'utf8')).sea
+	const inSea = ([x, y]) => { let c = false; for (let i = 0, j = sea.length - 1; i < sea.length; j = i++) { const [xi, yi] = sea[i], [xj, yj] = sea[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c } return c }
+	const KX = Math.cos(40.37 * Math.PI / 180) * 111320, KY = 110540
+	const run = sea.filter(([x, y]) => x > 49.8255 && x < 49.8562 && y > 40.359 && y < 40.374)
+	const out = run.map((p, i) => {
+		const a = run[Math.max(0, i - 1)], b = run[Math.min(run.length - 1, i + 1)]
+		const dx = (b[0] - a[0]) * KX, dy = (b[1] - a[1]) * KY, l = Math.hypot(dx, dy) || 1
+		let n = [-dy / l, dx / l]
+		if (inSea([p[0] + n[0] * 3 / KX, p[1] + n[1] * 3 / KY])) n = [-n[0], -n[1]]
+		return [r6(p[0] + n[0] * 0.8 / KX), r6(p[1] + n[1] * 0.8 / KY)]
+	})
+	return { lines: [out] }
+}
 const out = {
 	source: 'OpenStreetMap contributors (ODbL); heights not in OSM from published figures',
 	// National Flag Square: OSM gives flag 80 x 40 m; the pole is 162 m tall
@@ -145,6 +162,20 @@ const out = {
 		dome2: outer(pick('way', 1312434909, 'MultiPolygon')), dome3: outer(pick('way', 1312434907, 'MultiPolygon')),
 		hallH: 14, drum: 24, h: 42, drum2: 18, h2: 29, minaret: 95, minaretOffset: 17.5, portal: 24, front: [49.8245, 40.42888] },
 	conventionCenter: { ring: outer(pick('way', 399442046, 'MultiPolygon')), edge: 19, h: 26 },
+	// Hilton Baku: 25 floors (press releases); podium, slab and crown band from the photos against the floor
+	// count; the drum's radius from the aerial imagery
+	hilton: { ring: outer(pick('way', 152192792, 'MultiPolygon')), podium: 12, h: 84, crown: 90, drum: 92, drumR: 10 },
+	// Park Bulvar: 4 floors above ground (Wikipedia); eave and vault crown from the photos; the central block
+	// is OSM's building:part (w1376705837); the two glass bubbles placed and sized on the aerial imagery
+	parkBulvar: { ring: outer(pick('way', 152192493, 'MultiPolygon')), block: outer(pick('way', 1376705837, 'MultiPolygon')), eave: 9, h: 22, blockH: 21,
+		bubbles: [[49.8505, 40.370971, 14], [49.84916, 40.370539, 6.5]] },
+	// Little Venice: OSM's water outline; the planted islands [lon, lat, width, length] (along the canals) and
+	// the two footbridges traced on Esri aerial imagery (reference only)
+	littleVenice: { ring: outer(pick('way', 356483868, 'MultiPolygon')),
+		beds: [[49.836134, 40.361691, 6.8, 17.1], [49.836086, 40.361454, 5.7, 8], [49.836051, 40.361238, 8, 18.2], [49.836013, 40.361053, 6.8, 10.2],
+			[49.835978, 40.360898, 6.8, 12.5], [49.835938, 40.360713, 8, 15.9], [49.835898, 40.360549, 6.8, 13.7], [49.835643, 40.36061, 17.1, 23.9]],
+		bridges: [[[49.835951, 40.361541], [49.83626, 40.361541]], [[49.835764, 40.360812], [49.836112, 40.360804]]] },
+	boulevardRail: boulevardRail(),
 	crescent: (() => { const f = pick('way', 901738189, 'MultiPolygon'); return { ring: outer(f), at: centroid(outer(f)), h: +f.properties.height || 166 } })(),
 }
 fs.writeFileSync(outPath, JSON.stringify(out))

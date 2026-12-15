@@ -6,7 +6,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
-const STYLE = { classic: 1, gothic: 2, arcade: 3, stalinist: 4, modern: 5, fins: 6, stone: 7, stadium: 8, pavilion: 7 }
+const STYLE = { classic: 1, gothic: 2, arcade: 3, stalinist: 4, modern: 5, fins: 6, stone: 7, stadium: 8, pavilion: 7, venetian: 2, academy: 4 }
 const openRing = r => (r.length > 1 && r[0][0] === r.at(-1)[0] && r[0][1] === r.at(-1)[1] ? r.slice(0, -1) : r)
 const centroid = P => P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0])
 function pointInRing([x, y], ring) {
@@ -302,6 +302,70 @@ function stalinistParts(s, P, H, parts) {
 	arch(0, F + 5, 0, 1, 0, 0, 0, 3, 5)
 }
 
+// Ismailiyya (Venetian Gothic, 1913): small pinnacles all along the parapet; on each corner bay a spire at
+// the corner and a stepped gable over both its faces
+function venetianParts(s, P, H, parts) {
+	const col = 0xa98a57 // parts take full sun on plain faces: darker than the facade colour
+	const pinnacle = (x, z, y, h, r) => {
+		parts.push(paint(place(new THREE.CylinderGeometry(r * 0.8, r, h * 0.45, 6), x, y + h * 0.225, z), col))
+		parts.push(paint(place(new THREE.ConeGeometry(r, h * 0.55, 6), x, y + h * 0.45 + h * 0.275, z), col))
+	}
+	for (let i = 0; i < P.length; i++) {
+		const [x1, z1] = P[i], [x2, z2] = P[(i + 1) % P.length], len = Math.hypot(x2 - x1, z2 - z1), k = Math.floor(len / 2.2)
+		for (let j = 1; j < k; j++) pinnacle(x1 + (x2 - x1) * j / k, z1 + (z2 - z1) * j / k, H, 1.8, 0.28)
+	}
+	const f = frame(P)
+	for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+		const [x, z] = at(f, (f.L - 0.6) * a, (f.W - 0.6) * b)
+		pinnacle(x, z, H, 7, 0.75)
+		// gables on the two faces of the corner bay, 4.5 m in from the corner
+		for (const [l, w, ang] of [[(f.L - 0.4) * a, (f.W - 4.5) * b, Math.atan2(-f.u[1], f.u[0])], [(f.L - 4.5) * a, (f.W - 0.4) * b, Math.atan2(-f.v[1], f.v[0])]]) {
+			const [gx, gz] = at(f, l, w)
+			for (let k = 0; k < 4; k++) { // stepped: four courses, each narrower
+				const g = new THREE.BoxGeometry(0.7, 1.1, 7 - k * 1.7)
+				g.rotateY(ang); parts.push(paint(place(g, gx, H + 0.55 + k * 1.1, gz), col))
+			}
+			pinnacle(gx, gz, H + 4.4, 2.6, 0.35)
+		}
+	}
+}
+
+// Academy of Sciences main building: the nine-storey core's flat roof behind a parapet, a square tower on
+// each of its corners with arched openings, a cornice, merlons and corner pinnacles
+function academyParts(s, proj, parts) {
+	const col = 0xb0956a, Hc = s.coreH, Ht = s.towerH, TW = 11
+	const C = openRing(s.core).map(([lon, lat]) => proj(lon, lat))
+	const box = (w, h, d, x, y0, z, ry) => parts.push(paint(place(new THREE.BoxGeometry(w, h, d), x, y0 + h / 2, z, ry), col))
+	// parapet along the core's roof
+	for (let i = 0; i < C.length; i++) {
+		const [x1, z1] = C[i], [x2, z2] = C[(i + 1) % C.length], len = Math.hypot(x2 - x1, z2 - z1)
+		box(len, 1.4, 0.5, (x1 + x2) / 2, Hc, (z1 + z2) / 2, Math.atan2(-(z2 - z1), x2 - x1))
+	}
+	for (let i = 0; i < C.length; i++) {
+		const p = C[i], a = C[(i + 1) % C.length], b = C[(i + C.length - 1) % C.length]
+		const ua = [a[0] - p[0], a[1] - p[1]], la = Math.hypot(...ua), ub = [b[0] - p[0], b[1] - p[1]], lb = Math.hypot(...ub)
+		const x = p[0] + ua[0] / la * (TW / 2 - 0.5) + ub[0] / lb * (TW / 2 - 0.5), z = p[1] + ua[1] / la * (TW / 2 - 0.5) + ub[1] / lb * (TW / 2 - 0.5)
+		const ry = Math.atan2(-ua[1], ua[0])
+		box(TW, Ht, TW, x, Hc, z, ry)
+		// arched openings: two on each face
+		for (let side = 0; side < 4; side++) {
+			const ang = ry + side * Math.PI / 2, nx = Math.cos(ang), nz = -Math.sin(ang), tx = -nz, tz = nx
+			for (const o of [-2.2, 2.2]) parts.push(paint(place(archShape(1.6, 5), x + nx * (TW / 2 + 0.05) + tx * o, Hc + 1.8, z + nz * (TW / 2 + 0.05) + tz * o, Math.atan2(nx, nz)), OPENING))
+		}
+		box(TW + 1, 0.8, TW + 1, x, Hc + Ht, z, ry)
+		const k = 6
+		for (let side = 0; side < 4; side++) {
+			const ang = ry + side * Math.PI / 2, nx = Math.cos(ang), nz = -Math.sin(ang), tx = -nz, tz = nx
+			for (let j = 0; j < k; j++) { const o = -TW / 2 + 0.6 + (TW - 1.2) * j / (k - 1); box(0.7, 1.3, 0.5, x + nx * (TW / 2) + tx * o, Hc + Ht + 0.8, z + nz * (TW / 2) + tz * o, ang + Math.PI / 2) }
+		}
+		for (const [da, db] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+			const cx = x + Math.cos(ry) * da * (TW / 2) + Math.sin(ry) * db * (TW / 2), cz = z - Math.sin(ry) * da * (TW / 2) + Math.cos(ry) * db * (TW / 2)
+			parts.push(paint(place(new THREE.CylinderGeometry(0.45, 0.55, 2, 8), cx, Hc + Ht + 0.8 + 1, cz), col))
+			parts.push(paint(place(new THREE.ConeGeometry(0.55, 2.4, 8), cx, Hc + Ht + 0.8 + 2 + 1.2, cz), col))
+		}
+	}
+}
+
 function pavilion(P, parts) {
 	// Shahidlar monument: eight piers under pointed arches, a dome, the eternal flame inside
 	const [cx, cz] = centroid(P), R = 5.5, H = 16
@@ -396,7 +460,10 @@ export function buildSightDetail(doc, proj, uNight, stoneMat) {
 			if (s.style === 'classic') classicParts(s, P, b.h, parts)
 			if (s.style === 'gothic') gothicParts(s, P, b.h, parts)
 			if (s.style === 'stalinist') stalinistParts(s, P, b.h, parts)
+			if (s.style === 'venetian') venetianParts(s, P, b.h, parts)
 		}
+		// the Academy's nine-storey core rises from the wings' roofs
+		if (s.style === 'academy' && s.core) { extrude(s.core, null, s.coreH, s.h, proj, s.col, st, s.fh, facades); academyParts(s, proj, parts) }
 	}
 	if (facades.length) {
 		const m = new THREE.Mesh(merge(facades.map(g => g)), facadeMaterial(uNight, uTime))

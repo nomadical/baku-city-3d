@@ -3,6 +3,7 @@
 //
 //   osmium getid -r raw/baku.osm.pbf w152190848 w152191003 w152809510 w174900792 w211468839 w273101274 \
 //     w299450008 w357033239 w387070885 w249230198 n4432864367 n4452302341 n4618962458 n4827120023 \
+//     w153876715 w170047092 w152184311 w25359715 \
 //     -o raw/sights.osm.pbf --overwrite
 //   osmium export raw/sights.osm.pbf -f geojson -a type,id -o raw/sights.geojson --overwrite
 //   node scripts/build_sight_detail.mjs raw/sights.geojson data/buildings.json data/city_detail.json
@@ -53,7 +54,8 @@ const S = []
 const add = (id, style, list, extra = {}) => {
 	if (!list.length) console.warn('no buildings for', id)
 	// `h`: OSM storey counts under-read these tall-storeyed old buildings; a published or photo-read height
-	const b = keep(list).map(x => (extra.h && x.h < extra.h ? { ...x, h: extra.h } : x))
+	// (`exact`: the height is the published one even where OSM's storey count reads higher)
+	const b = keep(list).map(x => (extra.h && (x.h < extra.h || extra.exact) ? { ...x, h: extra.h } : x))
 	S.push({ id, style, b, ...extra })
 }
 // classical facades: colour, storey height; `towers` and `domes` placed by the renderer
@@ -65,6 +67,27 @@ add('opera', 'classic', under(at(feat('node', 4432864367))), { col: 0xc9a54c, fh
 add('house-of-government', 'stalinist', inside(outline(feat('way', 152809510))), { col: 0xdcc7a0, fh: 3.4, front: 150, h: 34 })
 add('mugham-center', 'modern', inside(outline(feat('way', 152191003))), { col: 0xf1eee6 })
 add('heydar-aliyev-palace', 'fins', inside(outline(feat('way', 211468839))), { col: 0xeee8dc })
+// Ismailiyya (1913, now the Academy of Sciences' Presidium): Venetian Gothic in sandstone, three tall storeys;
+// pinnacles along the parapet, stepped gables and spires on the corner bays (Commons photos)
+add('ismailiyya', 'venetian', inside(outline(feat('way', 153876715))), { col: 0xd2b47c, fh: 6.6, h: 20 })
+// Academy of Sciences main building (M. Huseynov, 1967): four-storey wings round a nine-storey core (archnet),
+// square crenellated towers on the core's corners (Commons photos). OSM's outline is an H: the core is the
+// crossbar band across both arms, its corners where the crossbar's edges meet the arms' outer edges
+{
+	const R = outline(feat('way', 170047092))
+	const meet = ([a, b], [c, d]) => {
+		const r = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]], den = r[0] * q[1] - r[1] * q[0]
+		const t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den
+		return [r6(a[0] + r[0] * t), r6(a[1] + r[1] * t)]
+	}
+	const left = [R[0], R[1]], right = [R[7], R[6]], front_ = [R[10], R[9]], back = [R[3], R[4]]
+	const core = [meet(front_, left), meet(front_, right), meet(back, right), meet(back, left)]
+	add('academy', 'academy', inside(R), { col: 0xd6bd8c, fh: 4.4, h: 18, core: [...core, core[0]], coreH: 36, towerH: 9, exact: true })
+}
+// Puppet Theatre (1910, the former Phenomen cinema): two storeys, white pilasters, two domed corner cupolas
+add('puppet-theatre', 'classic', inside(outline(feat('way', 152184311))), { col: 0xeadcae, fh: 6, cupolas: 2, h: 12 })
+// Museum Centre (1980s, the former Lenin Museum): slim white piers in front of dark glass
+add('museum-center', 'fins', inside(outline(feat('way', 25359715))), { col: 0xeee8dc, h: 18 })
 // Old City monuments in Absheron limestone
 add('shirvanshahs-palace', 'stone', inside(outline(feat('way', 299450008))))
 add('caravanserais', 'stone', near([49.8370, 40.3668], 28, 12))
