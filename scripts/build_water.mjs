@@ -53,7 +53,30 @@ const lakeWays = d.elements.filter(e=>e.type==='way'&&e.tags&&e.tags.natural==='
   .map(w=>({r:(w.geometry||[]).map(p=>[p.lon,p.lat]), name:w.tags.name||''}))
   .filter(o=>o.r.length>=6 && key(o.r[0])===key(o.r[o.r.length-1]))
   .filter(o=>o.r.some(inBB) && Math.abs(area(o.r))>2e-7) // drop tiny ponds
-console.log('lakes kept:', lakeWays.length)
+// and lakes mapped as multipolygon relations (Böyükşor): outer member ways chained into closed rings,
+// a member joined at either end (members need not run the same way); inner rings (islets) are left out
+function ringsOf(members){
+  const parts = members.filter(m=>m.type==='way'&&m.role!=='inner'&&m.geometry).map(m=>m.geometry.map(p=>[p.lon,p.lat]))
+  const rings = []
+  while(parts.length){
+    let c = parts.shift(), grew = true
+    while(grew && key(c[0])!==key(c[c.length-1])){
+      grew = false
+      const e = key(c[c.length-1])
+      const i = parts.findIndex(q=>key(q[0])===e||key(q[q.length-1])===e)
+      if(i<0) break
+      let q = parts.splice(i,1)[0]; if(key(q[0])!==e) q = q.slice().reverse()
+      c = c.concat(q.slice(1)); grew = true
+    }
+    if(key(c[0])===key(c[c.length-1])) rings.push(c)
+  }
+  return rings
+}
+const relLakes = d.elements.filter(e=>e.type==='relation'&&e.tags&&e.tags.natural==='water')
+  .flatMap(r=>ringsOf(r.members||[]).map(ring=>({r:ring, name:r.tags.name||''})))
+  .filter(o=>o.r.length>=6 && o.r.some(inBB) && Math.abs(area(o.r))>2e-7)
+lakeWays.push(...relLakes)
+console.log('lakes kept:', lakeWays.length, '(from relations:', relLakes.length + ')')
 
 const islands = closed.filter(c=>c.some(inBB)).map(c=>c)
 console.log('islands kept:', islands.length)

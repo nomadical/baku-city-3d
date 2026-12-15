@@ -589,7 +589,7 @@
 			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
 				.catch(() => fetch('./data/bus_routes_osm.json').then(r => r.ok ? r.json() : { routes: [] }))
 				.catch(() => ({ routes: [] })),
-			fetch('./data/water.json').then(r => r.json()),
+			fetch('./data/water.json?v=2').then(r => r.json()),
 			fetch('./data/metro.json').then(r => r.json()),
 			fetch('./data/roads.json?v=12').then(r => r.json()),
 			fetch('./data/green.json?v=4').then(r => r.json()),
@@ -913,12 +913,17 @@
 		sea.renderOrder = -1
 		scene.add(sea)
 
-		// salt lakes share the water material, sit just above land
+		// salt lakes: water like the sea's, but on a material of their own that follows the ground (the sea's
+		// material has the terrain switched off: shared, it held every lake at sea level, under the ground of an
+		// inland lake such as Xocəsən); drapeFine below splits their big triangles over the ground
+		let lakesMesh = null
 		const lakeGeos = (waterDoc.lakes || []).map(r => { try { return ringGeo(r) } catch (e) { return null } }).filter(Boolean)
 		if (lakeGeos.length) {
-			const lakes = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(lakeGeos, false), seaMat)
-			lakes.position.y = 0.3
-			scene.add(lakes)
+			const lakeMat = new THREE.MeshStandardMaterial({ color: 0x0b2c42, roughness: 0.42, metalness: 0.0, envMapIntensity: 0.5, side: THREE.DoubleSide })
+			detailSea(lakeMat, uTime, uWave)
+			lakesMesh = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(lakeGeos, false), lakeMat)
+			lakesMesh.position.y = 0.3
+			scene.add(lakesMesh)
 		}
 
 		// islands punch dark land back into the bay
@@ -1396,6 +1401,7 @@
 		// the street lamps' own point shader gets the lookup; culling bounds move up onto the ground
 		if (terrain.on) {
 			for (const o of [streetSurf.group, green.mesh, parkDetail && parkDetail.surfaces, elev.mesh, metroGroup, railGroup, streets.group, lines].filter(Boolean)) drapeFine(o, terrain, SMALL ? 0.05 : 0.02) // ~0.9 s on a laptop
+			if (lakesMesh) drapeFine(lakesMesh, terrain, 0.15, 6) // lakes sit 0.3 m over the ground: a coarser drape keeps them above it
 			// far streets only lie over coarse ground, which sits >= 0.3 m under the fine surface: a coarser drape will do
 			if (streetsFar) drapeFine(streetsFar.group, terrain, 0.25)
 			streets.group.traverse(o => {
