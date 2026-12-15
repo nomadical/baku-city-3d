@@ -283,7 +283,7 @@
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
 		import { buildNetwork, busesAt, attachSignals, attachLanes } from './src/busSim.mjs?v=14'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
-		import { buildGbaTiles, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=11'
+		import { buildGbaTiles, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=12'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=6'
 		import { createMetroCars } from './src/metroCars.mjs?v=6'
@@ -295,7 +295,7 @@
 		import { tileMesh, adoptTiles, tileInstances, distanceLod } from './src/tiles.mjs?v=8'
 		import { batchTiles, batching } from './src/batch.mjs?v=1'
 		const BATCH = !new URLSearchParams(location.search).has('nobatch') // ?nobatch: one draw per tile, for comparison
-		import { makePalette } from './src/palette.mjs?v=3'
+		import { makePalette } from './src/palette.mjs?v=4'
 		import { buildRailPlatforms } from './src/railPlatforms.mjs?v=1'
 		import { buildTerrainLod } from './src/terrainLod.mjs?v=2'
 		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=17'
@@ -315,13 +315,13 @@
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=24'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=4'
-		import { detailGround, detailGrass, detailSea, FACADE_DAY, NOISE } from './src/surfaceDetail.mjs?v=18'
+		import { detailGround, detailGrass, detailSea, FACADE_DAY, NOISE } from './src/surfaceDetail.mjs?v=19'
 		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=17'
 		import { buildTunnelPortals } from './src/tunnels.mjs?v=3'
 		import { junctionAsphalt } from './src/gores.mjs?v=4'
 		import { buildElevation } from './src/elevation.mjs?v=11'
 		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=14'
-		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots } from './src/buildingGeo.mjs?v=9'
+		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots } from './src/buildingGeo.mjs?v=10'
 		import { standOn } from './src/stand.mjs?v=1'
 		import { buildBalconies } from './src/balconies.mjs?v=2'
 		import { loadTerrain, installTerrain, terrainMode, baseOf, FootprintIndex, baseFromFootprints, baseConstant, drapeFine, liftBounds } from './src/terrain.mjs?v=6'
@@ -521,9 +521,9 @@
 		// the GBA houses: downloaded, parsed and built into tiles by a worker (gbaWorker.mjs), started now
 		const GBA_URL = new URL('./data/buildings_gba.json?v=8', location.href).href
 		let gbaWorker = null
-		try { gbaWorker = new Worker(new URL('./src/gbaWorker.mjs?v=6', location.href), { type: 'module' }); gbaWorker.postMessage({ fetch: GBA_URL }) } catch (e) { gbaWorker = null }
+		try { gbaWorker = new Worker(new URL('./src/gbaWorker.mjs?v=7', location.href), { type: 'module' }); gbaWorker.postMessage({ fetch: GBA_URL }) } catch (e) { gbaWorker = null }
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, treesBuf] = await Promise.all([
-			fetch('./data/buildings.json?v=16').then(r => r.json()),
+			fetch('./data/buildings.json?v=17').then(r => r.json()),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
 			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
 				.catch(() => fetch('./data/bus_routes_osm.json').then(r => r.ok ? r.json() : { routes: [] }))
@@ -640,6 +640,8 @@
 					+ ' float fh=house>0.5?vB.y/max(1.0,floor(vB.y/2.8)):3.6, ww=house>0.5?3.4:4.2;'
 					// the old stone houses (class 8): their taller storeys and narrower bays, as in FACADE_DAY
 					+ ' if(hist>0.5&&house<0.5){ fh=clamp(vB.y/max(1.0,floor(vB.y/4.6+0.5)),3.8,5.4); ww=3.4; }'
+					// the Old City's houses (class 9): low storeys, 3 m bays, as in FACADE_DAY
+					+ ' float old9=step(8.5,vB.x)*step(vB.x,9.5); if(old9>0.5){ fh=clamp(vB.y/max(1.0,floor(vB.y/3.3+0.5)),2.8,4.0); ww=3.0; }'
 					+ ' float fy=fract(vWPos.y/fh);'
 					+ ' float row=hist>0.5&&house<0.5?step(0.95/fh,fy)*step(fy,1.0-1.0/fh):step(0.30,fy)*step(fy,0.82)*(1.0-house*step(vB.y-0.05,vWPos.y));'
 					// columns run along each wall: horizontal coordinate = position along the wall's tangent
@@ -652,6 +654,8 @@
 					+ ' float awake=step(0.22,fract(vB.z*7.31+0.13));'
 					+ ' float rd=fract(sin(dot(cell,vec2(41.3,17.9)))*9731.17);' // the day shader's per-cell value: light only real openings
 					+ ' float lit=house>0.5?step(0.45,rd)*step(0.3,rr)*awake:step(0.5,rr);'
+					// Old City: only its scattered small windows, none on the ground floor
+					+ ' if(old9>0.5){ float yl=fy*fh; row=step(0.95,yl)*step(yl,fh-0.55)*step(fh,vWPos.y); colm=step(abs(cx-0.5)*ww,0.45); lit=step(0.35,rd)*step(0.4,rr)*awake; }'
 					+ ' float wall=(1.0-step(0.6,abs(vWNrm.y)))*step(-0.5,vB.x);'
 					// none on sheds, garages, roofs, kiosks (class 5) or a slope plinth (below the floor), as by day
 					+ ' wall*=(1.0-step(4.5,vB.x)*step(vB.x,5.5))*step(-0.05,vWPos.y);'

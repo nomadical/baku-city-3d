@@ -53,6 +53,18 @@ export function gbaColliders(g) {
 // walls: aW (their mean colour), aC (each corner's outward direction), aS (the house's size, sqrt area),
 // aB.x the walls' foot below the floor (stand.mjs)
 // Returns plain arrays, { attributes: [[name, { array, itemSize, normalized }]], index }, for splitTiles.
+// the Old City inside its walls (scripts/old_centre.json, projected): houses there are class 9, the
+// Old City's limestone, with flat roofs, as the OSM ones (scripts/drop_temporary.mjs)
+const OLD_CITY = [[-1533.9,979.4],[-1528.0,983.8],[-1523.7,1010.3],[-1523.7,1015.9],[-1512.7,1040.2],[-1517.0,1046.8],[-1511.0,1049.0],[-1506.8,1082.2],[-1502.5,1085.5],[-1502.5,1117.6],[-1497.4,1124.2],[-1493.2,1156.2],[-1487.3,1160.7],[-1428.7,1210.4],[-1332.9,1270.1],[-1282.8,1199.4],[-1220.0,1129.7],[-1126.7,1054.6],[-1093.6,1021.4],[-1072.4,992.6],[-1066.5,982.7],[-1044.4,871.1],[-1058.0,832.4],[-1077.5,772.7],[-1089.4,740.6],[-1096.1,715.2],[-1117.4,688.7],[-1117.4,687.6],[-1119.9,687.6],[-1147.1,688.7],[-1149.6,687.6],[-1154.7,689.8],[-1166.6,689.8],[-1175.9,689.8],[-1176.7,687.6],[-1178.4,687.6],[-1186.9,689.8],[-1203.0,687.6],[-1205.6,684.2],[-1209.8,685.3],[-1210.7,688.7],[-1235.3,693.1],[-1237.8,694.2],[-1237.8,696.4],[-1259.9,706.4],[-1262.4,707.5],[-1262.4,709.7],[-1283.6,720.7],[-1285.3,719.6],[-1287.0,720.7],[-1308.2,731.8],[-1309.9,730.7],[-1312.5,731.8],[-1333.7,739.5],[-1357.5,753.9],[-1380.4,767.1],[-1385.5,771.6],[-1406.7,791.5],[-1413.5,798.1],[-1485.6,868.8],[-1492.4,875.5],[-1499.1,895.4],[-1500.8,902.0],[-1510.2,919.7],[-1514.4,924.1],[-1516.1,947.3],[-1522.0,950.6],[-1519.5,956.2],[-1531.4,975.0]]
+function inOldCity(x, z) {
+	let c = false
+	for (let i = 0, j = OLD_CITY.length - 1; i < OLD_CITY.length; j = i++) {
+		const [ax, az] = OLD_CITY[i], [bx, bz] = OLD_CITY[j]
+		if ((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) c = !c
+	}
+	return c
+}
+
 export function buildGbaArrays(g, { wallColour, roofColour, tinColour: tin }, { pitched = true, far = false } = {}) {
 	const tinColour = pitched ? tin : null
 	const { n: N, h: H, start, xz } = g
@@ -60,14 +72,14 @@ export function buildGbaArrays(g, { wallColour, roofColour, tinColour: tin }, { 
 	const nv = far ? nIn : nIn * 5 + (tinColour ? N * 14 : 0), ni = (far ? 0 : nIn * 6) + Math.max(0, nIn - 2 * N) * 3 + (tinColour && !far ? N * 18 : 0)
 	const aw = far ? new Uint8Array(nv * 3) : null, ac = far ? new Int8Array(nv * 2) : null, as = far ? new Float32Array(nv) : null
 	const pos = new Float32Array(nv * 3), nrm = new Int8Array(nv * 3), col = new Uint8Array(nv * 3), ab = new Float32Array(nv * 3), tb = new Float32Array(nv)
-	let curBase = 0
+	let curBase = 0, cls = 1
 	const idx = new Uint32Array(ni)
 	let v = 0, t = 0
 	const put = (x, y, z, nx, nz, c, h, r1, ny = nx === 0 && nz === 0 ? 1 : 0) => {
 		pos[v * 3] = x; pos[v * 3 + 1] = y; pos[v * 3 + 2] = z
 		nrm[v * 3] = Math.round(nx * 127); nrm[v * 3 + 1] = Math.round(ny * 127); nrm[v * 3 + 2] = Math.round(nz * 127)
 		col[v * 3] = c[0]; col[v * 3 + 1] = c[1]; col[v * 3 + 2] = c[2]
-		ab[v * 3] = 1; ab[v * 3 + 1] = h; ab[v * 3 + 2] = r1 // class 1 (residential), height, seed
+		ab[v * 3] = cls; ab[v * 3 + 1] = h; ab[v * 3 + 2] = r1 // class 1 (residential; 9 in the Old City), height, seed
 		tb[v] = curBase
 		return v++
 	}
@@ -118,13 +130,15 @@ export function buildGbaArrays(g, { wallColour, roofColour, tinColour: tin }, { 
 		const sg = A > 0 ? 1 : -1
 		const r1 = fract(Math.sin((bi + 7) * 12.9898) * 43758.5453), r2 = fract(Math.sin((bi + 7) * 78.2330) * 24634.6345)
 		b.h = h
+		let mx = 0, mz = 0; for (let i = 0; i < n; i++) { mx += X(i) / n; mz += Z(i) / n }
+		cls = b.k = inOldCity(mx, mz) ? 9 : 1
 		const wall = wallColour(b, r1, r2), roof = c8(roofColour(b, r1, r2))
 		const lo = c8(wall, 0.55), hi = c8(wall, 1) // same street-level darkening as the OSM buildings
 		// pitched tin roof on most near-rectangular one-storey houses: eaves drop so the ridge keeps the
 		// measured (satellite) height
 		let pitch = null
 		const r3 = fract(Math.sin((bi + 7) * 39.3468) * 11057.2117)
-		if (tinColour && r3 < (h < 8 ? 0.7 : 0.25) && h < 20) {
+		if (tinColour && cls !== 9 && r3 < (h < 8 ? 0.7 : 0.25) && h < 20) {
 			const P = []; for (let i = 0; i < n; i++) P.push([X(i), Z(i)])
 			const box = orientedBox(P)
 			if (box && box.hs > 2 && box.hl < 40 && Math.abs(A) / 2 / box.area > 0.93) {

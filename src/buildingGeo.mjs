@@ -137,7 +137,7 @@ export class BuildingWriter {
 // should this footprint get a pitched tin roof? Old one-storey houses mostly do; low-rise blocks in the
 // pre-Soviet centre often; elsewhere seldom. Needs a near-rectangular footprint without courtyards.
 export function pitchedRoof(P, holes, h, mh, k, r, distCentre) {
-	if (holes.length || mh || h > 22 || k === 3 || k === 4) return null
+	if (holes.length || mh || h > 22 || k === 3 || k === 4 || k === 9) return null // Old City houses (9): flat roofs
 	const p = h < 8 ? 0.8 : distCentre < 2500 ? 0.45 : 0.15
 	if (r > p) return null
 	const box = orientedBox(P)

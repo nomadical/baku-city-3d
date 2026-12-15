@@ -114,7 +114,7 @@ export const FACADE_DAY = `
 		float tower = max(step(45.0, bh) * max(1.0 - step(0.5, k), 1.0 - step(0.5, abs(k - 2.0))), step(5.5, k) * step(k, 6.5));
 		vec3 glass = vec3(0.10, 0.13, 0.17);
 		// slab edge every floor, a touch lighter than the wall
-		float slab = step(0.93, fy) * wallF * (1.0 - tower) * (1.0 - blank);
+		float slab = step(0.93, fy) * wallF * (1.0 - tower) * (1.0 - blank) * (1.0 - step(7.5, k)); // the stone houses (8, 9) have their own
 		diffuseColor.rgb *= 1.0 + slab * 0.18;
 		// stone plinth at the foot and a cornice under the parapet (shadow line below a lighter band)
 		float plain = wallF * (1.0 - tower) * step(6.0, bh);
@@ -137,6 +137,49 @@ export const FACADE_DAY = `
 		if (k < -1.5) {
 			// class -2: glass balustrade, grey-green and reflective
 			roughnessFactor = 0.1; metalnessFactor = 0.6;
+		} else if (k > 8.5) {
+			// class 9: the Old City's houses (scripts/drop_temporary.mjs): weathered limestone in uneven courses,
+			// low storeys, small windows scattered irregularly (not every bay has one), plain doors on the ground
+			// floor, and on some upper floors a shushabend, the timber-framed glazed balcony of old Baku
+			float near = 1.0 - smoothstep(80.0, 380.0, length(vViewPosition));
+			float FH = clamp(bh / max(1.0, floor(bh / 3.3 + 0.5)), 2.8, 4.0), WW = 3.0;
+			float fl = floor(vWPos.y / FH), yl = fract(vWPos.y / FH) * FH;
+			float bay = floor(u / WW), xl = (fract(u / WW) - 0.5) * WW;
+			float rd = fract(sin(dot(vec2(bay, fl), vec2(41.3, 17.9))) * 9731.17); // the night shader's per-cell value
+			float rk = fract(sin(dot(vec2(bay, fl), vec2(7.7, 3.1)) + seed * 17.0) * 4375.85);
+			float grain = sdNoise(vec2(u, vWPos.y) * 0.9 + seed * 13.0);
+			float roofless = step(vWPos.y, bh - 0.5);
+			float ground = 1.0 - step(FH, vWPos.y);
+			// courses 0.32-0.4 m, joints staggered, patches of newer and older stone
+			float cy = abs(fract(vWPos.y / 0.36) - 0.5), jx = abs(fract(u / 0.7 + 0.37 * floor(vWPos.y / 0.36)) - 0.5);
+			float mortar = max(smoothstep(0.42, 0.5, cy), smoothstep(0.45, 0.5, jx));
+			float blotch = sdFbm(vec2(u, vWPos.y) / 3.5 + seed * 7.0);
+			diffuseColor.rgb *= mix(1.0, (0.88 + 0.2 * grain) * (0.9 + 0.2 * blotch) * (1.0 - 0.1 * mortar), wallF * near);
+			diffuseColor.rgb *= mix(1.0, 0.94 + 0.1 * blotch, wallF * (1.0 - near));
+			// a small window in most bays (rd >= 0.35); the ground floor has doors in some and small windows in others
+			float win = step(0.35, rd) * (1.0 - ground) * step(abs(xl), 0.45) * step(0.95, yl) * step(yl, FH - 0.55);
+			float door = ground * step(rk, 0.28) * step(abs(xl), 0.55) * step(yl, 2.25) * step(0.08, yl);
+			float gwin = ground * (1.0 - step(rk, 0.28)) * step(0.55, rd) * step(abs(xl), 0.38) * step(1.1, yl) * step(yl, 2.1);
+			// shushabend on an upper floor: a timber frame across most of the bay, small glazed panes
+			float shu = (1.0 - ground) * step(rk, 0.16) * step(abs(xl), 1.3) * step(0.55, yl) * step(yl, FH - 0.3);
+			float open = max(max(win, gwin), door) * (1.0 - shu) * wallF * roofless;
+			shu *= wallF * roofless;
+			// lintel: a lighter stone block over each opening
+			float lint = (1.0 - ground) * step(0.35, rd) * step(abs(xl), 0.6) * step(FH - 0.55, yl) * step(yl, FH - 0.35)
+				+ ground * step(rk, 0.28) * step(abs(xl), 0.7) * step(2.25, yl) * step(yl, 2.5);
+			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.70, 0.52), clamp(lint, 0.0, 1.0) * wallF * roofless * (1.0 - shu) * 0.55);
+			vec3 g = glass + vec3(0.05) * rd + vec3(0.04, 0.05, 0.06) * smoothstep(0.95, FH - 0.55, yl) * near;
+			vec3 wood = vec3(0.30, 0.19, 0.11) * (0.85 + 0.3 * rk);
+			vec3 o = mix(g, wood, door); // doors are timber
+			float frm = step(0.38, abs(xl)) * win + step(abs(xl), 0.03) * win; // window frame and centre mullion
+			o = mix(o, vec3(0.26, 0.18, 0.12), clamp(frm, 0.0, 1.0) * near);
+			diffuseColor.rgb = mix(diffuseColor.rgb, o, open);
+			// shushabend: timber grid over glass, panes 0.3 m, a solid timber band at the bottom
+			float pane = step(0.06, fract(xl / 0.32 + 0.5)) * step(0.08, fract(yl / 0.42)) * step(1.15, yl);
+			vec3 sc = mix(vec3(0.36, 0.23, 0.13), g, pane * near);
+			diffuseColor.rgb = mix(diffuseColor.rgb, sc, shu);
+			roughnessFactor = mix(roughnessFactor, 0.15, (open * (1.0 - door) + shu * pane) * 0.9);
+			diffuseColor.rgb *= 1.0 - 0.2 * wallF * (1.0 - smoothstep(0.2, 1.6, vWPos.y)); // grime at the foot
 		} else if (k > 7.5) {
 			// class 8: the oil-boom centre's stone houses (1870s-1910s, scripts/drop_temporary.mjs): honey limestone
 			// ashlar, tall storeys, a rusticated ground floor with arched openings, round-headed windows in light

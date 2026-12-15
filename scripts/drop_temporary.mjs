@@ -176,6 +176,14 @@ console.log('long low untagged buildings made sheds (class 3):', sheds)
 		if (pointInRing(c, oc.centre) && !pointInRing(c, oc.oldCity)) { b.k = 8; stone++ }
 	}
 	console.log('old-centre stone houses (class 8):', stone)
+	// inside the walls: the Old City's own low limestone houses (untyped, residential or shops, up to 16 m)
+	let old = 0
+	for (const b of osm.buildings) {
+		if (b.k > 2 || b.g || b.h > 16) continue
+		const n = b.r.length - 1, c = b.r.slice(0, n).reduce((a, q) => [a[0] + q[0] / n, a[1] + q[1] / n], [0, 0])
+		if (pointInRing(c, oc.oldCity)) { b.k = 9; old++ }
+	}
+	console.log('Old City houses (class 9):', old)
 }
 // small tall buildings standing against a glass tower (within 6 m) are its annexes, stair and lift cores,
 // mapped as separate outlines: the tower's curtain wall (g), not a sliver of flats between glass towers

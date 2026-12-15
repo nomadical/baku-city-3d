@@ -32,6 +32,7 @@ export function makePalette(Color) {
 			case 4: return c.setHSL(0.11, 0.42, 0.46 + r1 * 0.06)              // civic: pale cream stone
 			case 5: return c.setHSL(0.07, 0.22, 0.28 + r1 * 0.08)              // sheds, garages
 			case 8: return c.setHSL(0.095 + r2 * 0.02, 0.52 + r1 * 0.12, 0.44 + r1 * 0.07) // oil-boom stone houses: honey limestone
+			case 9: return c.setHSL(0.098 + r2 * 0.018, 0.36 + r1 * 0.12, 0.47 + r1 * 0.08) // Old City houses: weathered Absheron limestone
 			default:
 				if (r2 < 0.56) return c.setHSL(0.095 + r1 * 0.025, 0.42 + r1 * 0.16, 0.34 + r1 * 0.1) // Absheron limestone
 				if (r2 < 0.68) return c.setHSL(0.125, 0.5, 0.40 + r1 * 0.06)    // ochre-yellow paint
@@ -43,6 +44,8 @@ export function makePalette(Color) {
 	}
 	function roofColour(b, r1, r2) {
 		const c = new Color()
+		// the Old City's flat roofs: pale stone and lime screed, some patched with bitumen
+		if (b.k === 9) return r1 < 0.9 ? c.setHSL(0.09, 0.2, 0.36 + r2 * 0.1) : c.setHSL(0.08, 0.07, 0.12 + r2 * 0.06)
 		if (b.h < 8) { // old houses: painted tin
 			if (r1 < 0.4) return c.setHSL(0.015, 0.55, 0.22 + r2 * 0.05)    // red
 			if (r1 < 0.6) return c.setHSL(0.37, 0.4, 0.17 + r2 * 0.05)      // green
