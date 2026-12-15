@@ -749,16 +749,35 @@
 		const parkDetailDoc = await parkDetailReq
 		const parkDetail = parkDetailDoc ? buildParkDetail(parkDetailDoc, { green: greenDoc.parks, sea: waterDoc.sea, paths: roadsDoc.paths, roads: roadsDoc.roads, proj, hwOf, ground, avoid: nearMonument }) : null
 		if (parkDetail) scene.add(parkDetail.group)
+		// sports pitches and courts keep clear of trees: a trunk on the playing surface, or so near it that the
+		// crown would cover more than its edge (pad = 1.5 m, or 0.7 x crown radius), is a canopy-map crown
+		// overhanging from the edge (or a stray OSM tree)
+		const onPitch = (() => {
+			const C = 50, grid = new Map(), key = (i, j) => i * 100003 + j
+			for (const p of parkDetailDoc ? parkDetailDoc.pitches : []) {
+				const P = p.r.slice(0, -1).map(([lon, lat]) => proj(lon, lat))
+				if (P.length < 3) continue
+				let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
+				for (const [x, z] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z) }
+				const it = { P, x0: x0 - 6, x1: x1 + 6, z0: z0 - 6, z1: z1 + 6 }
+				for (let i = Math.floor(it.x0 / C); i <= Math.floor(it.x1 / C); i++) for (let j = Math.floor(it.z0 / C); j <= Math.floor(it.z1 / C); j++) {
+					const k = key(i, j); let A = grid.get(k); if (!A) grid.set(k, A = []); A.push(it)
+				}
+			}
+			const inside = (x, z, P) => { let s = false; for (let a = 0, b = P.length - 1; a < P.length; b = a++) if ((P[a][1] > z) !== (P[b][1] > z) && x < (P[b][0] - P[a][0]) * (z - P[a][1]) / (P[b][1] - P[a][1]) + P[a][0]) s = !s; return s }
+			const near = (x, z, P, pad) => P.some((p, a) => { const q = P[(a + 1) % P.length], dx = q[0] - p[0], dz = q[1] - p[1], t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (z - p[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - p[0] - dx * t, z - p[1] - dz * t) < pad })
+			return (x, z, r = 0) => { const pad = Math.min(Math.max(1.5, r * 0.7), 6); return (grid.get(key(Math.floor(x / C), Math.floor(z / C))) || []).some(it => x >= it.x0 && x <= it.x1 && z >= it.z0 && z <= it.z1 && (inside(x, z, it.P) || near(x, z, it.P, pad))) }
+		})()
 		// real trees: crowns from the Meta / WRI canopy height map and OSM's mapped trees (scripts/build_trees.mjs)
 		// crowns moved off the carriageways and trimmed at the walls (src/treeFit.mjs)
 		const treeDoc = decodeTrees(treesBuf), treeFit = fitTrees(treeDoc, roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj), proj, hwOf), isTree = canopyTest(treeDoc)
 		// tree rows along the avenues (phones: trunk and primary roads only), only where the canopy map
 		// has trees: they stand in for the crowns along the kerb, in a tidy row
 		const rowSpots = streetTreeSpots(roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj),
-			greenDoc.trees.map(([lon, lat]) => proj(lon, lat)), proj, { centre: CENTRE, minorRows: !SMALL, elev }).filter(([x, z]) => isTree(x, z) && !nearMonument(x, z))
+			greenDoc.trees.map(([lon, lat]) => proj(lon, lat)), proj, { centre: CENTRE, minorRows: !SMALL, elev }).filter(([x, z]) => isTree(x, z) && !nearMonument(x, z) && !onPitch(x, z))
 		const rowAt = canopyTest({ n: rowSpots.length, x: rowSpots.map(s => s[0]), z: rowSpots.map(s => s[1]), h: rowSpots.map(() => 0), r: [] }, { near: 4 })
 		// every other crown, but on phones only the larger ones
-		const trees = buildTrees(treeDoc, i => !treeFit.drop[i] && !nearMonument(treeDoc.x[i], treeDoc.z[i]) && !rowAt(treeDoc.x[i], treeDoc.z[i]) && (!SMALL || treeDoc.h[i] >= 12 || treeDoc.r[i] >= 5)), treeLod = treeLodGeometry()
+		const trees = buildTrees(treeDoc, i => !treeFit.drop[i] && !nearMonument(treeDoc.x[i], treeDoc.z[i]) && !onPitch(treeDoc.x[i], treeDoc.z[i], treeDoc.r[i]) && !rowAt(treeDoc.x[i], treeDoc.z[i]) && (!SMALL || treeDoc.h[i] >= 12 || treeDoc.r[i] >= 5)), treeLod = treeLodGeometry()
 		// in 500 m tiles: octahedra beyond ~1.2 km, none beyond ~3.5 km (under a pixel; the parks' green stays), shadows within 1.5 km
 		const parkTrees = tileInstances(trees.mesh, { lodGeometry: treeLod, lodDist: 1200, far: 3500, shadowDist: 1500 })
 		const streetTrees = buildStreetTrees(rowSpots, trees.mesh.geometry, trees.mesh.material, treeLod)
