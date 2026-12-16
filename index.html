@@ -34,6 +34,9 @@
 		#ride { margin-top: 7px; font-size: 11px; color: #e8b14a; min-height: 1.4em; }
 		#follow { display: flex; gap: 4px; margin-top: 5px; }
 		#follow[hidden] { display: none; }
+		#tree { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 5; margin: 0; padding: 10px 14px; display: grid; grid-template-columns: auto auto; gap: 3px 14px; max-width: calc(100vw - 32px); font-size: 12px; color: #dbe6f0; background: #0c131cee; border: 1px solid #1d2a38; border-radius: 8px; }
+		#tree[hidden] { display: none; }
+		#tree dt { color: #9fb3c6; } #tree dd { margin: 0; }
 		#inside { width: 100%; margin-top: 5px; font: inherit; font-size: 11px; color: #9fb3c6; background: #0c131c; border: 1px solid #1d2a38; border-radius: 5px; padding: 4px 0; cursor: pointer; }
 		#inside[hidden] { display: none; }
 		#inside[aria-pressed="true"] { color: #0c131c; background: #e8b14a; border-color: #e8b14a; }
@@ -134,12 +137,14 @@
 			<button id="navLegend" title="legend and controls (L)" aria-label="legend and controls" aria-pressed="false">?</button>
 			<button id="navInfo" class="small" aria-label="credits and data sources" aria-controls="credits" aria-expanded="false">ⓘ</button>
 		</div>
+		<dl id="tree" aria-label="tree" aria-live="polite" hidden></dl>
 		<div id="credits" role="region" aria-label="credits">
 			<h2>Credits</h2>
 			<ul>
 				<li>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL)</li>
 				<li>Building heights: <a href="https://doi.org/10.5194/essd-17-6647-2025" target="_blank" rel="noopener">GlobalBuildingAtlas</a> (CC BY-NC 4.0)</li>
-				<li>Trees: <a href="https://registry.opendata.aws/dataforgood-fb-forests/" target="_blank" rel="noopener">Meta / WRI canopy height</a> (CC BY 4.0)</li>
+				<li>Trees: <a href="https://agac.az" target="_blank" rel="noopener">Greenery Inventory Portal</a>, Ministry of Ecology and Natural Resources / IDEA (non-commercial use)</li>
+				<li>Canopy heights: <a href="https://registry.opendata.aws/dataforgood-fb-forests/" target="_blank" rel="noopener">Meta / WRI canopy height</a> (CC BY 4.0)</li>
 				<li>Terrain: SRTM (NASA) via <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Terrain Tiles</a> on AWS Open Data</li>
 				<li>Weather: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0)</li>
 				<li>Maiden Tower model: <a href="https://github.com/nasraddinzade/maiden-tower-simulator" target="_blank" rel="noopener">Ramin Nəsrəddinzadə</a></li>
@@ -371,7 +376,8 @@
 		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=4'
 		import { buildTraffic } from './src/traffic.mjs?v=4'
 		import { seaGlints, flameTowerLights } from './src/seaGlints.mjs?v=4'
-		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=2'
+		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=3'
+		import { buildInventoryTrees, treeCard } from './src/inventoryTrees.mjs?v=3'
 		import { buildFountains } from './src/fountains.mjs?v=4'
 		import { buildMonuments } from './src/monuments.mjs?v=8'
 		import { buildParkDetail } from './src/parkDetail.mjs?v=4'
@@ -597,7 +603,7 @@
 		const GBA_URL = new URL('./data/buildings_gba.json?v=12', location.href).href
 		let gbaWorker = null
 		try { gbaWorker = new Worker(new URL('./src/gbaWorker.mjs?v=8', location.href), { type: 'module' }); gbaWorker.postMessage({ fetch: GBA_URL }) } catch (e) { gbaWorker = null }
-		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, treesBuf] = await Promise.all([
+		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, treesBuf, inventoryDoc] = await Promise.all([
 			fetch('./data/buildings.json?v=27').then(r => r.json()),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
 			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
@@ -611,7 +617,8 @@
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json?v=2').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
 			fetch('./data/city_detail.json?v=23').then(r => r.ok ? r.json() : {}).catch(() => ({})),
-			fetch('./data/trees.bin?v=8').then(r => r.arrayBuffer())
+			// the city's tree register (inventoryTrees.mjs) replaces all other trees; without it, the canopy map's
+			...(inv => [inv.then(d => d ? null : fetch('./data/trees.bin?v=8').then(r => r.arrayBuffer())), inv])(fetch('./data/tree_inventory.json?v=2').then(r => r.ok ? r.json() : null).catch(() => null))
 		])
 		let gbaHouses = null // decoded footprints, once built
 		let gbaLod = null; const GBA_FAR = 3500 // houses: roofs standing in for them beyond this (m, + half the camera height)
@@ -667,6 +674,10 @@
 			const r1 = fract(Math.sin((bi + 1) * 12.9898) * 43758.5453)
 			const r2 = fract(Math.sin((bi + 1) * 78.2330) * 24634.6345)
 			const r3 = fract(Math.sin((bi + 1) * 39.3468) * 11057.2117)
+			const distC = Math.hypot(ring[0][0] - CENTRE[0], ring[0][1] - CENTRE[1])
+			// Soviet microdistrict blocks: their own panel / stone facades, stairwells, blind ends (buildingGeo.mjs)
+			const sov = sovietType(ring, holes, b.h, mh, b.k, b.g, distC, r3)
+			if (sov) b.sov = sov.cls
 			const wall = wallColour(b, r1, r2)
 			const pitch = b.g || sov ? null : pitchedRoof(ring, holes, b.h, mh, b.k, r3, distC)
 			if (pitch) { pitch.colour = tinColour(r1, r2); b.pitch = 1 }
@@ -684,10 +695,6 @@
 				}
 			}
 			else if (tiers) b.topP = tiers[tiers.length - 1].ring // roof clutter goes on the top tier only
-			const distC = Math.hypot(ring[0][0] - CENTRE[0], ring[0][1] - CENTRE[1])
-			// Soviet microdistrict blocks: their own panel / stone facades, stairwells, blind ends (buildingGeo.mjs)
-			const sov = sovietType(ring, holes, b.h, mh, b.k, b.g, distC, r3)
-			if (sov) b.sov = sov.cls
 			// balconies on mid-rise housing (painted on by the facade shader on phones instead)
 			else if (!SMALL && !pitch && !mh && !b.g && b.k <= 1 && b.h >= 10 && b.h <= 50 && r2 < 0.6 && !(b.h >= 45 && b.k === 0)) {
 				const from = balconyList.length
@@ -696,13 +703,6 @@
 			}
 			bi++
 		}
-		// Port Baku Residences: three terraced slabs on the mall podium, in pale limestone
-		if (landmarksDoc.portBakuResidence) {
-			const wall = new THREE.Color().setHSL(0.095, 0.42, 0.64), roof = new THREE.Color().setHSL(0.08, 0.06, 0.2)
-			const rail = new THREE.Color(0.3, 0.36, 0.38), terrace = new THREE.Color().setHSL(0.09, 0.22, 0.5)
-			const [podium, ...bands] = terracedResidence(landmarksDoc.portBakuResidence, proj)
-			bw.base = baseOf(ground, podium.P); bw.foot = 0
-			bw.building(podium.P, [], podium.h, 0, 1, 0.37, wall, { kind: 'flat', colour: roof })
 		// a lift machine room (a blind box, 2.6 m) on the roof behind each stairwell: the stair bays are every
 		// sixth bay of the entrance wall (u = (6m + 2.5) SOV_WW along the shader's wall tangent)
 		function sovietMachineRooms(P, sov, h, seed, wall, roofC) {
@@ -723,6 +723,13 @@
 				}
 			}
 		}
+		// Port Baku Residences: three terraced slabs on the mall podium, in pale limestone
+		if (landmarksDoc.portBakuResidence) {
+			const wall = new THREE.Color().setHSL(0.095, 0.42, 0.64), roof = new THREE.Color().setHSL(0.08, 0.06, 0.2)
+			const rail = new THREE.Color(0.3, 0.36, 0.38), terrace = new THREE.Color().setHSL(0.09, 0.22, 0.5)
+			const [podium, ...bands] = terracedResidence(landmarksDoc.portBakuResidence, proj)
+			bw.base = baseOf(ground, podium.P); bw.foot = 0
+			bw.building(podium.P, [], podium.h, 0, 1, 0.37, wall, { kind: 'flat', colour: roof })
 			const top = Math.max(...bands.map(p => p.h))
 			for (const p of bands) bw.terraceBand(p.P, p.mh, p.h, wall, rail, terrace, top, 0.37)
 		}
@@ -751,6 +758,9 @@
 					+ ' if(hist>0.5&&house<0.5){ fh=clamp(vB.y/max(1.0,floor(vB.y/4.6+0.5)),3.8,5.4); ww=3.4; }'
 					// the Old City's houses (class 9): low storeys, 3 m bays, as in FACADE_DAY
 					+ ' float old9=step(8.5,vB.x)*step(vB.x,9.5); if(old9>0.5){ fh=clamp(vB.y/max(1.0,floor(vB.y/3.3+0.5)),2.8,4.0); ww=3.0; }'
+					// Soviet blocks (classes 10-12, surfaceDetail.mjs): storeys h / levels, 3.6 m bays; fraction of the class: + 0.25 entrance side, + 0.5 blind end
+					+ ' float sv=step(9.5,vB.x), svk=vB.x-floor(vB.x+0.01), svB=step(0.4,svk), svE=step(0.15,svk)*(1.0-svB);'
+					+ ' if(sv>0.5){ fh=vB.y/max(1.0,floor(vB.y/3.2+0.5)); ww=3.6; }'
 					+ ' float fy=fract(vWPos.y/fh);'
 					+ ' float row=hist>0.5&&house<0.5?step(0.95/fh,fy)*step(fy,1.0-1.0/fh):step(0.30,fy)*step(fy,0.82)*(1.0-house*step(vB.y-0.05,vWPos.y));'
 					// columns run along each wall: horizontal coordinate = position along the wall's tangent
@@ -758,9 +768,6 @@
 					+ ' float cx=fract(u/ww);'
 					+ ' float colm=hist>0.5&&house<0.5?step(abs(cx-0.5)*3.4,0.62):step(0.25,cx)*step(cx,0.80);'
 					+ ' vec2 cell=floor(vec2(u, vWPos.y)/vec2(ww,fh));'
-					// Soviet blocks (classes 10-12, surfaceDetail.mjs): storeys h / levels, 3.6 m bays; fraction of the class: + 0.25 entrance side, + 0.5 blind end
-					+ ' float sv=step(9.5,vB.x), svk=vB.x-floor(vB.x+0.01), svB=step(0.4,svk), svE=step(0.15,svk)*(1.0-svB);'
-					+ ' if(sv>0.5){ fh=vB.y/max(1.0,floor(vB.y/3.2+0.5)); ww=3.6; }'
 					+ ' float rr=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);'
 					// houses: most are lived in and lit in the evening, but some stand dark (empty, asleep, away)
 					+ ' float awake=step(0.22,fract(vB.z*7.31+0.13));'
@@ -768,13 +775,6 @@
 					+ ' float lit=house>0.5?step(0.45,rd)*step(0.3,rr)*awake:step(0.5,rr);'
 					// Old City: only its scattered small windows, none on the ground floor
 					+ ' if(old9>0.5){ float yl=fy*fh; row=step(0.95,yl)*step(yl,fh-0.55)*step(fh,vWPos.y); colm=step(abs(cx-0.5)*ww,0.45); lit=step(0.35,rd)*step(0.4,rr)*awake; }'
-					+ ' float wall=(1.0-step(0.6,abs(vWNrm.y)))*step(-0.5,vB.x);'
-					// none on sheds, garages, roofs, kiosks (class 5) or a slope plinth (below the floor), as by day
-					+ ' wall*=(1.0-step(4.5,vB.x)*step(vB.x,5.5))*step(-0.05,vWPos.y);'
-					+ ' float win=row*colm*lit*wall;'
-					// frames and the mullion stay dark against the light (same opening as the day shader)
-					+ ' vec2 wo=sv>0.5?(svS>0.5?vec2(0.3):svW):vec2((cx-0.25)/0.55,(fy-0.30)/0.52);'
-					+ ' float fr=max(max(step(wo.x,0.05),step(0.95,wo.x)),max(step(wo.y,0.05),step(0.95,wo.y)))+step(abs(wo.x-0.5),0.025);'
 					// Soviet blocks: one window a bay (none on blind ends); the stairwell every sixth bay of the entrance side,
 					// its landing windows half a storey up, nearly all lit in a cool fluorescent light
 					+ ' float svS=0.0; vec2 svW=vec2(0.0);'
@@ -784,6 +784,13 @@
 					+ '  float ys=fract((vWPos.y-fh*0.5)/fh)*fh;'
 					+ '  float st=svS*step(abs(xl),0.55)*step(0.9,ys)*step(ys,2.0)*step(fh*1.2,vWPos.y)*step(0.12,fract(floor((vWPos.y-fh*0.5)/fh)*0.37+vB.z));'
 					+ '  row=max(row*(1.0-svS),st); colm=max(colm,st); lit=st>0.5?1.0:lit; }'
+					+ ' float wall=(1.0-step(0.6,abs(vWNrm.y)))*step(-0.5,vB.x);'
+					// none on sheds, garages, roofs, kiosks (class 5) or a slope plinth (below the floor), as by day
+					+ ' wall*=(1.0-step(4.5,vB.x)*step(vB.x,5.5))*step(-0.05,vWPos.y);'
+					+ ' float win=row*colm*lit*wall;'
+					// frames and the mullion stay dark against the light (same opening as the day shader)
+					+ ' vec2 wo=sv>0.5?(svS>0.5?vec2(0.3):svW):vec2((cx-0.25)/0.55,(fy-0.30)/0.52);'
+					+ ' float fr=max(max(step(wo.x,0.05),step(0.95,wo.x)),max(step(wo.y,0.05),step(0.95,wo.y)))+step(abs(wo.x-0.5),0.025);'
 					+ ' win*=1.0-0.85*clamp(fr,0.0,1.0)*(1.0-step(12.0,vB.y)*step(vWPos.y,4.2));'
 					// warm lamps, the odd cool LED or TV-blue room
 					+ ' vec3 lampC=fract(rr*13.7)<0.12||svS>0.5?vec3(0.75,0.85,1.0):vec3(1.0,0.74,0.42);'
@@ -877,6 +884,8 @@
 		// bridges: decks by OSM layer, ramps down the approaches; streets, lamps, trees and buses follow
 		const elev = buildElevation(roadsDoc, proj)
 		scene.add(elev.mesh)
+		// the Old City paved in limestone setts inside its fortress wall (closed along the south, where it is gone)
+		{ const w = (detailDoc.walls || []).find(w => w.k === 'fortress'); if (w) roadsDoc.oldCity = [...w.p, w.p[0]] }
 		const streetSurf = buildStreets(roadsDoc, proj, elev)
 		scene.add(streetSurf.group)
 		// the far version for coarse ground tiles: no marking vertices (sharing the materials)
@@ -884,8 +893,6 @@
 		if (streetsFar) scene.add(streetsFar.group)
 		// traffic lights at the mapped signal nodes, cycling on the real clock
 		const uSig = { value: 0 } // traffic-light clock, s mod the cycle: the virtual clock at live speed
-		// the Old City paved in limestone setts inside its fortress wall (closed along the south, where it is gone)
-		{ const w = (detailDoc.walls || []).find(w => w.k === 'fortress'); if (w) roadsDoc.oldCity = [...w.p, w.p[0]] }
 		const signals = buildSignals(roadsDoc, proj, uSig)
 		scene.add(signals.group)
 		detailGround(groundMat)
@@ -932,16 +939,17 @@
 		})()
 		// real trees: crowns from the Meta / WRI canopy height map and OSM's mapped trees (scripts/build_trees.mjs)
 		// crowns moved off the carriageways and trimmed at the walls (src/treeFit.mjs)
-		const treeDoc = decodeTrees(treesBuf), treeFit = fitTrees(treeDoc, roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj), proj, hwOf), isTree = canopyTest(treeDoc)
+		const inventory = inventoryDoc && buildInventoryTrees(inventoryDoc, proj, ground, { fit: t => fitTrees(t, roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj), proj, hwOf) })
+		const treeDoc = inventory ? { n: 0, x: [], z: [], h: [], r: [] } : decodeTrees(treesBuf), treeFit = fitTrees(treeDoc, roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj), proj, hwOf), isTree = canopyTest(treeDoc)
 		// tree rows along the avenues (phones: trunk and primary roads only), only where the canopy map
 		// has trees: they stand in for the crowns along the kerb, in a tidy row
-		const rowSpots = streetTreeSpots(roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj),
+		const rowSpots = inventory ? [] : streetTreeSpots(roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj),
 			greenDoc.trees.map(([lon, lat]) => proj(lon, lat)), proj, { centre: CENTRE, minorRows: !SMALL, elev }).filter(([x, z]) => isTree(x, z) && !nearMonument(x, z) && !onPitch(x, z))
 		const rowAt = canopyTest({ n: rowSpots.length, x: rowSpots.map(s => s[0]), z: rowSpots.map(s => s[1]), h: rowSpots.map(() => 0), r: [] }, { near: 4 })
 		// every other crown, but on phones only the larger ones
 		const trees = buildTrees(treeDoc, i => !treeFit.drop[i] && !nearMonument(treeDoc.x[i], treeDoc.z[i]) && !onPitch(treeDoc.x[i], treeDoc.z[i], treeDoc.r[i]) && !rowAt(treeDoc.x[i], treeDoc.z[i]) && (!SMALL || treeDoc.h[i] >= 12 || treeDoc.r[i] >= 5)), treeLod = treeLodGeometry()
 		// in 500 m tiles: octahedra beyond ~1.2 km, none beyond ~3.5 km (under a pixel; the parks' green stays), shadows within 1.5 km
-		const parkTrees = tileInstances(trees.mesh, { lodGeometry: treeLod, lodDist: 1200, far: 3500, shadowDist: 1500 })
+		const parkTrees = inventory ? inventory : tileInstances(trees.mesh, { lodGeometry: treeLod, lodDist: 1200, far: 3500, shadowDist: 1500 })
 		const streetTrees = buildStreetTrees(rowSpots, trees.mesh.geometry, trees.mesh.material, treeLod)
 		scene.add(streetTrees.mesh)
 		// parked cars in the kerbside parking strips (phones: the inner city only)
@@ -1230,6 +1238,9 @@
 				metroGroup.add(lbl)
 			}
 		}
+		// the way down at every station: underpass stairs under glass canopies, M signs on pavilions (metroEntrances.mjs)
+		fetch('./data/metro_entrances.json?v=1').then(r => r.ok ? r.json() : null).catch(() => null)
+			.then(d => { if (d) scene.add(buildMetroEntrances(d, proj, ground, uNight)) })
 		const metroNet = buildMetro(metroDoc)
 
 		// --- railways: OSM tracks as gravel beds with steel lines; Absheron suburban trains on an assumed timetable ---
@@ -1238,9 +1249,6 @@
 		const bedGeos = []
 		const railPos = []
 		for (const t of railDoc.tracks) {
-		// the way down at every station: underpass stairs under glass canopies, M signs on pavilions (metroEntrances.mjs)
-		fetch('./data/metro_entrances.json?v=1').then(r => r.ok ? r.json() : null).catch(() => null)
-			.then(d => { if (d) scene.add(buildMetroEntrances(d, proj, ground, uNight)) })
 			if (t.k === 0) bedGeos.push(ribbon(t.p, 7, 0.5))
 			for (let i = 1; i < t.p.length; i++) {
 				const [x1, z1] = proj(t.p[i - 1][0], t.p[i - 1][1]), [x2, z2] = proj(t.p[i][0], t.p[i][1])
@@ -1368,12 +1376,19 @@
 			history.replaceState(null, '', '#follow=' + t.kind + '/' + encodeURIComponent(t.id).replace(/%3A/g, ':'))
 			elFollow.hidden = false
 		}
+		// click an inventoried tree for its register entry
+		const elTree = document.getElementById('tree')
+		function showTree(t) {
+			elTree.hidden = !t
+			if (t) elTree.replaceChildren(...treeCard(t).flatMap(([k, v]) => [Object.assign(document.createElement('dt'), { textContent: k }), Object.assign(document.createElement('dd'), { textContent: v })]))
+		}
 		let down = null
 		renderer.domElement.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() } })
 		renderer.domElement.addEventListener('pointerup', e => {
 			if (cine.mode === 'walk' || cine.mode === 'fly' || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || performance.now() - down.t > 400) return
 			const hit = pick(e.clientX, e.clientY)
 			if (hit) followVehicle(hit)
+			showTree(!hit && inventory ? inventory.at(camera, renderer.domElement.getBoundingClientRect(), e.clientX, e.clientY) : null)
 		})
 		let hoverPending = false
 		renderer.domElement.addEventListener('pointermove', e => {
@@ -1564,7 +1579,7 @@
 				freeze(gbaMesh, gbaFar)
 				walk.resetColliders()
 				streetTrees.hideInHouses(gbaHouses)
-				treeFit.houses = fitTreesToHouses(parkTrees.tiles, gbaHouses)
+				treeFit.houses = fitTreesToHouses(parkTrees.tiles, gbaHouses, inventory ? 1 : undefined)
 				parkTrees.refresh()
 			})
 		}, 300))
@@ -1775,7 +1790,7 @@
 			interior.resize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { glints, traffic, interior, metroCars, monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { glints, traffic, interior, metroCars, monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, inventory, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>

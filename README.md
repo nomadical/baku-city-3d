@@ -8,7 +8,7 @@ A 3D model of Baku on the real clock and the real weather: sun, sky, rain, lit w
 
 ## What's in it
 
-- **City:** about 19,700 OSM buildings plus 177,000 low-rise ones from [GlobalBuildingAtlas](https://github.com/zhu-xlab/GlobalBuildingAtlas), roads, parks, the coastline and real terrain (SRTM). About 275,000 trees placed from a 1 m canopy height map.
+- **City:** about 19,700 OSM buildings plus 177,000 low-rise ones from [GlobalBuildingAtlas](https://github.com/zhu-xlab/GlobalBuildingAtlas), roads, parks, the coastline and real terrain (SRTM). About 71,000 trees from the national greenery register, each at its registered position, shaped by species and sized by its measured height and trunk; click one for its inventory card.
 - **Landmarks:** Flame Towers, Heydar Aliyev Center, Crescent Hotel, Maiden Tower, the Old City wall (its surviving north and west runs) with the Double Gates, the funicular, stadiums, about 120 monuments and more, hand-modelled from photos and aerial imagery. The shapes are approximations.
 - **Black City and the refinery:** about 350 oil tanks, the refinery's process units, columns and stack, and the larger sheds the building data lacks, traced on aerial imagery. Positions and sizes are approximate.
 - **Transit:** about 160 bus routes, all metro lines and the Absheron suburban trains on OSM geometry. Positions are simulated from timetables, not a live feed. Click a vehicle to follow it.
@@ -34,7 +34,8 @@ three.js, SunCalc and earcut load from CDNs.
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0.
 - Building heights and extra footprints: GlobalBuildingAtlas, Zhu et al. (2025), Earth System Science Data 17, 6647–6668, [doi:10.5194/essd-17-6647-2025](https://doi.org/10.5194/essd-17-6647-2025). Heights [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/); footprints from Microsoft Global ML Building Footprints and OSM, ODbL 1.0.
-- Trees: Meta and World Resources Institute (2024), [High Resolution Canopy Height Maps](https://registry.opendata.aws/dataforgood-fb-forests/), CC BY 4.0; Tolan et al. (2024), [doi:10.1016/j.rse.2023.113888](https://doi.org/10.1016/j.rse.2023.113888).
+- Trees: [Greenery Inventory Portal](https://agac.az) (agac.az), Ministry of Ecology and Natural Resources of Azerbaijan and IDEA Public Union, non-commercial use. Built by `scripts/fetch_tree_inventory.mjs` and `scripts/build_tree_inventory.mjs`.
+- Tree fallback when `data/tree_inventory.json` is absent: Meta and World Resources Institute (2024), [High Resolution Canopy Height Maps](https://registry.opendata.aws/dataforgood-fb-forests/), CC BY 4.0; Tolan et al. (2024), [doi:10.1016/j.rse.2023.113888](https://doi.org/10.1016/j.rse.2023.113888).
 - Weather by [Open-Meteo.com](https://open-meteo.com), CC BY 4.0.
 - Terrain: SRTM (NASA / USGS, public domain) via [Terrain Tiles on AWS Open Data](https://registry.opendata.aws/terrain-tiles/).
 - Maiden Tower geometry from Ramin Nəsrəddinzadə's [Maiden Tower simulator](https://github.com/nasraddinzade/maiden-tower-simulator): code Apache-2.0, data CC BY 4.0.

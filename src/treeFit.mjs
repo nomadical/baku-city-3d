@@ -64,6 +64,10 @@ export function fitTrees(t, roadsDoc, footprints, proj, hwOf) {
 		}
 		return best
 	}
+	const inWall = (x, z) => walls.at(x, z).some(f => x > f.x0 && x < f.x1 && z > f.z0 && z < f.z1 && inside(x, z, f.P))
+	// clear of the carriageways and of every wall?
+	const free = (x, z) => !onRoad(x, z) && !walls.at(x, z).some(f => x > f.x0 - WALL_CLEAR && x < f.x1 + WALL_CLEAR && z > f.z0 - WALL_CLEAR && z < f.z1 + WALL_CLEAR
+		&& (inside(x, z, f.P) || f.P.some((p, e) => toSeg(x, z, p, f.P[(e + 1) % f.P.length])[0] < WALL_CLEAR)))
 	const drop = new Uint8Array(t.n)
 	let moved = 0, trimmed = 0
 	for (let i = 0; i < t.n; i++) {
@@ -86,14 +90,14 @@ export function fitTrees(t, roadsDoc, footprints, proj, hwOf) {
 		if (dw < WALL_CLEAR) { drop[i] = 1; continue }
 		if (t.h[i] && t.r[i] * 1.15 > dw + WALL_CLEAR) { t.r[i] = Math.max((dw + WALL_CLEAR) / 1.15, 1.2); trimmed++ }
 	}
-	return { drop, moved, trimmed, dropped: drop.reduce((a, v) => a + v, 0) }
+	return { drop, free, inWall, moved, trimmed, dropped: drop.reduce((a, v) => a + v, 0) }
 }
 
 // The same wall rules for the GlobalBuildingAtlas houses, which load after the trees are drawn: tiles is
 // tileInstances(...).tiles (instance matrices edited in place: dropped trees scaled to nothing, trimmed
 // crowns narrowed); houses is decodeGba's flat { n, start, xz }. Returns { dropped, trimmed }.
 const CROWN_R = 3.2 // buildTrees' crown model radius at scale 1
-export function fitTreesToHouses(tiles, { n: N, start, xz }) {
+export function fitTreesToHouses(tiles, { n: N, start, xz }, crownR = CROWN_R) {
 	const C = 50, cells = new Map(), key = (i, j) => (i + 32768) * 65536 + (j + 32768)
 	const refs = [] // [instanced mesh, index, x, z, reach]
 	for (const t of tiles) {
@@ -103,7 +107,7 @@ export function fitTreesToHouses(tiles, { n: N, start, xz }) {
 			if (s === 0) continue
 			const x = e[o + 12], z = e[o + 14], k = key(Math.floor(x / C), Math.floor(z / C))
 			let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(refs.length)
-			refs.push([t.near, j, x, z, s * CROWN_R])
+			refs.push([t.near, j, x, z, s * crownR])
 		}
 	}
 	const dw = new Float32Array(refs.length).fill(Infinity), REACH = 7.5 + WALL_CLEAR
