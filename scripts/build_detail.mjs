@@ -1,4 +1,5 @@
 import fs from 'fs'
+import { gbaSpatial } from './lib/gbaMatch.mjs'
 const [,, inp, outB, outG, gbaIn = 'raw/gba_baku.json', outX = 'data/buildings_gba.json'] = process.argv
 const d = JSON.parse(fs.readFileSync(inp))
 // GlobalBuildingAtlas (TUM, CC BY-NC 4.0), clipped to Baku by scripts/clip_gba.mjs: satellite-derived heights
@@ -7,6 +8,8 @@ const d = JSON.parse(fs.readFileSync(inp))
 const gba = fs.existsSync(gbaIn) ? JSON.parse(fs.readFileSync(gbaIn)) : null
 const gbaById = new Map((gba || []).filter(g => g.s === 'osm').map(g => [g.id, g]))
 if (gba) for (const g of gba) { const r = g.r[0]; g.c = [r.reduce((a, p) => a + p[0], 0) / r.length, r.reduce((a, p) => a + p[1], 0) / r.length] }
+const gbaUnder = gba ? gbaSpatial(gba) : () => NaN // GBA footprints inside an outline GBA does not know by id
+let fromGbaSpatial = 0
 const r6 = v => +v.toFixed(6)
 const ring = g => g.map(p => [r6(p.lon), r6(p.lat)])
 const closed = r => r.length > 3 && r[0][0] === r.at(-1)[0] && r[0][1] === r.at(-1)[1]
@@ -67,6 +70,7 @@ function addBuilding(t, r, holes, id) {
 		const lv = num(t['building:levels'])
 		if (!isNaN(lv)) h = lv * 3.2 + (k === 2 ? 1.5 : 0)
 		else if (gbaHeight(id) >= 1) { h = gbaHeight(id); fromGba++ } // satellite estimate (GBA), not surveyed
+		else if (t.building === 'yes' && gbaUnder(r) >= 1) { h = gbaUnder(r); fromGbaSpatial++ } // the same, by the footprints inside it
 		else if (t.building === 'yes') h = estimateFromFootprint(r) // untagged: guess from footprint size (estimate, not data)
 		else h = defH
 	} else tagged++
@@ -149,7 +153,7 @@ if (gba) {
 		extra.push(o)
 	}
 	fs.writeFileSync(outX, JSON.stringify({ center: [cx, cy], q: 1 / Q, source: GBA_SRC, buildings: extra }))
-	console.log('GBA: heights for', fromGba, 'untagged OSM buildings; extra footprints', extra.length, 'dropped low', low, 'overlapping OSM', overlap, 'in sea', sea, 'in parks', inPark, 'size', fs.statSync(outX).size)
+	console.log('GBA: heights for', fromGba, 'untagged OSM buildings (by id), ', fromGbaSpatial, '(by footprints inside); extra footprints', extra.length, 'dropped low', low, 'overlapping OSM', overlap, 'in sea', sea, 'in parks', inPark, 'size', fs.statSync(outX).size)
 }
 fs.writeFileSync(outG, JSON.stringify({ source: 'OpenStreetMap contributors (ODbL)', parks, trees }))
 const byK = [0, 0, 0, 0, 0, 0]; buildings.forEach(b => byK[b.k]++)
