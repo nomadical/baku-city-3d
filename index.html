@@ -152,6 +152,9 @@
 				<li>Heydar Aliyev Palace: <a href="https://3dwarehouse.sketchup.com/model/1bc968a34ab04ce28d9312cf8e19ede" target="_blank" rel="noopener">Teymur H.</a> (3D Warehouse)</li>
 				<li>Ministry of Labour and Social Protection: <a href="https://3dwarehouse.sketchup.com/model/b4de3e41343f1c162a3a2d6c0c07d411" target="_blank" rel="noopener">Teymur H.</a> (3D Warehouse)</li>
 				<li>AZURE Yeni Həyat: <a href="https://3dwarehouse.sketchup.com/model/89b1b5d0c346f36aafbf15b2d31b847d" target="_blank" rel="noopener">MikeIvy</a> (3D Warehouse)</li>
+				<li>Five-storey blocks on Həsən Seyidzadə street and school 247: Shaig Agayev (3D Warehouse: <a href="https://3dwarehouse.sketchup.com/model/10ecef5a22b9495df916c17a8d98e70f" target="_blank" rel="noopener">1</a>, <a href="https://3dwarehouse.sketchup.com/model/463288910530620072ee4c4f3ac8b65c" target="_blank" rel="noopener">2</a>, <a href="https://3dwarehouse.sketchup.com/model/5f7ff21a0ea99b3436077ce90075654" target="_blank" rel="noopener">3</a>, <a href="https://3dwarehouse.sketchup.com/model/619ae682fd418a95fbf820c512881b2f" target="_blank" rel="noopener">4</a>, <a href="https://3dwarehouse.sketchup.com/model/68c71ae1c3513ab372ee4c4f3ac8b65c" target="_blank" rel="noopener">5</a>, <a href="https://3dwarehouse.sketchup.com/model/7cea962541bfa8e372ee4c4f3ac8b65c" target="_blank" rel="noopener">6</a>, <a href="https://3dwarehouse.sketchup.com/model/b1c11c3415a970ff9ce0540938cd2c0c" target="_blank" rel="noopener">7</a>, <a href="https://3dwarehouse.sketchup.com/model/bfdacb29b5dd7f8636077ce90075654" target="_blank" rel="noopener">8</a>, <a href="https://3dwarehouse.sketchup.com/model/c85696aed60a1d9e72ee4c4f3ac8b65c" target="_blank" rel="noopener">9</a>, <a href="https://3dwarehouse.sketchup.com/model/e4ba5c904aec0a67fe73d96ae7421cd5" target="_blank" rel="noopener">10</a>, <a href="https://3dwarehouse.sketchup.com/model/e8cd4464438f0aaf20adeb7cc3d0a86e" target="_blank" rel="noopener">11</a>, <a href="https://3dwarehouse.sketchup.com/model/f11d04bd025a614cfe73d96ae7421cd5" target="_blank" rel="noopener">12</a>, <a href="https://3dwarehouse.sketchup.com/model/u4dcd9cbf-8d97-4659-99b3-7f97e80e2712" target="_blank" rel="noopener">13</a>)</li>
+				<li>Courtyard blocks on Hazi Aslanov: sendercorp (3D Warehouse: <a href="https://3dwarehouse.sketchup.com/model/42e8f113f45f791e709162b0ce6fb796" target="_blank" rel="noopener">1</a>, <a href="https://3dwarehouse.sketchup.com/model/50aacb26539e10eb709162b0ce6fb796" target="_blank" rel="noopener">2</a>, <a href="https://3dwarehouse.sketchup.com/model/60d2ce173a155c9c709162b0ce6fb796" target="_blank" rel="noopener">3</a>, <a href="https://3dwarehouse.sketchup.com/model/9a6cbd3dabc55606709162b0ce6fb796" target="_blank" rel="noopener">4</a>)</li>
+				<li>Azerbaijan State University of Economics: <a href="https://3dwarehouse.sketchup.com/model/394801d2e590bcb757743d8980cc36ed" target="_blank" rel="noopener">Tural C.</a> (3D Warehouse)</li>
 				<li>Flame Towers: <a href="https://3dwarehouse.sketchup.com/model/e5b5277172156f41d386679d3b6d812c" target="_blank" rel="noopener">Alili Ramiz</a> (3D Warehouse)</li>
 				<li>JW Marriott Absheron: <a href="https://3dwarehouse.sketchup.com/model/eb011468bcc03beccdd1e08b2b03eec" target="_blank" rel="noopener">Tural C.</a> (3D Warehouse)</li>
 				<li>Baku Business Centre: <a href="https://3dwarehouse.sketchup.com/model/d79a1d0f7fad628c3b57208c4baa6192" target="_blank" rel="noopener">Tural C.</a> (3D Warehouse)</li>
@@ -375,7 +378,7 @@
 		import { podiumTop } from './src/flamePodium.mjs?v=1'
 		import { buildFunicular } from './src/funicular.mjs?v=2'
 		import { buildMartyrsLane } from './src/martyrsLane.mjs?v=1'
-		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=77'
+		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=78'
 		import { setModelDay } from './src/glb.mjs?v=4'
 		import { littleVenice, boulevardRail } from './src/boulevard.mjs?v=4'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=27'
@@ -599,7 +602,7 @@
 			fetch('./data/metro.json').then(r => r.json()),
 			fetch('./data/roads.json?v=12').then(r => r.json()),
 			fetch('./data/green.json?v=4').then(r => r.json()),
-			fetch('./data/landmarks.json?v=26').then(r => r.json()).then(d => fetch('./data/warehouse.json?v=17').then(r => r.json()).then(w => fetch('./data/block_reuse.json?v=2').then(r => r.ok ? r.json() : { copies: [] }).catch(() => ({ copies: [] })).then(c => ({ ...d, warehouse: w.models, blockReuse: c.copies })))),
+			fetch('./data/landmarks.json?v=26').then(r => r.json()).then(d => fetch('./data/warehouse.json?v=19').then(r => r.json()).then(w => fetch('./data/block_reuse.json?v=2').then(r => r.ok ? r.json() : { copies: [] }).catch(() => ({ copies: [] })).then(c => ({ ...d, warehouse: w.models, blockReuse: c.copies })))),
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json?v=2').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
 			fetch('./data/city_detail.json?v=17').then(r => r.ok ? r.json() : {}).catch(() => ({})),

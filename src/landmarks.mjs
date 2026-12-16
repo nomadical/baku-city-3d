@@ -528,6 +528,48 @@ function floodlit(model, uNight) {
 	})
 }
 
+// downloaded models of ordinary blocks (entries with `win`, the storey height in metres): at night a share
+// of window cells on their walls light up warm, like the city's own blocks around them
+function litWindows(model, uNight, fh) {
+	model.updateMatrixWorld(true)
+	const base = new THREE.Box3().setFromObject(model).min.y, seen = new Set()
+	model.traverse(o => {
+		if (!o.isMesh) return
+		for (const m of [].concat(o.material)) {
+			if (seen.has(m)) continue
+			seen.add(m)
+			const prev = m.onBeforeCompile
+			m.onBeforeCompile = (sh, r) => {
+				prev?.call(m, sh, r)
+				sh.uniforms.uNight = uNight
+				sh.uniforms.uBase = { value: base }
+				sh.uniforms.uFh = { value: fh }
+				sh.vertexShader = sh.vertexShader
+					.replace('#include <common>', '#include <common>\nvarying vec3 vWinP; varying vec3 vWinN;')
+					.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWinP = (modelMatrix * vec4(position, 1.0)).xyz; vWinN = normalize(mat3(modelMatrix) * objectNormal);')
+				sh.fragmentShader = sh.fragmentShader
+					.replace('#include <common>', `#include <common>
+					uniform float uNight; uniform float uBase; uniform float uFh; varying vec3 vWinP; varying vec3 vWinN;
+					float winHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
+					.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+					{
+						vec3 n = normalize(vWinN);
+						float wall = 1.0 - smoothstep(0.25, 0.45, abs(n.y));
+						vec2 t = normalize(vec2(-n.z, n.x) + 1e-5);
+						float u = dot(vWinP.xz, t) / 3.2, v = (vWinP.y - uBase) / uFh;
+						vec2 c = floor(vec2(u, v)), f = fract(vec2(u, v));
+						float pane = step(0.22, f.x) * step(f.x, 0.78) * step(0.3, f.y) * step(f.y, 0.82) * step(1.0, c.y);
+						float lit = step(0.58, winHash(c + floor(n.xz * 4.0) * 17.0));
+						vec3 warm = mix(vec3(1.0, 0.78, 0.48), vec3(0.85, 0.9, 1.0), step(0.85, winHash(c.yx + 3.1)));
+						totalEmissiveRadiance += warm * pane * lit * wall * uNight * 0.75;
+					}`)
+			}
+			m.customProgramCacheKey = () => 'litwin'
+			m.needsUpdate = true
+		}
+	})
+}
+
 function hacShell(spec, proj, uNight) {
 	// Heydar Aliyev Center (Zaha Hadid). OSM has only the outline; the roof is modelled from photos and
 	// aerial imagery: the sharp peak (spec.h, 74 m) stands at the north corner, a ridge runs from it to
@@ -1049,7 +1091,7 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 			for (let i = 0; i < whQueue.length; i++) { const q = whQueue[i], d = (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2; if (d < bd) { bd = d; best = i } }
 			const { w, holder } = whQueue.splice(best, 1)[0]
 			whBusy++
-			loadGLB(new URL(`../${w.file}?v=4`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); if (w.name === 'flame_towers') flameModel(m); if (FLOODLIT.has(w.name)) floodlit(m, uNight); terrainMode(holder, 'off'); copyBlocks(w, m) } }).finally(() => whBusy--)
+			loadGLB(new URL(`../${w.file}?v=4`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); if (w.name === 'flame_towers') flameModel(m); if (FLOODLIT.has(w.name)) floodlit(m, uNight); if (w.win) litWindows(m, uNight, w.win); terrainMode(holder, 'off'); copyBlocks(w, m) } }).finally(() => whBusy--)
 		}
 	}
 	if (doc.flamePodium && ground) group.add(flamePodium(doc.flamePodium, proj, uNight, ground))

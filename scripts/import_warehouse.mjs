@@ -10,7 +10,7 @@
 import fs from 'fs'
 import { NodeIO } from '@gltf-transform/core'
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
-import { prune, dedup, weld, simplify, meshopt, textureCompress, getBounds } from '@gltf-transform/functions'
+import { prune, dedup, weld, simplify, meshopt, textureCompress, getBounds, flatten, join } from '@gltf-transform/functions'
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer'
 import sharp from 'sharp'
 
@@ -94,6 +94,9 @@ for (const s of spec) {
 		}
 	}
 	await doc.transform(prune(), dedup(), weld())
+	// SketchUp exports every component instance as a node: a block of flats can carry 1,400 of them,
+	// 340 KB of JSON for 1,600 triangles. `flat` bakes them into one mesh per material
+	if (s.flat) await doc.transform(flatten(), join({ keepNamed: false }), prune())
 	if (s.simplify) await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: s.simplify, error: s.error ?? 0.002 }))
 	// base to y = 0, keeping the georeferenced x/z origin
 	const pts = []
