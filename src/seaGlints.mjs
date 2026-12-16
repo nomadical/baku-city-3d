@@ -47,7 +47,9 @@ export function seaGlints(mat, uNight, { n = 48 } = {}) {
 	return {
 		// [{ x, y, z, r, c: [r, g, b] }]
 		set(list) { lights = list },
-		update(cam) {
+		// time: the Flame Towers' show clock (the uTime their LED shader runs on)
+		update(cam, time = 0) {
+			for (const l of lights) if (l.t !== undefined) flameShowColour(l.t, time, l.c)
 			// the always-on ones (the Flame Towers) first, then the nearest
 			const near = lights.map(l => [l, l.always ? -1 : (l.x - cam.x) ** 2 + (l.z - cam.z) ** 2]).sort((a, b) => a[1] - b[1])
 			for (let i = 0; i < n; i++) {
@@ -67,8 +69,24 @@ export function flameTowerLights(towers, proj, ground) {
 		const [x, z] = proj(lon, lat), g = ground(x, z)
 		for (let k = 0; k < 5; k++) {
 			const t = 0.2 + 0.175 * k
-			out.push({ x, y: g + b.h * t, z, r: 16 * (1.1 - t * 0.6), c: [0.7, 0.3, 0.06], always: true })
+			out.push({ x, y: g + b.h * t, z, r: 16 * (1.1 - t * 0.6), t, c: [0.7, 0.3, 0.06], always: true })
 		}
 	}
 	return out
+}
+
+// the colour of the towers' LED show at height t (0..1 up the tower), following FLAME_SHOW in nightLayers.mjs:
+// a 60 s cycle of fire, the flag (green, red and blue bands bottom to top) and water filling them up
+const smooth = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u) }
+function flameShowColour(t, time, out) {
+	const ph = ((time % 60) + 60) % 60
+	const wFlag = smooth(37, 39, ph) * (1 - smooth(50, 52, ph))
+	const wWater = smooth(50, 52, ph) * (1 - smooth(58, 60, ph))
+	const wFire = 1 - wFlag - wWater
+	const k = 1.15 - 0.7 * t // the fire thins toward the tips
+	const fire = [1.0 * k, 0.42 * k, 0.05 * k]
+	const flag = t < 0.08 ? [0, 0, 0] : t < 0.32 ? [0.05, 0.45, 0.04] : t < 0.56 ? [0.85, 0.02, 0.04] : t < 0.8 ? [0.0, 0.32, 0.85] : [0, 0, 0]
+	const lvl = Math.min(1, Math.max(0, (ph - 51) / 7)) * 1.1 - 0.05
+	const water = t < lvl ? [0.08, 0.38, 0.85] : [0, 0, 0]
+	for (let i = 0; i < 3; i++) out[i] = 0.7 * (fire[i] * wFire + flag[i] * 0.75 * wFlag + water[i] * wWater)
 }

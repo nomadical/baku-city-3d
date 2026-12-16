@@ -375,7 +375,7 @@
 		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=17'
 		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=4'
 		import { buildTraffic } from './src/traffic.mjs?v=4'
-		import { seaGlints, flameTowerLights } from './src/seaGlints.mjs?v=4'
+		import { seaGlints, flameTowerLights } from './src/seaGlints.mjs?v=5'
 		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=3'
 		import { buildInventoryTrees, treeCard } from './src/inventoryTrees.mjs?v=4'
 		import { buildFountains } from './src/fountains.mjs?v=4'
@@ -1765,7 +1765,7 @@
 			if (castersChanged || speed > 1 || now - shadowAt > 250) { renderer.shadowMap.needsUpdate = true; shadowAt = now }
 			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
 			if (parkLamps) parkLamps.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
-			if (uNight.value > 0.01) glints.update(camera.position)
+			if (uNight.value > 0.01) glints.update(camera.position, uTime.value)
 			{ const f = camera.getWorldDirection(new THREE.Vector3()); traffic.update(dtSec, { cam: camera.position, sig: uSig.value, hour: virtual / 3600000 + 4, night: uNight.value, viewportHeight: renderer.domElement.height / renderer.getPixelRatio(), fwd: [f.x, f.z] }) }
 			if (interior.active) { interior.update(dtSec, cine.riding, proj); interior.render(renderer) }
 			else {
