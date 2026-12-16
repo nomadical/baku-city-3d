@@ -123,7 +123,7 @@ function facadeMaterial(uNight, uTime) {
 							vec3 glass = mix(vec3(0.16, 0.30, 0.36), vec3(0.30, 0.44, 0.50), smoothstep(0.0, H, y)) * (0.94 + 0.12 * fHash(vec2(floor(u / 1.5), floor(y / fh))));
 							base = mix(glass, vec3(0.62, 0.66, 0.68), frame);
 							sWin = (1.0 - frame) * 0.35;
-							sLit = step(0.55, fHash(vec2(floor(u / 6.0), floor(y / fh)))) * 0.7;
+							sLit = step(0.55, fHash(vec2(floor(u / 3.0), floor(y / fh)))) * 0.7 * (1.0 - 0.6 * m);
 						} else { // stadium: diamond membrane panels
 							vec2 d = vec2(u / 4.0 + y / 4.0, u / 4.0 - y / 4.0);
 							float seam = 1.0 - smoothstep(0.0, 0.06, min(min(fract(d.x), 1.0 - fract(d.x)), min(fract(d.y), 1.0 - fract(d.y))));

@@ -1010,6 +1010,7 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 	for (const w of doc.warehouse || []) {
 		const holder = new THREE.Group(), [x, z] = proj(...w.at)
 		holder.position.set(x, 0, z)
+		if (w.sy) holder.scale.y = w.sy // a model drawn too low (the Heydar Aliyev Center's is 62 m of the real 74)
 		group.add(holder)
 		whQueue.push({ w, holder, x, z })
 	}
