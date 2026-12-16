@@ -137,6 +137,89 @@ export const FACADE_DAY = `
 		if (k < -1.5) {
 			// class -2: glass balustrade, grey-green and reflective
 			roughnessFactor = 0.1; metalnessFactor = 0.6;
+		} else if (k > 9.5) {
+			// classes 10-12: Soviet microdistrict blocks (buildingGeo.sovietType): khrushchevkas (10), nine-storey
+			// slabs (11), towers (12). Storeys h / levels, 3.6 m bays = one panel each, dark mastic joints between
+			// panels (or sawn limestone blocks on most five-storeys); one window per bay. Each wall says which
+			// side it is (class + 0.25: entrance side, stairwell every sixth bay with landing windows half a storey
+			// up and a door under a canopy; + 0.5: a blind gable end). Lit on the same grid at night (index.html).
+			float kt = floor(k + 0.01), fk = k - kt;
+			float blind = step(0.4, fk), entr = step(0.15, fk) * (1.0 - blind);
+			float near = 1.0 - smoothstep(90.0, 420.0, length(vViewPosition));
+			float close = 1.0 - smoothstep(35.0, 150.0, length(vViewPosition)); // the stone blocks' own joints
+			float FH = bh / max(1.0, floor(bh / 3.2 + 0.5)), WW = 3.6;
+			float fl = floor(vWPos.y / FH), yl = fract(vWPos.y / FH) * FH;
+			float bay = floor(u / WW), xl = (fract(u / WW) - 0.5) * WW;
+			float ground = 1.0 - step(FH, vWPos.y);
+			float roofless = step(vWPos.y, bh - para - 0.3) * wallF;
+			float grain = sdNoise(vec2(u, vWPos.y) * 1.5 + seed * 13.0);
+			float stone = step(kt, 10.5) * step(seed, 0.55);
+			float rp = fract(sin(dot(vec2(bay, fl), vec2(19.3, 7.1)) + seed * 31.0) * 4375.85); // per panel
+			float rr = fract(sin(dot(vec2(bay, fl), vec2(41.3, 17.9))) * 9731.17);              // per window, as at night
+			float rc = fract(sin(dot(vec2(bay, seed * 97.0), vec2(12.7, 61.1))) * 4375.85);      // per column
+			// --- wall: panels a touch different each, mastic joints; or limestone blocks 0.4 x 0.2 m
+			diffuseColor.rgb *= mix(1.0, 0.93 + 0.1 * grain, wallF * near);
+			diffuseColor.rgb *= mix(1.0, 0.95 + 0.1 * rp, wallF * (1.0 - stone));
+			float jy = 1.0 - step(0.05, yl) * step(yl, FH - 0.05);
+			float jx = step(WW * 0.5 - 0.04, abs(xl));
+			diffuseColor.rgb *= 1.0 - 0.3 * max(jx, jy) * wallF * near * (1.0 - stone);
+			float sc = abs(fract(vWPos.y / 0.2) - 0.5), sj = abs(fract(u / 0.4 + 0.5 * floor(vWPos.y / 0.2)) - 0.5);
+			float sb = fract(sin(dot(floor(vec2(u / 0.4 + 0.5 * floor(vWPos.y / 0.2), vWPos.y / 0.2)), vec2(3.1, 11.7))) * 917.3);
+			diffuseColor.rgb *= mix(1.0, (0.92 + 0.12 * sb) * (1.0 - 0.14 * max(smoothstep(0.4, 0.5, sc), smoothstep(0.44, 0.5, sj))), wallF * stone * close);
+			diffuseColor.rgb *= mix(1.0, 0.88 + 0.16 * sdFbm(vec2(u / 9.0, vWPos.y / 14.0) + seed * 7.0), wallF); // weathering
+			diffuseColor.rgb *= 1.0 - 0.18 * wallF * (1.0 - smoothstep(0.4, 2.2, vWPos.y)); // splash grime
+			// basement plinth: darker concrete, a vent in each bay
+			float base = step(vWPos.y, 0.75) * wallF;
+			diffuseColor.rgb *= 1.0 - 0.22 * base;
+			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06), base * step(abs(xl), 0.25) * step(0.3, vWPos.y) * step(vWPos.y, 0.55) * (1.0 - blind));
+			// --- openings
+			float stair = entr * (1.0 - step(0.1, abs(mod(bay, 6.0) - 2.0)));
+			float shopG = (1.0 - entr) * (1.0 - blind) * ground * step(10.5, kt) * step(fract(seed * 7.13), 0.4);
+			float win = (1.0 - blind) * (1.0 - stair) * (1.0 - shopG) * step(abs(xl), 0.75) * step(0.85, yl) * step(yl, FH - 0.8) * roofless;
+			float ys = fract((vWPos.y - FH * 0.5) / FH) * FH;
+			float swin = stair * step(abs(xl), 0.55) * step(0.9, ys) * step(ys, 2.0) * step(FH * 1.2, vWPos.y) * roofless;
+			float door = stair * ground * step(abs(xl), 0.65) * step(0.1, yl) * step(yl, 2.2) * wallF;
+			float canopy = stair * ground * step(abs(xl), 1.2) * step(2.3, yl) * step(yl, 2.5) * wallF;
+			float canShade = stair * ground * step(abs(xl), 1.2) * (1.0 - step(abs(xl), 0.65)) * step(1.9, yl) * step(yl, 2.3) * wallF;
+			float shop = shopG * step(abs(xl), 1.55) * step(0.5, yl) * step(yl, 2.75) * wallF;
+			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.7, 0.66), canopy * 0.85);
+			diffuseColor.rgb *= 1.0 - 0.35 * canShade;
+			vec2 w = vec2((xl + 0.75) / 1.5, (yl - 0.85) / (FH - 1.65));
+			vec3 g = glass + vec3(0.05) * rr + vec3(0.06, 0.08, 0.1) * smoothstep(0.3, 1.0, w.y) * near;
+			g = mix(g, vec3(0.42, 0.36, 0.3), step(0.72, rr) * step(w.y, 0.75) * 0.6); // curtains
+			// frames: replaced white PVC on most, the old painted timber on some; two leaves and a top light
+			float fw = 0.05;
+			float frame = max(max(step(w.x, fw), step(1.0 - fw, w.x)), max(step(w.y, fw), step(1.0 - fw, w.y)));
+			float mull = step(abs(w.x - 0.5), 0.025) + step(abs(w.y - 0.72), 0.02) * step(0.4, rc);
+			vec3 frameC = rc > 0.35 ? vec3(0.86, 0.86, 0.83) : vec3(0.3, 0.22, 0.15);
+			vec3 pane = mix(g, frameC, clamp(frame + mull, 0.0, 1.0) * near);
+			diffuseColor.rgb = mix(diffuseColor.rgb, pane, win);
+			// sill below each window, its shadow under it
+			float sill = (1.0 - blind) * (1.0 - stair) * (1.0 - shopG * ground) * step(abs(xl), 0.85) * step(0.75, yl) * step(yl, 0.85) * roofless;
+			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.72, 0.68), sill * 0.7);
+			// landing windows: small, ribbed glass, the light green-grey of stairwell paint behind
+			diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.2, 0.25, 0.24), frameC, step(0.47, abs(xl) / 1.1) * near), swin);
+			// entrance: a steel door (painted dark green, brown or grey)
+			vec3 doorC = rc < 0.33 ? vec3(0.12, 0.2, 0.15) : rc < 0.66 ? vec3(0.22, 0.15, 0.1) : vec3(0.2, 0.2, 0.21);
+			diffuseColor.rgb = mix(diffuseColor.rgb, doorC * (1.0 - 0.3 * step(abs(xl), 0.02)), door);
+			// shops let into the ground floor of the street side: glass, metal mullions, a sign band over it
+			float smull = step(abs(fract(u / 1.2) - 0.5), 0.03) * shop;
+			diffuseColor.rgb = mix(diffuseColor.rgb, glass + vec3(0.05, 0.045, 0.04) * rr, shop * 0.92);
+			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22), smull * near);
+			vec3 signC = 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + floor(u / (WW * 3.0)) * 0.37 + seed));
+			diffuseColor.rgb = mix(diffuseColor.rgb, mix(signC, vec3(0.32, 0.3, 0.28), 0.55) * 0.8, shopG * step(abs(xl), 1.8) * step(2.8, yl) * step(yl, 3.1) * wallF * step(0.5, rc));
+			roughnessFactor = mix(roughnessFactor, 0.15, (win * (1.0 - frame) + shop + swin * 0.5));
+			metalnessFactor = mix(metalnessFactor, 0.3, win * (1.0 - frame) + shop);
+			// AC units beside many windows, on every side but the blind ends
+			float ac = (1.0 - blind) * (1.0 - stair) * step(0.78, rr) * step(0.95, xl) * step(xl, 1.55) * step(1.0, yl) * step(yl, 1.55) * roofless * (1.0 - ground);
+			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.83, 0.8), ac);
+			#ifdef BALC_PAINT
+			float balc = step(0.45, rc) * (1.0 - entr) * (1.0 - blind) * step(FH, vWPos.y) * roofless;
+			float bx = step(abs(xl), 1.6);
+			float rail = bx * step(0.02, yl) * step(yl, 1.0) * balc;
+			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.2, 0.21), rail * mix(0.55, 0.85, step(0.6, fract(u / 0.14)) * near));
+			diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.6, 0.56), bx * step(yl, 0.06) * balc); // slab edge
+			#endif
 		} else if (k > 8.5) {
 			// class 9: the Old City's houses (scripts/drop_temporary.mjs): weathered limestone in uneven courses,
 			// low storeys, small windows scattered irregularly (not every bay has one), plain doors on the ground

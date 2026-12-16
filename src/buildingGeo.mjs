@@ -25,6 +25,7 @@ export class BuildingWriter {
 	// facade colour darkened towards the street (fake AO), as the old extruder did
 	static shade(wall, y, h) { const t = Math.min(Math.max(y / Math.max(h, 1), 0), 1), ao = 0.55 + 0.45 * Math.sqrt(t); return new THREE.Color(wall.r * ao, wall.g * ao, wall.b * ao) }
 
+	// ab: one (class, height, seed) for every wall, or a function of the edge index giving each its own
 	walls(ring, outward, y0, y1, wall, h, ab, inner = false) {
 		const c0 = BuildingWriter.shade(wall, y0, h), c1 = BuildingWriter.shade(wall, y1, h)
 		for (let i = 0; i < ring.length; i++) {
@@ -32,7 +33,7 @@ export class BuildingWriter {
 			let nx = q[1] - p[1], nz = -(q[0] - p[0]); const l = Math.hypot(nx, nz); if (l < 1e-6) continue
 			nx = nx / l * outward; nz = nz / l * outward
 			const n = inner ? [-nx, 0, -nz] : [nx, 0, nz]
-			this.quad([p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]], n, c0, c0, c1, c1, ab)
+			this.quad([p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]], n, c0, c0, c1, c1, typeof ab === 'function' ? ab(i) : ab)
 		}
 	}
 	cap(P, holes, y, colour, ab, up = true) {
@@ -47,7 +48,8 @@ export class BuildingWriter {
 	// b: { h, mh, k }; P, holes: projected [x, z] rings (open); roof: { kind: 'flat'|'hip'|'gable', box, rise, colour }
 	// tiers: optional [{ ring, y }] from setbackTiers: each lower tier ends in a terrace at y (behind a
 	// railing-high parapet), and the next, inset tier rises from it; the top tier carries the roof
-	building(P, holes, h, mh, k, seed, wall, roof, tiers = null) {
+	// edgeK: optional class per outer wall (by edge index), as sovietType gives (entrance side, blind ends)
+	building(P, holes, h, mh, k, seed, wall, roof, tiers = null, edgeK = null) {
 		const ab = [k, h, seed], abIn = [-1, h, seed]
 		let base = mh
 		const from = mh > 0 ? mh : Math.min(0, this.foot) // the first walls' bottom
@@ -67,7 +69,7 @@ export class BuildingWriter {
 		const sa = signedArea(P), outward = sa > 0 ? 1 : -1
 		const parapet = roof.kind === 'flat' && h - base >= 5 ? (h >= 40 ? 1.2 : 0.8) : 0
 		const y0 = tiers && tiers.length ? base : from
-		this.walls(P, outward, y0, h, wall, h, ab)
+		this.walls(P, outward, y0, h, wall, h, edgeK ? i => [edgeK[i], h, seed] : ab)
 		for (const H of holes) this.walls(H, signedArea(H) > 0 ? -1 : 1, y0, h, wall, h, ab)
 		if (mh > 0 && !tiers) this.cap(P, holes, mh, BuildingWriter.shade(wall, 0, h), ab, false)
 		if (roof.kind === 'flat') {
@@ -171,7 +173,7 @@ export function inside([x, z], P) {
 	return s
 }
 
-const FH = 3.6, WW = 4.2 // floor height and window bay: the facade shader's grid, so geometry lines up with it
+const FH = 3.6, WW = 4.2, FH0 = FH, WW0 = WW // floor height and window bay: the facade shader's grid, so geometry lines up with it
 
 // setbacks on tall flat-roofed towers: one inset tier (two above 90 m), the footprint shrunk along its
 // own long and short axes so every side steps in by about the same distance. Needs a footprint without
@@ -203,15 +205,19 @@ export function setbackTiers(P, holes, h, mh, r) {
 
 // balcony slots on mid-rise housing: whole columns of the facade grid on long enough walls, every
 // floor from the first up. Pushes [x, z, nx, nz, y, glazed, building-tint] per balcony to out.
+// opt (Soviet blocks): their own grid { fh, ww, floors, centre: the window's centre in the bay (0..1),
+// edgeOk(i): which walls carry balconies }
 const hash = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v) }
-export function balconySlots(P, h, seed, out) {
+export function balconySlots(P, h, seed, out, opt = {}) {
+	const FH = opt.fh || FH0, WW = opt.ww || WW0, cen = opt.centre ?? 0.525
 	const outward = signedArea(P) > 0 ? 1 : -1
 	const glazedShare = hash(seed, 3) < 0.35 ? 0.85 : 0.25 // some blocks have glazed almost every balcony
-	const colShare = 0.35 + 0.35 * hash(seed, 5)
+	const colShare = opt.colShare ?? 0.35 + 0.35 * hash(seed, 5)
 	const tint = hash(seed, 7)
-	const floors = Math.floor((h - 1.5) / FH) - 1
+	const floors = opt.floors ?? Math.floor((h - 1.5) / FH) - 1
 	if (floors < 1) return
 	for (let i = 0; i < P.length; i++) {
+		if (opt.edgeOk && !opt.edgeOk(i)) continue
 		const p = P[i], q = P[(i + 1) % P.length]
 		const dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz)
 		if (L < 7) continue
@@ -222,11 +228,39 @@ export function balconySlots(P, h, seed, out) {
 		const concave = j => { const a = P[(j + P.length - 1) % P.length], b = P[j], c = P[(j + 1) % P.length]; return ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) * outward < 0 }
 		const mp = concave(i) ? 1.7 : 0.5, mq = concave((i + 1) % P.length) ? 1.7 : 0.5
 		const u0 = up < uq ? up + mp : uq + mq, u1 = up < uq ? uq - mq : up - mp
-		for (let c = Math.ceil(u0 / WW - 0.12); (c + 0.93) * WW <= u1; c++) {
+		for (let c = Math.ceil(u0 / WW - cen + 0.405); (c + cen + 0.405) * WW <= u1; c++) {
 			if (hash(seed * 13 + i, c) > colShare) continue
-			const uc = (c + 0.525) * WW, f = (uc - up) / (uq - up)
+			const uc = (c + cen) * WW, f = (uc - up) / (uq - up)
 			const x = p[0] + dx * f, z = p[1] + dz * f
 			for (let fl = 1; fl <= floors; fl++) out.push(x, z, nx, nz, fl * FH, hash(c * 7 + fl, seed) < glazedShare ? 1 : 0, tint)
 		}
 	}
+}
+
+// Soviet housing (1960s-80s microdistricts): five-storey khrushchevkas (class 10), nine-storey panel slabs
+// (11) and twelve- to eighteen-storey towers (12), told by storey count (OSM levels: h = 3.2 m a storey),
+// a plain rectangular slab 9-16 m deep or a compact point tower, away from the oil-boom centre.
+// Each outer wall gets its own class: + 0.25 the entrance side (stairwells, doors), + 0.5 a blind end wall;
+// the plain side carries the balconies. The facade shader (surfaceDetail.mjs) draws the same grid.
+export const SOV_WW = 3.6 // window bay = panel width
+export function sovietType(P, holes, h, mh, k, glass, distCentre, r) {
+	if (glass || mh || holes.length || k > 1 || distCentre < 1300) return null
+	const n = Math.round(h / 3.2)
+	if (n < 4 || n > 18 || Math.abs(h - n * 3.2) > 1) return null
+	const box = orientedBox(P)
+	if (!box || Math.abs(signedArea(P)) / box.area < 0.85) return null
+	const W = box.hs * 2, L = box.hl * 2
+	const slab = W >= 9 && W <= 16 && L >= 20, point = n >= 10 && W >= 14 && W <= 30 && L / W < 1.6
+	if (!slab && !point) return null
+	const cls = n <= 5 ? 10 : n <= 10 ? 11 : 12
+	const o = signedArea(P) > 0 ? 1 : -1, flip = r < 0.5 ? 1 : -1
+	const edges = P.map((p, i) => {
+		const q = P[(i + 1) % P.length], dx = q[0] - p[0], dz = q[1] - p[1], l = Math.hypot(dx, dz) || 1
+		const nx = dz / l * o, nz = -dx / l * o
+		const along = Math.abs((dx * box.ux + dz * box.uz) / l)
+		if (slab && along < 0.5 && l < W + 3) return cls + 0.5 // the slab's gable end: no windows
+		const facing = (nx * box.vx + nz * box.vz) * flip
+		return facing > (slab ? 0.5 : 0.7) ? cls + 0.25 : cls
+	})
+	return { cls, n, fh: h / n, slab, box, edges }
 }

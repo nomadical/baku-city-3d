@@ -362,7 +362,7 @@
 		import { tileMesh, adoptTiles, tileInstances, distanceLod } from './src/tiles.mjs?v=8'
 		import { batchTiles, batching } from './src/batch.mjs?v=1'
 		const BATCH = !new URLSearchParams(location.search).has('nobatch') // ?nobatch: one draw per tile, for comparison
-		import { makePalette } from './src/palette.mjs?v=5'
+		import { makePalette } from './src/palette.mjs?v=6'
 		import { buildRailPlatforms } from './src/railPlatforms.mjs?v=1'
 		import { buildOilTanks } from './src/oilTanks.mjs?v=5'
 		import { buildTerrainLod } from './src/terrainLod.mjs?v=2'
@@ -384,13 +384,13 @@
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=31'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=4'
-		import { detailGround, detailGrass, detailSea, FACADE_DAY, NOISE } from './src/surfaceDetail.mjs?v=19'
+		import { detailGround, detailGrass, detailSea, FACADE_DAY, NOISE } from './src/surfaceDetail.mjs?v=20'
 		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=21'
 		import { buildTunnelPortals } from './src/tunnels.mjs?v=3'
 		import { junctionAsphalt } from './src/gores.mjs?v=4'
 		import { buildElevation } from './src/elevation.mjs?v=11'
 		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=14'
-		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots } from './src/buildingGeo.mjs?v=10'
+		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots, sovietType, SOV_WW } from './src/buildingGeo.mjs?v=11'
 		import { standOn } from './src/stand.mjs?v=1'
 		import { buildBalconies } from './src/balconies.mjs?v=2'
 		import { loadTerrain, installTerrain, terrainMode, baseOf, FootprintIndex, baseFromFootprints, baseConstant, drapeFine, liftBounds } from './src/terrain.mjs?v=6'
@@ -663,12 +663,26 @@
 			const r2 = fract(Math.sin((bi + 1) * 78.2330) * 24634.6345)
 			const r3 = fract(Math.sin((bi + 1) * 39.3468) * 11057.2117)
 			const wall = wallColour(b, r1, r2)
-			const pitch = b.g ? null : pitchedRoof(ring, holes, b.h, mh, b.k, r3, Math.hypot(ring[0][0] - CENTRE[0], ring[0][1] - CENTRE[1]))
+			const pitch = b.g || sov ? null : pitchedRoof(ring, holes, b.h, mh, b.k, r3, distC)
 			if (pitch) { pitch.colour = tinColour(r1, r2); b.pitch = 1 }
-			const tiers = pitch ? null : setbackTiers(ring, holes, b.h, mh, r3)
+			const tiers = pitch || sov ? null : setbackTiers(ring, holes, b.h, mh, r3)
 			bw.base = b.base || 0; bw.foot = b.foot || 0
-			try { bw.building(ring, holes, b.h, mh, b.g ? GLASS_K : b.k, r1, wall, pitch || { kind: 'flat', colour: roofColour(b, r1, r2) }, tiers) } catch (e) { continue }
-			if (tiers) b.topP = tiers[tiers.length - 1].ring // roof clutter goes on the top tier only
+			const roof = pitch || { kind: 'flat', colour: roofColour(b, r1, r2) }
+			try { bw.building(ring, holes, b.h, mh, b.g ? GLASS_K : sov ? sov.cls : b.k, r1, wall, roof, tiers, sov && sov.edges) } catch (e) { continue }
+			if (sov) {
+				// lift machine rooms on the roof over each stairwell of the taller blocks (the shader's stair bays)
+				if (sov.cls >= 11) sovietMachineRooms(ring, sov, b.h, r1, wall, roof.colour)
+				if (!SMALL && r2 < 0.85) {
+					const from = balconyList.length
+					balconySlots(ring, b.h, r1 * 1000 + bi, balconyList, { fh: sov.fh, ww: SOV_WW, centre: 0.5, floors: sov.n - 1, colShare: sov.cls === 10 ? 0.4 : 0.55, edgeOk: i => sov.edges[i] === sov.cls })
+					for (let i = from + 4; i < balconyList.length; i += 7) balconyList[i] += bw.base
+				}
+			}
+			else if (tiers) b.topP = tiers[tiers.length - 1].ring // roof clutter goes on the top tier only
+			const distC = Math.hypot(ring[0][0] - CENTRE[0], ring[0][1] - CENTRE[1])
+			// Soviet microdistrict blocks: their own panel / stone facades, stairwells, blind ends (buildingGeo.mjs)
+			const sov = sovietType(ring, holes, b.h, mh, b.k, b.g, distC, r3)
+			if (sov) b.sov = sov.cls
 			// balconies on mid-rise housing (painted on by the facade shader on phones instead)
 			else if (!SMALL && !pitch && !mh && !b.g && b.k <= 1 && b.h >= 10 && b.h <= 50 && r2 < 0.6 && !(b.h >= 45 && b.k === 0)) {
 				const from = balconyList.length
@@ -684,6 +698,26 @@
 			const [podium, ...bands] = terracedResidence(landmarksDoc.portBakuResidence, proj)
 			bw.base = baseOf(ground, podium.P); bw.foot = 0
 			bw.building(podium.P, [], podium.h, 0, 1, 0.37, wall, { kind: 'flat', colour: roof })
+		// a lift machine room (a blind box, 2.6 m) on the roof behind each stairwell: the stair bays are every
+		// sixth bay of the entrance wall (u = (6m + 2.5) SOV_WW along the shader's wall tangent)
+		function sovietMachineRooms(P, sov, h, seed, wall, roofC) {
+			const sa = P.reduce((a, p, i) => { const q = P[(i + 1) % P.length]; return a + p[0] * q[1] - q[0] * p[1] }, 0), o = sa > 0 ? 1 : -1
+			const mw = new THREE.Color(wall.r * 0.9, wall.g * 0.9, wall.b * 0.9)
+			for (let i = 0; i < P.length; i++) {
+				if (sov.edges[i] !== sov.cls + 0.25) continue
+				const p = P[i], q = P[(i + 1) % P.length], dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz)
+				if (L < 12) continue
+				const nx = dz / L * o, nz = -dx / L * o, tx = -nz, tz = nx
+				const up = p[0] * tx + p[1] * tz, uq = q[0] * tx + q[1] * tz, lo = Math.min(up, uq), hi = Math.max(up, uq)
+				const S = 6 * SOV_WW
+				for (let m = Math.ceil((lo + 3 - 2.5 * SOV_WW) / S); (m * 6 + 2.5) * SOV_WW <= hi - 3; m++) {
+					const uc = (m * 6 + 2.5) * SOV_WW, f = (uc - up) / (uq - up)
+					const cx = p[0] + dx * f - nx * 4.2, cz = p[1] + dz * f - nz * 4.2 // centre 4.2 m in from the wall
+					const R = [[-2, -2.8], [2, -2.8], [2, 2.8], [-2, 2.8]].map(([a, b]) => [cx + tx * a + nx * b, cz + tz * a + nz * b])
+					bw.building(R, [], h + 2.6, h - 0.6, sov.cls + 0.5, seed, mw, { kind: 'flat', colour: roofC })
+				}
+			}
+		}
 			const top = Math.max(...bands.map(p => p.h))
 			for (const p of bands) bw.terraceBand(p.P, p.mh, p.h, wall, rail, terrace, top, 0.37)
 		}
@@ -719,6 +753,9 @@
 					+ ' float cx=fract(u/ww);'
 					+ ' float colm=hist>0.5&&house<0.5?step(abs(cx-0.5)*3.4,0.62):step(0.25,cx)*step(cx,0.80);'
 					+ ' vec2 cell=floor(vec2(u, vWPos.y)/vec2(ww,fh));'
+					// Soviet blocks (classes 10-12, surfaceDetail.mjs): storeys h / levels, 3.6 m bays; fraction of the class: + 0.25 entrance side, + 0.5 blind end
+					+ ' float sv=step(9.5,vB.x), svk=vB.x-floor(vB.x+0.01), svB=step(0.4,svk), svE=step(0.15,svk)*(1.0-svB);'
+					+ ' if(sv>0.5){ fh=vB.y/max(1.0,floor(vB.y/3.2+0.5)); ww=3.6; }'
 					+ ' float rr=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);'
 					// houses: most are lived in and lit in the evening, but some stand dark (empty, asleep, away)
 					+ ' float awake=step(0.22,fract(vB.z*7.31+0.13));'
@@ -731,11 +768,20 @@
 					+ ' wall*=(1.0-step(4.5,vB.x)*step(vB.x,5.5))*step(-0.05,vWPos.y);'
 					+ ' float win=row*colm*lit*wall;'
 					// frames and the mullion stay dark against the light (same opening as the day shader)
-					+ ' vec2 wo=vec2((cx-0.25)/0.55,(fy-0.30)/0.52);'
+					+ ' vec2 wo=sv>0.5?(svS>0.5?vec2(0.3):svW):vec2((cx-0.25)/0.55,(fy-0.30)/0.52);'
 					+ ' float fr=max(max(step(wo.x,0.05),step(0.95,wo.x)),max(step(wo.y,0.05),step(0.95,wo.y)))+step(abs(wo.x-0.5),0.025);'
+					// Soviet blocks: one window a bay (none on blind ends); the stairwell every sixth bay of the entrance side,
+					// its landing windows half a storey up, nearly all lit in a cool fluorescent light
+					+ ' float svS=0.0; vec2 svW=vec2(0.0);'
+					+ ' if(sv>0.5){ float xl=(cx-0.5)*ww, yl=fy*fh; svS=svE*(1.0-step(0.1,abs(mod(floor(u/ww),6.0)-2.0)));'
+					+ '  row=step(0.85,yl)*step(yl,fh-0.8)*step(vWPos.y,vB.y-1.1); colm=step(abs(xl),0.75)*(1.0-svB)*(1.0-svS);'
+					+ '  svW=vec2((xl+0.75)/1.5,(yl-0.85)/(fh-1.65));'
+					+ '  float ys=fract((vWPos.y-fh*0.5)/fh)*fh;'
+					+ '  float st=svS*step(abs(xl),0.55)*step(0.9,ys)*step(ys,2.0)*step(fh*1.2,vWPos.y)*step(0.12,fract(floor((vWPos.y-fh*0.5)/fh)*0.37+vB.z));'
+					+ '  row=max(row*(1.0-svS),st); colm=max(colm,st); lit=st>0.5?1.0:lit; }'
 					+ ' win*=1.0-0.85*clamp(fr,0.0,1.0)*(1.0-step(12.0,vB.y)*step(vWPos.y,4.2));'
 					// warm lamps, the odd cool LED or TV-blue room
-					+ ' vec3 lampC=fract(rr*13.7)<0.12?vec3(0.75,0.85,1.0):vec3(1.0,0.74,0.42);'
+					+ ' vec3 lampC=fract(rr*13.7)<0.12||svS>0.5?vec3(0.75,0.85,1.0):vec3(1.0,0.74,0.42);'
 					+ ' totalEmissiveRadiance += win*lampC*uNight*(0.7+1.1*rr); }')
 		}
 		if (SMALL) buildingMat.defines = { BALC_PAINT: '' }

@@ -25,6 +25,16 @@ function hue2rgb(p, q, t) {
 export function makePalette(Color) {
 	function wallColour(b, r1, r2) {
 		const c = new Color()
+		// Soviet blocks (b.sov, buildingGeo.sovietType): five-storeys of sawn Absheron limestone (the shader
+		// draws the blocks when r1 < 0.55) or grey panels; the taller panel blocks mostly repainted beige or
+		// cream in the 2010s facade campaigns, some still raw grey concrete, a few white or pastel
+		if (b.sov === 10 && r1 < 0.55) return c.setHSL(0.1 + r2 * 0.02, 0.34 + r2 * 0.12, 0.42 + r1 * 0.12)
+		if (b.sov) {
+			if (r2 < 0.5) return c.setHSL(0.1 + r1 * 0.02, 0.3 + r1 * 0.12, 0.46 + r1 * 0.06)   // beige / cream
+			if (r2 < 0.8) return c.setHSL(0.09, 0.05, 0.4 + r1 * 0.08)                          // grey concrete
+			if (r2 < 0.9) return c.setHSL(0.6, 0.04, 0.5 + r1 * 0.04)                           // white
+			return r1 < 0.5 ? c.setHSL(0.04, 0.38, 0.44) : c.setHSL(0.56, 0.22, 0.44)           // peach / pale blue
+		}
 		if (b.g || (b.h >= 45 && (b.k === 0 || b.k === 2))) return c.setHSL(0.55 + r1 * 0.06, 0.22 + r2 * 0.14, 0.26 + r1 * 0.08) // glass/steel towers
 		switch (b.k) {
 			case 2: return r2 < 0.5 ? c.setHSL(0.09, 0.32, 0.36 + r1 * 0.08) : c.setHSL(0.06 + r1 * 0.5, 0.18, 0.36 + r1 * 0.06) // commercial
