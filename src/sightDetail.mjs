@@ -6,7 +6,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
-const STYLE = { classic: 1, gothic: 2, arcade: 3, stalinist: 4, modern: 5, fins: 6, stone: 7, stadium: 8, pavilion: 7, venetian: 2, academy: 4, ogive: 9 }
+const STYLE = { classic: 1, gothic: 2, arcade: 3, stalinist: 4, modern: 5, fins: 6, stone: 7, stadium: 8, pavilion: 7, venetian: 2, academy: 4, ogive: 9, constructivist: 10 }
 const openRing = r => (r.length > 1 && r[0][0] === r.at(-1)[0] && r[0][1] === r.at(-1)[1] ? r.slice(0, -1) : r)
 const centroid = P => P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0])
 function pointInRing([x, y], ring) {
@@ -124,6 +124,19 @@ function facadeMaterial(uNight, uTime) {
 							base = mix(glass, vec3(0.62, 0.66, 0.68), frame);
 							sWin = (1.0 - frame) * 0.35;
 							sLit = step(0.55, fHash(vec2(floor(u / 3.0), floor(y / fh)))) * 0.7 * (1.0 - 0.6 * m);
+						} else if (st == 10.0) { // constructivist (1920s-30s): smooth pale render, horizontal window bands in
+							// steel frames (a grid of small panes), tall glazed stair strips, a plain plinth and a thin cornice
+							float top = H - y, sw = 26.0;
+							float su = fract(u / sw), stair = step(0.44, su) * step(su, 0.56) * step(1.0, y) * step(2.0, top);
+							vec2 q = vec2(fract(u / 2.6), fract(y / fh));
+							float win = step(0.18, q.x) * step(q.x, 0.82) * step(0.3, q.y) * step(q.y, 0.86) * step(fh * 0.6, y) * step(1.6, top);
+							win = max(win * (1.0 - step(0.38, su) * step(su, 0.62)), stair);
+							float pane = max(smoothstep(0.84, 0.9, abs(fract(u / 0.65) - 0.5) * 2.0), smoothstep(0.84, 0.9, abs(fract(y / 0.8) - 0.5) * 2.0));
+							float plinth = step(y, 0.7), cornice = step(top, 0.6);
+							base *= (1.0 - 0.18 * plinth) * (1.0 + 0.06 * cornice) * (1.0 - 0.06 * (1.0 - smoothstep(0.0, 0.04, q.y)));
+							sWin = win * (1.0 - pane * 0.85);
+							base = mix(base, vec3(0.62, 0.36, 0.20), win * pane * 0.9); // the frames, painted rust
+							sLit = stair > 0.5 ? 0.9 : step(0.4, fHash(vec2(floor(u / 2.6), floor(y / fh))));
 						} else { // stadium: diamond membrane panels
 							vec2 d = vec2(u / 4.0 + y / 4.0, u / 4.0 - y / 4.0);
 							float seam = 1.0 - smoothstep(0.0, 0.06, min(min(fract(d.x), 1.0 - fract(d.x)), min(fract(d.y), 1.0 - fract(d.y))));
@@ -133,7 +146,7 @@ function facadeMaterial(uNight, uTime) {
 						diffuseColor.rgb = st == 8.0 ? base : mix(base, vec3(0.06, 0.08, 0.10), sWin * 0.9);
 					}
 				}`)
-			.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.2, sWin * step(vS.x, 7.5));\nroughnessFactor = mix(roughnessFactor, 0.12, step(8.5, vS.x) * step(abs(vFN.y), 0.6));')
+			.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.2, sWin * max(step(vS.x, 7.5), step(9.5, vS.x)));\nroughnessFactor = mix(roughnessFactor, 0.12, step(8.5, vS.x) * step(vS.x, 9.5) * step(abs(vFN.y), 0.6));')
 			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 				{
 					float st = vS.x;

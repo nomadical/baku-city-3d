@@ -78,6 +78,9 @@ add('nizami-cinema', 'classic', under([49.843624, 40.375612]), { col: 0xe9c79c, 
 // Villa Petrolea (Nobel brothers, 1880s; photos): two storeys of pale Absheron limestone with tall
 // windows and cornices, in its park on the Black City road
 add('villa-petrolea', 'classic', under([49.893809, 40.379959]), { col: 0xc2b18c, fh: 4.6, h: 10 })
+// Physiotherapy Institute (G. Ter-Mikelov, 1937; Khatai Avenue 3, Commons photos): constructivist, smooth pale-grey
+// render, rows of steel-framed windows, tall glazed stair strips, flat roof behind a thin cornice
+add('physiotherapy-institute', 'constructivist', under([49.852311, 40.384157]), { col: 0xd9d8d0, fh: 4, h: 13 })
 add('telephone-exchange', 'classic', under([49.848059, 40.379827]), { col: 0xd9c6a0, fh: 5, h: 11, towers: 2, towerW: 3.6, towerH: 2.2, towerCap: 0x5d6b70, front: 160 })
 // the Ritz-Carlton (ex-Trump Tower): a pointed-arch slab, 130 m (OSM height), from photos
 add('ritz-carlton', 'ogive', under([49.86476, 40.389161]), { col: 0x8c9aa6, fh: 4, h: 130, exact: true, y0: 35, front: 200 })
