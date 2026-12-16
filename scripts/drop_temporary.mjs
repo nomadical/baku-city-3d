@@ -22,6 +22,8 @@ const CLEAR = [
 	// (GBA only: the OSM outline there is the building itself)
 	// a satellite footprint under the Jafar Jabbarly monument on Station Square (the statue's plinth and
 	// flower beds read as a house); GBA only
+	// Botanical Garden: a bare earth plot crossed by paths, not a building (Esri imagery)
+	{ name: 'Botanical Garden plot', ring: [[49.81595, 40.35650], [49.81633, 40.35650], [49.81633, 40.35690], [49.81595, 40.35690]] },
 	{ name: 'Jafar Jabbarly monument', gbaOnly: true, ring: [[49.84772, 40.37918], [49.84814, 40.37918], [49.84814, 40.37947], [49.84772, 40.37947]] },
 	{ name: 'House of Government', gbaOnly: true, ring: [[49.851576, 40.373867], [49.853343, 40.374468], [49.853709, 40.373835], [49.851941, 40.373234]] },
 ]
@@ -49,6 +51,12 @@ const cleared = (c, gba = false) => CLEAR.some(a => (gba || !a.gbaOnly) && point
 // heights (h), glass (g) or class (k) that come out wrong: OSM buildings without height tags that took a GlobalBuildingAtlas estimate, or untagged ones,
 // matched by the first vertex of their outline
 const HEIGHT = [
+	// Botanical Garden (Esri imagery): the glass house (south) and the white barrel-vaulted greenhouse
+	// (north) are single-storey halls, not 9 m houses; the 17 m crescent in the south is the garden's
+	// semicircular pergola
+	{ name: 'Botanical Garden glass house', at: [49.813013, 40.356622], n: 5, h: 7, g: 1, rc: [0.55, 0.18, 0.55] },
+	{ name: 'Botanical Garden greenhouse', at: [49.813266, 40.357422], n: 5, h: 7, k: 3, rc: [0.1, 0.05, 0.86] },
+	{ name: 'Botanical Garden pergola', at: [49.814171, 40.355926], n: 16, h: 4, k: 3 },
 	// Port Baku Mall (w286020273): untagged, GBA gives it 48 m, the height of the apartment block it
 	// interlocks with, so the two read as one slab. It is a 3-storey mall (the sibling outline w152991868
 	// by the South Tower is tagged 3 levels).
