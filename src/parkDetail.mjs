@@ -130,7 +130,7 @@ export function buildParkDetail(doc, { paths, roads, proj, hwOf, ground, green =
 	const clear = (x, z, own) => !block.any(x, z, 3, s => s.tag !== own && !(own === 'promenade' && s.tag >= 0) && segDist(x, z, s.a, s.b) < s.hw + 0.35) && !areaGrid.any(x, z, 0, A => inRing([x, z], A)) && !avoid(x, z)
 
 	// ---- furniture spots: [x, z, heading] ----
-	const lamps = [], benches = [], bins = [], posts = []
+	const lamps = [], benches = [], bins = [], posts = [], promenade = new Set() // promenade: the seaside lamps (brighter heads at night)
 	const mapped = new Grid(), mappedB = new Grid()
 	for (const p of doc.lamps) { const [x, z] = P2(p); lamps.push([x, z, 0]); mapped.addPt(x, z, [x, z]) }
 	for (const p of doc.benches) {
@@ -177,7 +177,7 @@ export function buildParkDetail(doc, { paths, roads, proj, hwOf, ground, green =
 			const side = inSea(mx - tz * 6, mz + tx * 6) ? -1 : 1, nx = -tz * side, nz = tx * side
 			for (; dl < L; dl += 24) {
 				const x = a[0] + tx * dl + nx * 3.5, z = a[1] + tz * dl + nz * 3.5
-				if (near(x, z) && clear(x, z, 'promenade') && !inSea(x, z)) lamps.push([x, z, 0])
+				if (near(x, z) && clear(x, z, 'promenade') && !inSea(x, z)) { lamps.push([x, z, 0]); promenade.add(lamps.length - 1) }
 			}
 			for (; db < L; db += 12) {
 				const x = a[0] + tx * db + nx * 6.5, z = a[1] + tz * db + nz * 6.5
@@ -368,7 +368,10 @@ export function buildParkDetail(doc, { paths, roads, proj, hwOf, ground, green =
 		group.add(kitMesh)
 	}
 	return {
-		group, surfaces, counts: { lamps: lamps.length, benches: benches.length, bins: bins.length, pitches: doc.pitches.length, playgrounds: doc.play.length + doc.playPts.length },
+		group, surfaces,
+		// lantern spots for the night layer's lamp heads: [x, z, 1 on the seaside promenade]
+		lampSpots: lamps.map(([x, z], i) => [x, z, promenade.has(i) ? 1 : 0]),
+		counts: { lamps: lamps.length, benches: benches.length, bins: bins.length, pitches: doc.pitches.length, playgrounds: doc.play.length + doc.playPts.length },
 		update(cam, night) {
 			glowMat.emissiveIntensity = 1.6 * night
 			let changed = false

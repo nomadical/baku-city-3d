@@ -7,6 +7,60 @@ const RANK_GLOW = [1.0, 0.85, 0.6, 0.3]
 const LAMP_SPACING = [26, 30, 34, 46]
 const SODIUM = new THREE.Color(1.0, 0.56, 0.22), LED = new THREE.Color(1.0, 0.86, 0.66)
 
+// lamp heads: soft additive sprites, world-sized but never smaller than ~1.6 px so the grid survives at altitude
+function lampHeadMaterial(uNight) {
+	return new THREE.ShaderMaterial({
+		uniforms: { uNight, uScale: { value: 400 } },
+		vertexShader: `
+			#include <common>
+			#include <logdepthbuf_pars_vertex>
+			attribute float size; attribute vec3 color; varying vec3 vCol; varying float vFade;
+			uniform float uScale;
+			void main() {
+				vCol = color;
+				vec4 mv = modelViewMatrix * vec4(position, 1.0);
+				gl_Position = projectionMatrix * mv;
+				gl_PointSize = max(size * uScale / -mv.z, 1.6);
+				// distant lamps pile up into a solid band at the horizon: thin them out with distance
+				vFade = clamp(1.0 - (-mv.z - 4000.0) / 14000.0, 0.12, 1.0);
+				#include <logdepthbuf_vertex>
+			}`,
+		fragmentShader: `
+			#include <common>
+			#include <logdepthbuf_pars_fragment>
+			uniform float uNight; varying vec3 vCol; varying float vFade;
+			void main() {
+				#include <logdepthbuf_fragment>
+				float d = length(gl_PointCoord - 0.5) * 2.0;
+				float a = smoothstep(1.0, 0.0, d); a *= a;
+				float core = smoothstep(0.35, 0.0, d);
+				gl_FragColor = vec4(vCol * (a * 1.4 + core * 2.2) * uNight * vFade, 1.0);
+			}`,
+		transparent: true, blending: THREE.AdditiveBlending, depthWrite: false
+	})
+}
+
+// lamp heads for lamps placed elsewhere (parks, the seaside promenade): spots [x, y, z] in scene metres,
+// y at the lantern; warm white LED, a little brighter on the promenade (`bright` per spot)
+export function buildLampHeads(spots, uNight) {
+	const pp = [], pc = [], ps = []
+	for (const [x, y, z, bright = 0] of spots) {
+		const j = 0.8 + 0.4 * bright
+		pp.push(x, y, z); pc.push(LED.r * j, LED.g * j, LED.b * j); ps.push(5 + 6 * bright)
+	}
+	const g = new THREE.BufferGeometry()
+	g.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3))
+	g.setAttribute('color', new THREE.Float32BufferAttribute(pc, 3))
+	g.setAttribute('size', new THREE.Float32BufferAttribute(ps, 1))
+	const mat = lampHeadMaterial(uNight), points = new THREE.Points(g, mat)
+	points.renderOrder = 2
+	points.frustumCulled = false
+	return {
+		points,
+		update(night, viewportHeight) { mat.uniforms.uScale.value = viewportHeight / 2; points.visible = night > 0.01 },
+	}
+}
+
 export function buildStreetLights(doc, proj, uNight, elev = null) {
 	const group = new THREE.Group()
 	const lp = [], lc = [], pp = [], pc = [], ps = []
@@ -47,40 +101,12 @@ export function buildStreetLights(doc, proj, uNight, elev = null) {
 	roadLines.renderOrder = 1
 	group.add(roadLines)
 
-	// lamp heads: soft additive sprites, world-sized but never smaller than ~1.6 px so the grid survives at altitude
+	// lamp heads
 	const pg = new THREE.BufferGeometry()
 	pg.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3))
 	pg.setAttribute('color', new THREE.Float32BufferAttribute(pc, 3))
 	pg.setAttribute('size', new THREE.Float32BufferAttribute(ps, 1))
-	const lampMat = new THREE.ShaderMaterial({
-		uniforms: { uNight, uScale: { value: 400 } },
-		vertexShader: `
-			#include <common>
-			#include <logdepthbuf_pars_vertex>
-			attribute float size; attribute vec3 color; varying vec3 vCol; varying float vFade;
-			uniform float uScale;
-			void main() {
-				vCol = color;
-				vec4 mv = modelViewMatrix * vec4(position, 1.0);
-				gl_Position = projectionMatrix * mv;
-				gl_PointSize = max(size * uScale / -mv.z, 1.6);
-				// distant lamps pile up into a solid band at the horizon: thin them out with distance
-				vFade = clamp(1.0 - (-mv.z - 4000.0) / 14000.0, 0.12, 1.0);
-				#include <logdepthbuf_vertex>
-			}`,
-		fragmentShader: `
-			#include <common>
-			#include <logdepthbuf_pars_fragment>
-			uniform float uNight; varying vec3 vCol; varying float vFade;
-			void main() {
-				#include <logdepthbuf_fragment>
-				float d = length(gl_PointCoord - 0.5) * 2.0;
-				float a = smoothstep(1.0, 0.0, d); a *= a;
-				float core = smoothstep(0.35, 0.0, d);
-				gl_FragColor = vec4(vCol * (a * 1.4 + core * 2.2) * uNight * vFade, 1.0);
-			}`,
-		transparent: true, blending: THREE.AdditiveBlending, depthWrite: false
-	})
+	const lampMat = lampHeadMaterial(uNight)
 	const lamps = new THREE.Points(pg, lampMat)
 	lamps.renderOrder = 2
 	lamps.frustumCulled = false
