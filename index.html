@@ -355,7 +355,8 @@
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=6'
 		import { createMetroCars } from './src/metroCars.mjs?v=8'
 		import { createCinematic } from './src/cinematic.mjs?v=11'
-		import { createMetroInterior } from './src/metroInterior.mjs?v=13'
+		import { createMetroInterior } from './src/metroInterior.mjs?v=14'
+		import { buildMetroEntrances } from './src/metroEntrances.mjs?v=5'
 		import { createWalk } from './src/walk.mjs?v=7'
 		import { createNav } from './src/nav.mjs?v=1'
 		import { buildGreen, buildTrees, decodeTrees, canopyTest, treeLodGeometry } from './src/groundLayers.mjs?v=8'
@@ -1213,6 +1214,9 @@
 		const bedGeos = []
 		const railPos = []
 		for (const t of railDoc.tracks) {
+		// the way down at every station: underpass stairs under glass canopies, M signs on pavilions (metroEntrances.mjs)
+		fetch('./data/metro_entrances.json?v=1').then(r => r.ok ? r.json() : null).catch(() => null)
+			.then(d => { if (d) scene.add(buildMetroEntrances(d, proj, ground, uNight)) })
 			if (t.k === 0) bedGeos.push(ribbon(t.p, 7, 0.5))
 			for (let i = 1; i < t.p.length; i++) {
 				const [x1, z1] = proj(t.p[i - 1][0], t.p[i - 1][1]), [x2, z2] = proj(t.p[i][0], t.p[i][1])

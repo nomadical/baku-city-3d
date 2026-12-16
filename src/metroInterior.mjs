@@ -84,6 +84,26 @@ export function createMetroInterior(url, canvas) {
 		const s = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.66), signMat)
 		s.position.set(7.58, 2.6, z); s.rotation.y = -Math.PI / 2; plat.add(s)
 	}
+	// each station its own: a marble from a small set, a frieze in its line's colour along the wall, and on
+	// the pylon stations a row of square marble-clad columns along the platform (picked by the name's hash:
+	// a likeness of the variety, not of each station)
+	const MARBLES = [0xe6dfd0, 0xd9c7a8, 0xc9b6a8, 0xb9c2b4, 0xe9e6e1, 0xa89382, 0xcfc4b8]
+	const wallMat = wall.material, floorMat = platTop.material
+	const frieze = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, PLAT_LEN), new THREE.MeshStandardMaterial({ color: 0xe8322b, roughness: 0.5 }))
+	frieze.position.set(7.57, 4.1, 0); plat.add(frieze)
+	const colMat = new THREE.MeshStandardMaterial({ color: 0xe6dfd0, roughness: 0.3 })
+	const NC = Math.floor(PLAT_LEN / 9)
+	const cols = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 4.5, 1.1), colMat, NC)
+	for (let i = 0; i < NC; i++) { dummy.position.set(5.2, 1.1 + 2.25, -PLAT_LEN / 2 + 4.5 + i * 9); dummy.updateMatrix(); cols.setMatrixAt(i, dummy.matrix) }
+	plat.add(cols)
+	function styleStation(name, colour) {
+		let h = 0; for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0
+		const m = MARBLES[h % MARBLES.length]
+		wallMat.color.setHex(m); colMat.color.setHex(MARBLES[(h >> 3) % MARBLES.length])
+		floorMat.color.setHex([0xb9b2a6, 0x8f8a84, 0xa59a8c][(h >> 6) % 3])
+		frieze.material.color.set(colour || '#e8322b')
+		cols.visible = (h >> 9) % 3 !== 0 // two in three stations here have pylons
+	}
 	plat.visible = false
 	// the city's shaders lift everything onto the terrain: not in here
 	terrainMode(scene, 'off')
@@ -118,7 +138,7 @@ export function createMetroInterior(url, canvas) {
 		// arrive: the platform runs in from ahead and stops alongside; leave: it slides away behind
 		if (train.dwelling && !wasDwelling) {
 			platZ = -PLAT_LEN * 0.9
-			if (station !== train.next) { station = train.next; signMat.map?.dispose(); signMat.map = sign(station); signMat.needsUpdate = true }
+			if (station !== train.next) { station = train.next; signMat.map?.dispose(); signMat.map = sign(station); signMat.needsUpdate = true; styleStation(station, train.colour) }
 		}
 		wasDwelling = train.dwelling
 		if (train.dwelling) platZ += (0 - platZ) * Math.min(1, dt * 1.6)
