@@ -103,6 +103,9 @@ three.js, SunCalc and earcut load from CDNs.
   - HEYDƏR ƏLİYEV FONDU: [model](https://3dwarehouse.sketchup.com/model/dde1b72434cc7ed2a3a2d6c0c07d411) by Teymur H.
   - Azerbaijan Carpet Museum: [model](https://3dwarehouse.sketchup.com/model/efcc0966f8184da2798ee3cdd88f081c) by Tural C. (its carpet pattern redrawn for this project)
   - Heydar Aliyev Center: [model](https://3dwarehouse.sketchup.com/model/09448072-d32f-4e94-8401-20454470de9c) by R'chitectural D'
+  - Heydar Aliyev Palace: [model](https://3dwarehouse.sketchup.com/model/1bc968a34ab04ce28d9312cf8e19ede) by Teymur H.
+  - Ministry of Labour and Social Protection: [model](https://3dwarehouse.sketchup.com/model/b4de3e41343f1c162a3a2d6c0c07d411) by Teymur H.
+  - AZURE Yeni Həyat: [model](https://3dwarehouse.sketchup.com/model/89b1b5d0c346f36aafbf15b2d31b847d) by MikeIvy
   - AFEN Plaza: [model](https://3dwarehouse.sketchup.com/model/11ef962d202dba0030929c39ef04fbc5) by SH M.
   - Dalğa Plaza: [model](https://3dwarehouse.sketchup.com/model/69aecbbc531cbcc32a3a2d6c0c07d411) by Teymur H.
   - Crystal Plaza: [model](https://3dwarehouse.sketchup.com/model/d8d5584613efe65428d9312cf8e19ede) by Teymur H.
