@@ -269,6 +269,68 @@ function gothicParts(s, P, H, parts) {
 	parts.push(paint(place(roof, f.c[0], H + f.W * 0.35, f.c[1], -Math.atan2(f.u[1], f.u[0])), SLATE))
 }
 
+// Mukhtarov Palace / Palace of Happiness (1912), from photos: pale limestone, French-Gothic. On the street
+// corner (s.tower, a bearing from the centre) a slim square tower carries a pale blue-grey scalloped dome
+// and an open stone lantern with a needle spire; the far corners have bay turrets under the same blue
+// domes; steep pointed gables with rose windows break the parapet, and pinnacles line every roof edge.
+const PALE_DOME = 0x5b7382, ROSE = 0x2c3438
+function mukhtarovParts(s, P, H, parts) {
+	const [cx, cz] = centroid(P), stone = 0x7d776b // parts take full sun on plain faces: darker than the facade
+	const b = (s.tower ?? 315) * Math.PI / 180, dir = [Math.sin(b), -Math.cos(b)]
+	const V = P.filter((p, i) => Math.hypot(p[0] - P[(i + 1) % P.length][0], p[1] - P[(i + 1) % P.length][1]) > 0.5)
+	const score = p => (p[0] - cx) * dir[0] + (p[1] - cz) * dir[1]
+	const T = V.reduce((m, p) => (score(p) > score(m) ? p : m), V[0])
+	const inward = (p, d) => { const l = Math.hypot(cx - p[0], cz - p[1]); return [p[0] + (cx - p[0]) / l * d, p[1] + (cz - p[1]) / l * d] }
+	const dome = (x, z, y, r, k = 1.25) => {
+		const d = new THREE.SphereGeometry(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2); d.scale(1, k, 1)
+		parts.push(paint(place(d, x, y, z), PALE_DOME))
+	}
+	const needle = (x, z, y, r, h) => parts.push(paint(place(new THREE.ConeGeometry(r, h, 8), x, y + h / 2, z), PALE_DOME))
+	// corner tower: shaft, cornice, dome, open lantern (four posts and a cap), needle spire
+	const [tx, tz] = inward(T, 2.4)
+	parts.push(paint(place(new THREE.BoxGeometry(5, 6, 5), tx, H + 3, tz), stone))
+	parts.push(paint(place(new THREE.BoxGeometry(5.8, 0.6, 5.8), tx, H + 6.1, tz), stone))
+	dome(tx, tz, H + 6.4, 2.9, 0.9)
+	for (const [ox, oz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) parts.push(paint(place(new THREE.BoxGeometry(0.35, 3.2, 0.35), tx + ox * 1.1, H + 9.6 + 1.6, tz + oz * 1.1), stone))
+	parts.push(paint(place(new THREE.BoxGeometry(2.8, 0.5, 2.8), tx, H + 13, tz), stone))
+	needle(tx, tz, H + 13.2, 0.9, 5.5)
+	// bay turrets on the two corners farthest from the tower
+	const far = V.filter(p => p !== T).sort((p, q) => Math.hypot(q[0] - T[0], q[1] - T[1]) - Math.hypot(p[0] - T[0], p[1] - T[1])).slice(0, 2)
+	for (const c of far) {
+		const [x, z] = inward(c, 1.8)
+		parts.push(paint(place(new THREE.CylinderGeometry(2, 2, 2.2, 12), x, H + 1.1, z), stone))
+		dome(x, z, H + 2.2, 2.2)
+		needle(x, z, H + 2.2 + 2.6, 0.25, 2.4)
+	}
+	// along every edge: pinnacles every ~4 m, and a pointed gable with a rose window on edges over 12 m
+	for (let i = 0; i < V.length; i++) {
+		const p = V[i], q = V[(i + 1) % V.length], L = Math.hypot(q[0] - p[0], q[1] - p[1])
+		if (L < 3) continue
+		const t = [(q[0] - p[0]) / L, (q[1] - p[1]) / L]
+		let n = [t[1], -t[0]]
+		const mx = (p[0] + q[0]) / 2, mz = (p[1] + q[1]) / 2
+		if ((mx - cx) * n[0] + (mz - cz) * n[1] < 0) n = [-n[0], -n[1]] // outward
+		const ry = Math.atan2(n[0], n[1])
+		for (let k = 1, m = Math.max(1, Math.round(L / 4)); k < m; k++) {
+			const x = p[0] + t[0] * L * k / m - n[0] * 0.3, z = p[1] + t[1] * L * k / m - n[1] * 0.3
+			parts.push(paint(place(new THREE.BoxGeometry(0.4, 1.2, 0.4), x, H + 0.6, z), stone))
+			parts.push(paint(place(new THREE.ConeGeometry(0.3, 1.3, 4), x, H + 1.85, z), stone))
+		}
+		if (L < 12) continue
+		const sh = new THREE.Shape(); sh.moveTo(-2.8, 0); sh.lineTo(2.8, 0); sh.lineTo(0, 4.8); sh.lineTo(-2.8, 0)
+		const g = new THREE.ExtrudeGeometry(sh, { depth: 1.2, bevelEnabled: false }); g.translate(0, 0, -1.2)
+		parts.push(paint(place(g, mx - n[0] * 0.1, H - 0.2, mz - n[1] * 0.1, ry), stone))
+		const rose = new THREE.CircleGeometry(0.85, 16); rose.deleteAttribute('uv')
+		parts.push(paint(place(rose, mx + n[0] * 0.03, H + 1.8, mz + n[1] * 0.03, ry), ROSE))
+		parts.push(paint(place(new THREE.ConeGeometry(0.3, 1.6, 4), mx - n[0] * 0.6, H + 4.8 + 0.6, mz - n[1] * 0.6), stone))
+	}
+	// low blue-grey hipped roof behind the parapet
+	const f = frame(P)
+	const roof = new THREE.CylinderGeometry(0.01, 1, 1, 4, 1, false, Math.PI / 4)
+	roof.scale(f.L * 1.25, 3.2, f.W * 1.25)
+	parts.push(paint(place(roof, f.c[0], H + 1.6, f.c[1], -Math.atan2(f.u[1], f.u[0])), PALE_DOME))
+}
+
 // House of Government (Rudnev, 1952), measured from a front-on photo: a U opening onto Freedom Square.
 // The OSM outline extrudes to the 34 m main block; on top go the two 53 m wing towers with three tiers
 // of arched loggias, crenellated parapets and corner pinnacles, small turrets where the wings meet the
@@ -588,7 +650,7 @@ export function buildSightDetail(doc, proj, uNight, stoneMat) {
 			if (s.style === 'ogive') { ogive(s, P, b.h, st, facades, parts); continue }
 			extrude(b.r, b.i, b.h, b.mh, proj, s.col ?? 0xc0a27a, st, s.fh || 4, facades)
 			if (s.style === 'classic') classicParts(s, P, b.h, parts)
-			if (s.style === 'gothic') gothicParts(s, P, b.h, parts)
+			if (s.style === 'gothic') (s.id === 'palace-of-happiness' ? mukhtarovParts : gothicParts)(s, P, b.h, parts)
 			if (s.style === 'stalinist') stalinistParts(s, P, b.h, parts)
 			if (s.style === 'venetian') venetianParts(s, P, b.h, parts)
 			if (s.terminal) terminalParts(s, P, b.h, parts)

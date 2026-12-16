@@ -3,7 +3,7 @@
 // Positions and outlines are OSM (data/city_detail.json); the forms are generic, hand-modelled.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { buildSightDetail, sightBuildingKeys, sightKey } from './sightDetail.mjs?v=17'
+import { buildSightDetail, sightBuildingKeys, sightKey } from './sightDetail.mjs?v=20'
 import { orientedBox } from './footprint.mjs?v=1'
 
 function pointInRing([x, y], ring) {
