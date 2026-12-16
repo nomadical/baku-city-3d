@@ -264,6 +264,55 @@ function rebaseWalls(m, ground) {
 }
 
 // ---------- mosques: dome on a drum over the prayer hall, a minaret at the far corner ----------
+// The Old City's small neighbourhood mosques are not the generic big-domed kind: a low dome of the same
+// limestone as the walls over the prayer hall, and a short round minaret only where there is one
+// (OSM ways, matched by the mosque point: Khidir w1325630834, 1301, its minaret beside the hall; the Shah
+// Mosque w299450765 in the Shirvanshahs' Palace, 1441, minaret about 22 m; Seyid Murtuza w299418023)
+const OLD_CITY_MOSQUES = [
+	{ at: [49.834222, 40.364904], minaret: 12 }, // Khidir
+	{ at: [49.833003, 40.366063], minaret: 22 }, // Shah Mosque
+	{ at: [49.835331, 40.364722], minaret: 0 },  // Seyid Murtuza
+]
+const OLD_STONE = 0xc9b48c, OLD_DOME = 0xb9a682
+function oldCityMosque(parts, P, C, rIn, h, minaretH) {
+	const r = Math.min(Math.max(rIn * 0.6, 2), 4.5)
+	parts.push(paint(place(new THREE.CylinderGeometry(r * 1.05, r * 1.05, r * 0.3, 20), C[0], h + r * 0.15, C[1]), OLD_STONE))
+	const dome = new THREE.SphereGeometry(r, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2)
+	dome.scale(1, 0.85, 1)
+	parts.push(paint(place(dome, C[0], h + r * 0.3, C[1]), OLD_DOME))
+	if (!minaretH) return
+	// beside the hall: at the footprint corner furthest from the centre, pulled 1.5 m inside
+	const far = P.reduce((m, p) => (Math.hypot(p[0] - C[0], p[1] - C[1]) > Math.hypot(m[0] - C[0], m[1] - C[1]) ? p : m), P[0])
+	const dl = Math.hypot(far[0] - C[0], far[1] - C[1]) || 1
+	const mx = far[0] + (C[0] - far[0]) * 1.5 / dl, mz = far[1] + (C[1] - far[1]) * 1.5 / dl
+	const H = Math.max(minaretH, h + 4), R = minaretH > 15 ? 1.3 : 0.9
+	parts.push(paint(place(new THREE.CylinderGeometry(R * 0.85, R, H * 0.8, 12), mx, H * 0.4, mz), OLD_STONE))
+	parts.push(paint(place(new THREE.CylinderGeometry(R * 1.45, R * 0.9, 0.7, 12), mx, H * 0.8, mz), OLD_STONE)) // corbelled balcony
+	parts.push(paint(place(new THREE.CylinderGeometry(R * 0.7, R * 0.8, H * 0.12, 12), mx, H * 0.8 + H * 0.06, mz), OLD_STONE))
+	parts.push(paint(place(new THREE.ConeGeometry(R * 0.85, H * 0.08, 12), mx, H * 0.92 + H * 0.04, mz), OLD_DOME))
+}
+// bathhouses: OSM's Underground Bathhouse (w1377852174, by the Maiden Tower, Haji Gayib's) and the
+// amenity=public_bath point (n4440388484); their halls under a cluster of low domes, each with a small
+// glazed oculus at the top to light the steam rooms
+const OLD_CITY_HAMMAMS = [[49.832441, 40.365918], [49.8324021, 40.3651643]]
+function hammamDomes(parts, P, h) {
+	const box = orientedBox(P)
+	if (!box) return
+	const { cx, cz, ux, uz, vx, vz, hl, hs } = box
+	const step = 4.6, na = Math.max(1, Math.floor((hl * 2 - 1) / step)), nb = Math.max(1, Math.floor((hs * 2 - 1) / step))
+	const r = Math.min(step * 0.42, hs * 0.9)
+	for (let i = 0; i < na; i++) for (let j = 0; j < nb; j++) {
+		const a = (i - (na - 1) / 2) * step, b = (j - (nb - 1) / 2) * step
+		const x = cx + ux * a + vx * b, z = cz + uz * a + vz * b
+		if (!pointInRing([x, z], P)) continue
+		const big = (i === Math.floor(na / 2) && j === Math.floor(nb / 2)) ? 1.25 : 1 // the hot room's dome, a little larger
+		const d = new THREE.SphereGeometry(r * big, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2)
+		d.scale(1, 0.6, 1)
+		parts.push(paint(place(d, x, h, z), OLD_DOME))
+		parts.push(paint(place(new THREE.CylinderGeometry(0.28, 0.32, 0.25, 8), x, h + r * big * 0.6 + 0.05, z), 0x3a4650)) // oculus
+	}
+}
+
 function buildMosques(points, buildings, proj, uNight) {
 	// coarse grid over building bounding boxes, to find the building under each mosque point
 	const cell = 0.002, grid = new Map()
@@ -280,14 +329,16 @@ function buildMosques(points, buildings, proj, uNight) {
 	const DOMES = [0x7f8e98, 0x7f8e98, 0x3f7a5c, 0x3a8a8c, 0xc4a052] // lead grey, green, turquoise, gilt
 	const STONE = 0xd9c9a6
 	const parts = [], used = new Set()
+	const under = (lon, lat) => (grid.get(Math.floor(lon / cell) + ',' + Math.floor(lat / cell)) || []).find(c => pointInRing([lon, lat], c.r))
 	points.forEach(([lon, lat], idx) => {
-		const cand = grid.get(Math.floor(lon / cell) + ',' + Math.floor(lat / cell)) || []
-		const b = cand.find(c => pointInRing([lon, lat], c.r))
+		const b = under(lon, lat)
 		if (!b || used.has(b) || b.h > 40) return
 		used.add(b)
 		const P = openRing(b.r).map(([x, y]) => proj(x, y))
 		const C = centroid(P)
 		const rIn = edgeDist(C[0], C[1], P)
+		const old = OLD_CITY_MOSQUES.find(m => Math.hypot(m.at[0] - lon, m.at[1] - lat) < 0.0002)
+		if (old) { oldCityMosque(parts, P, C, rIn, b.h, old.minaret); return }
 		if (rIn < 3) return
 		const h = b.h, r = Math.min(Math.max(rIn * 0.75, 3), 14)
 		const domeCol = DOMES[idx % DOMES.length]
@@ -306,6 +357,13 @@ function buildMosques(points, buildings, proj, uNight) {
 		parts.push(paint(place(new THREE.CylinderGeometry(1.0, 1.15, H * 0.14, 12), mx, H * 0.78 + H * 0.07, mz), STONE))
 		parts.push(paint(place(new THREE.ConeGeometry(1.25, H * 0.1, 12), mx, H * 0.92 + H * 0.05, mz), domeCol))
 	})
+	// the Old City's bathhouses: low stone domes over their halls
+	for (const at of OLD_CITY_HAMMAMS) {
+		const b = under(...at)
+		if (!b || used.has(b)) continue
+		used.add(b)
+		hammamDomes(parts, openRing(b.r).map(([x, y]) => proj(x, y)), b.h)
+	}
 	if (!parts.length) return null
 	const g = merge(parts)
 	const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 })

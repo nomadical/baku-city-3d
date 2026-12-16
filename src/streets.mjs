@@ -182,6 +182,19 @@ const ASPHALT_GLSL = `
 const PAVE_GLSL = `
 	float u = vPv.x, a = vPv.y, kind = vPv.z;
 	float dist = length(vViewPosition), near = 1.0 - smoothstep(150.0, 700.0, dist);
+	if (kind > 3.5) {
+		// the Old City's lanes (kind 4): worn Absheron limestone setts, about 0.35 x 0.25 m in staggered rows,
+		// each its own shade, dark sand in the joints, smoothed and darkened down the middle where people walk
+		vec2 q = sdW.xz / vec2(0.36, 0.26);
+		q.x += 0.5 * floor(q.y);
+		vec2 f = abs(fract(q) - 0.5);
+		float joint = smoothstep(0.40, 0.5, max(f.x * 1.1, f.y));
+		float sett = sdNoise(floor(q) * 0.61);
+		float nearS = 1.0 - smoothstep(40.0, 260.0, dist);
+		diffuseColor.rgb *= vec3(1.6, 1.36, 1.0);
+		diffuseColor.rgb *= mix(1.0, (0.86 + 0.24 * sett) * (1.0 - 0.3 * joint), nearS);
+		diffuseColor.rgb *= mix(0.8, 1.06, sdFbm(sdW.xz / 25.0)); // patches, old repairs
+	} else {
 	vec2 t = kind > 1.5 ? sdW.xz / 0.9 : vec2(u / 0.6, a / 0.6); // squares: larger slabs on a world grid
 	vec2 f = abs(fract(t) - 0.5);
 	float joint = smoothstep(0.43, 0.5, max(f.x, f.y));
@@ -192,6 +205,7 @@ const PAVE_GLSL = `
 	if (kind < 0.5 && a < 0.3) diffuseColor.rgb = vec3(0.56, 0.55, 0.52) * (0.9 + 0.1 * sdNoise(sdW.xz));
 	// warm sandstone slabs (the Bayil promenade: pinkish beige on the imagery)
 	if (kind > 2.5) diffuseColor.rgb *= vec3(1.75, 1.32, 1.05);
+	}
 `
 
 function patch(mat, attrs, body, key) {
@@ -251,8 +265,12 @@ function medianLimits(roads, proj) {
 // the polyline's own vertices (and a bridge's height samples), no kinks for junctions and crossings, and
 // sidewalks without the separate kerb strip (its colour comes from the interpolated distance anyway).
 // mats: share the near version's materials ({ asphaltMat, paveMat }).
+// doc.oldCity: optional [lon, lat] ring (inside the Old City's walls): paved all over in limestone setts,
+// and its streets and lanes in the same setts instead of asphalt
+const insideLL = ([x, z], P) => { let s = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) s = !s } return s }
 export function buildStreets(doc, proj, elev = null, { far = false, mats = null } = {}) {
-	const roads = doc.roads.filter(r => r.p.length > 1)
+	const old = doc.oldCity, inOld = l => old && l.p.length > 1 && l.p.every(c => insideLL(c, old))
+	const roads = doc.roads.filter(r => r.p.length > 1 && !inOld(r))
 	// junctions: nodes with three or more street arms (an end node is one arm, an inner node two)
 	const arms = new Map(), jhw = new Map()
 	for (const r of roads) {
@@ -302,8 +320,17 @@ export function buildStreets(doc, proj, elev = null, { far = false, mats = null 
 	const ground = roads.filter(r => !elev?.of(r))
 	for (const g of far ? [...forkGores(ground, proj, hwOf), ...sweptWidening(ground, proj, hwOf, kerbLaneOf)] : junctionAsphalt(ground, proj, hwOf, doc.minor || [], kerbLaneOf))
 		asphalt.poly(g, [], GORE_Y, () => ({ aRd: [0, 0, 3, -1], aRx: [DC_MAX, 1, 0, -1] }))
+	// the Old City: setts under everything inside the walls, its streets and lanes a little above in the same
+	if (old) {
+		pave.poly(old.slice(0, -1).map(([lon, lat]) => proj(lon, lat)), [], PLAZA_Y, () => ({ aPv: [0, 1, 4] }))
+		for (const l of [...doc.roads, ...(doc.minor || [])]) {
+			if (!inOld(l)) continue
+			const P = l.p.map(([lon, lat]) => proj(lon, lat)), cum = cumulative(P), w = l.k != null ? Math.min(hwOf(l), 3.5) : 2.2
+			pave.strip(sampleLine(P, cum, cum), [-w, w], MINOR_Y, (i, j) => ({ aPv: [cum[i], j * 2 * w, 4] }))
+		}
+	}
 	for (const m of doc.minor || []) {
-		if (m.p.length < 2) continue
+		if (m.p.length < 2 || inOld(m)) continue
 		const P = m.p.map(([lon, lat]) => proj(lon, lat)), cum = cumulative(P)
 		const S = sampleLine(P, cum, cum)
 		asphalt.strip(S, [-2.2, 2.2], MINOR_Y, (i, j) => ({ aRd: [cum[i], j ? 2.2 : -2.2, 2.2, -1], aRx: [DC_MAX, 1, 0, -1] }))
@@ -313,7 +340,7 @@ export function buildStreets(doc, proj, elev = null, { far = false, mats = null 
 		const P = p.p.map(([lon, lat]) => proj(lon, lat)), cum = cumulative(P), w = p.s ? 1.6 : 1.2
 		const E = elev?.ofPath(p)
 		const us = E ? samplePoints(cum, [E.us.map(u => ({ u, kinks: [] }))]) : cum
-		pave.strip(sampleLine(P, cum, us), [-w, w], E ? us.map(u => PATH_Y + E.h(u)) : PATH_Y, (i, j) => ({ aPv: [us[i], j * 2 * w, 1] }))
+		pave.strip(sampleLine(P, cum, us), [-w, w], E ? us.map(u => PATH_Y + E.h(u)) : PATH_Y, (i, j) => ({ aPv: [us[i], j * 2 * w, inOld(p) ? 4 : 1] }))
 	}
 	for (const pl of doc.plazas || []) {
 		const P = pl.r.slice(0, -1).map(([lon, lat]) => proj(lon, lat))

@@ -382,11 +382,11 @@
 		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=78'
 		import { setModelDay } from './src/glb.mjs?v=4'
 		import { littleVenice, boulevardRail } from './src/boulevard.mjs?v=4'
-		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=31'
+		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=32'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=4'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, NOISE } from './src/surfaceDetail.mjs?v=20'
-		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=21'
+		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=23'
 		import { buildTunnelPortals } from './src/tunnels.mjs?v=3'
 		import { junctionAsphalt } from './src/gores.mjs?v=4'
 		import { buildElevation } from './src/elevation.mjs?v=11'
@@ -880,6 +880,8 @@
 		if (streetsFar) scene.add(streetsFar.group)
 		// traffic lights at the mapped signal nodes, cycling on the real clock
 		const uSig = { value: 0 } // traffic-light clock, s mod the cycle: the virtual clock at live speed
+		// the Old City paved in limestone setts inside its fortress wall (closed along the south, where it is gone)
+		{ const w = (detailDoc.walls || []).find(w => w.k === 'fortress'); if (w) roadsDoc.oldCity = [...w.p, w.p[0]] }
 		const signals = buildSignals(roadsDoc, proj, uSig)
 		scene.add(signals.group)
 		detailGround(groundMat)
