@@ -101,7 +101,8 @@ three.js, SunCalc and earcut load from CDNs.
   - Residential block: [model](https://3dwarehouse.sketchup.com/model/10ed808d6b2ebd962a3a2d6c0c07d411) by Teymur H.
   - Boulevard carousel: [model](https://3dwarehouse.sketchup.com/model/a24b5f02dfb59d092a3a2d6c0c07d411) by Teymur H.
   - HEYDƏR ƏLİYEV FONDU: [model](https://3dwarehouse.sketchup.com/model/dde1b72434cc7ed2a3a2d6c0c07d411) by Teymur H.
-  - Azerbaijan Carpet Museum: [model](https://3dwarehouse.sketchup.com/model/efcc0966f8184da2798ee3cdd88f081c) by Tural C.
+  - Azerbaijan Carpet Museum: [model](https://3dwarehouse.sketchup.com/model/efcc0966f8184da2798ee3cdd88f081c) by Tural C. (its carpet pattern redrawn for this project)
+  - Heydar Aliyev Center: [model](https://3dwarehouse.sketchup.com/model/09448072-d32f-4e94-8401-20454470de9c) by R'chitectural D'
   - AFEN Plaza: [model](https://3dwarehouse.sketchup.com/model/11ef962d202dba0030929c39ef04fbc5) by SH M.
   - Dalğa Plaza: [model](https://3dwarehouse.sketchup.com/model/69aecbbc531cbcc32a3a2d6c0c07d411) by Teymur H.
   - Crystal Plaza: [model](https://3dwarehouse.sketchup.com/model/d8d5584613efe65428d9312cf8e19ede) by Teymur H.

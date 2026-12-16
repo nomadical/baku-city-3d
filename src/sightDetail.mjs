@@ -6,7 +6,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
-const STYLE = { classic: 1, gothic: 2, arcade: 3, stalinist: 4, modern: 5, fins: 6, stone: 7, stadium: 8, pavilion: 7, venetian: 2, academy: 4, ogive: 5 }
+const STYLE = { classic: 1, gothic: 2, arcade: 3, stalinist: 4, modern: 5, fins: 6, stone: 7, stadium: 8, pavilion: 7, venetian: 2, academy: 4, ogive: 9 }
 const openRing = r => (r.length > 1 && r[0][0] === r.at(-1)[0] && r[0][1] === r.at(-1)[1] ? r.slice(0, -1) : r)
 const centroid = P => P.reduce((a, p) => [a[0] + p[0] / P.length, a[1] + p[1] / P.length], [0, 0])
 function pointInRing([x, y], ring) {
@@ -116,6 +116,14 @@ function facadeMaterial(uNight, uTime) {
 							vec2 q = vec2(fract(u / 6.0), fract(y / 4.0));
 							sWin = arched(q, 0.42, 0.58, 0.25, 0.75, 1.0) * step(2.0, H - y);
 							sLit = 0.0;
+						} else if (st == 9.0) { // glass curtain wall: blue-green panes, slim mullions, a thin line at each floor
+							float m = 1.0 - smoothstep(0.0, 0.035, min(fract(u / 1.5), 1.0 - fract(u / 1.5)));
+							float sp = 1.0 - smoothstep(0.0, 0.03, min(fract(y / fh), 1.0 - fract(y / fh)));
+							float frame = max(m * 0.8, sp);
+							vec3 glass = mix(vec3(0.16, 0.30, 0.36), vec3(0.30, 0.44, 0.50), smoothstep(0.0, H, y)) * (0.94 + 0.12 * fHash(vec2(floor(u / 1.5), floor(y / fh))));
+							base = mix(glass, vec3(0.62, 0.66, 0.68), frame);
+							sWin = (1.0 - frame) * 0.35;
+							sLit = step(0.55, fHash(vec2(floor(u / 6.0), floor(y / fh)))) * 0.7;
 						} else { // stadium: diamond membrane panels
 							vec2 d = vec2(u / 4.0 + y / 4.0, u / 4.0 - y / 4.0);
 							float seam = 1.0 - smoothstep(0.0, 0.06, min(min(fract(d.x), 1.0 - fract(d.x)), min(fract(d.y), 1.0 - fract(d.y))));
@@ -125,7 +133,7 @@ function facadeMaterial(uNight, uTime) {
 						diffuseColor.rgb = st == 8.0 ? base : mix(base, vec3(0.06, 0.08, 0.10), sWin * 0.9);
 					}
 				}`)
-			.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.2, sWin * step(vS.x, 7.5));')
+			.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.2, sWin * step(vS.x, 7.5));\nroughnessFactor = mix(roughnessFactor, 0.12, step(8.5, vS.x) * step(abs(vFN.y), 0.6));')
 			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 				{
 					float st = vS.x;

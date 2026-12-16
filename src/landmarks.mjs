@@ -499,6 +499,35 @@ function crystalHall(spec, proj, uNight, uTime) {
 }
 
 // ---------- Heydar Aliyev Center: one flowing shell over the footprint ----------
+// downloaded models of buildings floodlit at night: their own colour glows with the night, brightest low down
+const FLOODLIT = new Set(['heydar_aliyev_center'])
+function floodlit(model, uNight) {
+	model.updateMatrixWorld(true)
+	const top = new THREE.Box3().setFromObject(model).max.y || 1, seen = new Set()
+	model.traverse(o => {
+		if (!o.isMesh) return
+		for (const m of [].concat(o.material)) {
+			if (seen.has(m)) continue // materials are shared between meshes: patch each once
+			seen.add(m)
+			const prev = m.onBeforeCompile
+			m.onBeforeCompile = (sh, r) => {
+				prev?.call(m, sh, r)
+				sh.uniforms.uNight = uNight
+				sh.uniforms.uTop = { value: top }
+				sh.vertexShader = sh.vertexShader
+					.replace('#include <common>', '#include <common>\nvarying float vFloodY;')
+					.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFloodY = (modelMatrix * vec4(position, 1.0)).y;')
+				sh.fragmentShader = sh.fragmentShader
+					.replace('#include <common>', '#include <common>\nuniform float uNight; uniform float uTop; varying float vFloodY;')
+					.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+					totalEmissiveRadiance += diffuseColor.rgb * uNight * mix(0.22, 0.07, clamp(vFloodY / uTop, 0.0, 1.0));`)
+			}
+			m.customProgramCacheKey = () => 'floodlit'
+			m.needsUpdate = true
+		}
+	})
+}
+
 function hacShell(spec, proj, uNight) {
 	// Heydar Aliyev Center (Zaha Hadid). OSM has only the outline; the roof is modelled from photos and
 	// aerial imagery: the sharp peak (spec.h, 74 m) stands at the north corner, a ridge runs from it to
@@ -948,7 +977,7 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 	if (para) group.add(para.group)
 	group.add(eye.group)
 	group.add(crystalHall(doc.crystalHall, proj, uNight, uTime))
-	group.add(hacShell(doc.heydarAliyevCenter, proj, uNight))
+	// the Heydar Aliyev Center is a 3D Warehouse model (data/warehouse.json); hacShell stays for reference
 	// tolerate a stale cached landmarks.json without this entry
 	const cres = doc.crescent ? crescentTower(doc.crescent, proj, uNight) : { tips: [] }
 	if (cres.mesh) group.add(cres.mesh)
@@ -1019,7 +1048,7 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 			for (let i = 0; i < whQueue.length; i++) { const q = whQueue[i], d = (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2; if (d < bd) { bd = d; best = i } }
 			const { w, holder } = whQueue.splice(best, 1)[0]
 			whBusy++
-			loadGLB(new URL(`../${w.file}?v=3`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); if (w.name === 'flame_towers') flameModel(m); terrainMode(holder, 'off'); copyBlocks(w, m) } }).finally(() => whBusy--)
+			loadGLB(new URL(`../${w.file}?v=4`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); if (w.name === 'flame_towers') flameModel(m); if (FLOODLIT.has(w.name)) floodlit(m, uNight); terrainMode(holder, 'off'); copyBlocks(w, m) } }).finally(() => whBusy--)
 		}
 	}
 	if (doc.flamePodium && ground) group.add(flamePodium(doc.flamePodium, proj, uNight, ground))
