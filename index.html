@@ -381,6 +381,7 @@
 		import { buildMartyrsLane } from './src/martyrsLane.mjs?v=1'
 		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=78'
 		import { buildBayilCastle, onBayilIsland } from './src/bayilCastle.mjs?v=3'
+		import { buildOutlyingSights } from './src/outlyingSights.mjs?v=2'
 		import { setModelDay } from './src/glb.mjs?v=4'
 		import { littleVenice, boulevardRail } from './src/boulevard.mjs?v=4'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=34'
@@ -595,7 +596,7 @@
 		let gbaWorker = null
 		try { gbaWorker = new Worker(new URL('./src/gbaWorker.mjs?v=8', location.href), { type: 'module' }); gbaWorker.postMessage({ fetch: GBA_URL }) } catch (e) { gbaWorker = null }
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, treesBuf] = await Promise.all([
-			fetch('./data/buildings.json?v=26').then(r => r.json()),
+			fetch('./data/buildings.json?v=27').then(r => r.json()),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
 			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
 				.catch(() => fetch('./data/bus_routes_osm.json').then(r => r.ok ? r.json() : { routes: [] }))
@@ -996,6 +997,10 @@
 		}
 		// Bayil Castle's island: sand, its shoal and the fortress ruins (bayilCastle.mjs)
 		scene.add(buildBayilCastle(proj))
+		// the fire sights out on the peninsula: Ateşgah and Yanar Dağ (outlyingSights.mjs)
+		const fireSights = buildOutlyingSights(proj, ground)
+		terrainMode(fireSights.group, 'off') // stood on the ground above
+		scene.add(fireSights.group)
 
 		// oil tanks of the Black City and the refinery (traced on imagery: oilTanks.mjs); loaded on their own
 		let oilTanks = null
@@ -1695,6 +1700,7 @@
 			for (let i = 0; i < nr; i++) trails.add(rl[i], 400, 9, 2.4, rl[i].colour, glow * 1.2)
 			for (let i = 0; i < n; i++) trails.add(list[i], 130, 4, 1.4, routeColor(list[i].route), glow, elev.along)
 			detail.update(virtual / 1000)
+			fireSights.update(uNight.value)
 			for (const b of detail.boats) trails.add(b, 110, 5, 0.3, 0xdfe9f0, 0.35 + 0.5 * uNight.value) // wakes
 			trails.end()
 			buses.instanceMatrix.needsUpdate = true
