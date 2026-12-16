@@ -134,7 +134,7 @@ export function buildInventoryTrees(doc, proj, ground, { fit = null, lodDist = 1
 	const drawn = trees.filter(t => !t.hidden)
 	for (const t of drawn) (byForm[t.look.form] ||= []).push(t)
 	const material = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, flatShading: true, side: THREE.DoubleSide, envMapIntensity: 0.3 })
-	const group = new THREE.Group(), sets = []
+	const group = new THREE.Group(), sets = [], tileTrees = [], TILE = 500
 	const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0)
 	for (const [form, list] of Object.entries(byForm)) {
 		const { near, far: lodGeometry } = formGeometry(form)
@@ -149,8 +149,20 @@ export function buildInventoryTrees(doc, proj, ground, { fit = null, lodDist = 1
 			mesh.setColorAt(i, c)
 		})
 		mesh.castShadow = mesh.receiveShadow = true
-		const set = tileInstances(mesh, { lodGeometry, lodDist, far, shadowDist })
+		const set = tileInstances(mesh, { size: TILE, lodGeometry, lodDist, far, shadowDist })
 		sets.push(set); group.add(set.group)
+		// each tile's trees, in the order of its instances (tileInstances keeps the mesh's order)
+		const byTile = new Map(), tileKey = (x, z) => Math.floor(x / TILE) + ',' + Math.floor(z / TILE)
+		for (const t of list) { const k = tileKey(Math.fround(t.x), Math.fround(t.z)); let a = byTile.get(k); if (!a) byTile.set(k, a = []); a.push(t) }
+		for (const t of set.tiles) tileTrees.push([t.near, byTile.get(t.tx + ',' + t.tz)])
+	}
+	// after fitTreesToHouses edited the tiles: the trees it dropped can't be clicked, trimmed crowns have their new radius
+	function refresh() {
+		for (const s of sets) s.refresh()
+		for (const [mesh, list] of tileTrees) {
+			const e = mesh.instanceMatrix.array
+			list.forEach((t, j) => { t.r = Math.hypot(e[j * 16], e[j * 16 + 2]); t.hidden = t.r === 0 })
+		}
 	}
 	// the info card only reaches trees near enough to tell apart
 	const C = 50, REACH = 250, cells = new Map(), key = (i, j) => i + ',' + j
@@ -160,6 +172,7 @@ export function buildInventoryTrees(doc, proj, ground, { fit = null, lodDist = 1
 		let best = null, depth = Infinity
 		const p = camera.position, n = Math.ceil(REACH / C), ci = Math.floor(p.x / C), cj = Math.floor(p.z / C)
 		for (let i = ci - n; i <= ci + n; i++) for (let j = cj - n; j <= cj + n; j++) for (const t of cells.get(key(i, j)) || []) {
+			if (t.hidden) continue
 			const g = ground(t.x, t.z), dist = Math.hypot(t.x - p.x, g + t.h / 2 - p.y, t.z - p.z)
 			if (dist > REACH || dist >= depth) continue
 			a.set(t.x, g, t.z).project(camera); b.set(t.x, g + t.h, t.z).project(camera)
@@ -170,7 +183,7 @@ export function buildInventoryTrees(doc, proj, ground, { fit = null, lodDist = 1
 		}
 		return best
 	}
-	return { group, trees, fitted, count: trees.length, at, tiles: sets.flatMap(s => s.tiles), refresh() { for (const s of sets) s.refresh() }, update: cam => sets.reduce((ch, st) => st.update(cam) || ch, false) }
+	return { group, trees, fitted, count: trees.length, at, tiles: sets.flatMap(s => s.tiles), refresh, update: cam => sets.reduce((ch, st) => st.update(cam) || ch, false) }
 }
 
 // the card's rows: only what the register says
