@@ -213,6 +213,21 @@ function classicParts(s, P, H, parts) {
 		}
 	}
 	if (s.opera) operaParts(s, f, H, parts)
+	// a stepped square tower over the corner entrance (Nizami cinema): three diminishing stages with
+	// cornices and a flagpole, on the outline corner nearest the bearing s.stepTower from the centre
+	if (s.stepTower !== undefined) {
+		const b = s.stepTower * Math.PI / 180, d = [Math.sin(b), -Math.cos(b)], [cx, cz] = centroid(P)
+		const C = P.reduce((m, p) => ((p[0] - cx) * d[0] + (p[1] - cz) * d[1] > (m[0] - cx) * d[0] + (m[1] - cz) * d[1] ? p : m), P[0])
+		const l = Math.hypot(cx - C[0], cz - C[1]), x = C[0] + (cx - C[0]) / l * 5, z = C[1] + (cz - C[1]) / l * 5
+		const stone = 0xa8896a // parts take full sun: darker than the facade colour
+		let y = H
+		for (const [w, h] of [[8, 4.5], [6, 3.5], [4, 2.8]]) {
+			parts.push(paint(place(new THREE.BoxGeometry(w, h, w), x, y + h / 2, z), stone))
+			parts.push(paint(place(new THREE.BoxGeometry(w + 0.7, 0.5, w + 0.7), x, y + h, z), 0x9a9288))
+			y += h + 0.5
+		}
+		parts.push(paint(place(new THREE.CylinderGeometry(0.08, 0.1, 6, 5), x, y + 3, z), 0x6a6e70))
+	}
 }
 
 // Opera and Ballet Theatre (Mailov theatre, 1911), from photos of its Nizami Street front: ochre brick on

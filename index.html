@@ -381,7 +381,7 @@
 		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=78'
 		import { setModelDay } from './src/glb.mjs?v=4'
 		import { littleVenice, boulevardRail } from './src/boulevard.mjs?v=4'
-		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=30'
+		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=31'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=4'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, NOISE } from './src/surfaceDetail.mjs?v=19'
@@ -605,7 +605,7 @@
 			fetch('./data/landmarks.json?v=26').then(r => r.json()).then(d => fetch('./data/warehouse.json?v=19').then(r => r.json()).then(w => fetch('./data/block_reuse.json?v=2').then(r => r.ok ? r.json() : { copies: [] }).catch(() => ({ copies: [] })).then(c => ({ ...d, warehouse: w.models, blockReuse: c.copies })))),
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json?v=2').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
-			fetch('./data/city_detail.json?v=19').then(r => r.ok ? r.json() : {}).catch(() => ({})),
+			fetch('./data/city_detail.json?v=22').then(r => r.ok ? r.json() : {}).catch(() => ({})),
 			fetch('./data/trees.bin?v=8').then(r => r.arrayBuffer())
 		])
 		let gbaHouses = null // decoded footprints, once built
