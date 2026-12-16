@@ -370,6 +370,7 @@
 		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=17'
 		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=4'
 		import { buildTraffic } from './src/traffic.mjs?v=4'
+		import { seaGlints, flameTowerLights } from './src/seaGlints.mjs?v=4'
 		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=2'
 		import { buildFountains } from './src/fountains.mjs?v=4'
 		import { buildMonuments } from './src/monuments.mjs?v=8'
@@ -579,8 +580,8 @@
 			renderer.toneMappingExposure = night ? 0.85 : 0.78
 			// water: deep teal at night, brighter by day; reflects the env map either way
 			if (typeof seaMat !== 'undefined') {
-				seaMat.color.setHSL(0.56, 0.6, night ? 0.08 : 0.11 + day * 0.05)
-				seaMat.envMapIntensity = night ? 0.55 : 0.35 + day * 0.15
+				seaMat.color.setHSL(0.56, 0.6, night ? 0.045 : 0.11 + day * 0.05)
+				seaMat.envMapIntensity = night ? 0.3 : 0.35 + day * 0.15
 				// with no sky to reflect at night the bay would vanish into the land: faint moonlit blue keeps the coastline
 				seaMat.emissive.setRGB(0.012, 0.035, 0.065).multiplyScalar(uNight.value)
 			}
@@ -975,6 +976,9 @@
 			envMapIntensity: 0.5, side: THREE.DoubleSide
 		})
 		detailSea(seaMat, uTime, uWave)
+		// night: lights mirrored in the water, broken into columns by the waves (seaGlints.mjs)
+		const glints = seaGlints(seaMat, uNight, { n: SMALL ? 16 : 48 })
+		glints.set([...flameTowerLights(flameTowers, proj, ground), ...(parkDetail ? parkDetail.lampSpots.filter(l => l[2]).map(([x, z]) => ({ x, y: ground(x, z) + 4.55, z, r: 0.5, c: [0.45, 0.36, 0.22] })) : [])])
 		const sea = new THREE.Mesh(ringGeo(waterDoc.sea), seaMat)
 		sea.position.y = -0.15
 		terrainMode(sea, 'off')
@@ -985,7 +989,10 @@
 		// material has the terrain switched off: shared, it held every lake at sea level, under the ground of an
 		// inland lake such as Xocəsən); drapeFine below splits their big triangles over the ground
 		let lakesMesh = null
-		const lakeGeos = (waterDoc.lakes || []).map(r => { try { return ringGeo(r) } catch (e) { return null } }).filter(Boolean)
+		// not the Caspian itself, which OSM also maps as a water area: drawn as a lake it covered the sea (and its
+		// night tint and reflections) with plain water
+		const isCaspian = r => { let a = 180, b = -180; for (const [lon] of r) { a = Math.min(a, lon); b = Math.max(b, lon) } return b - a > 1 }
+		const lakeGeos = (waterDoc.lakes || []).filter(r => !isCaspian(r)).map(r => { try { return ringGeo(r) } catch (e) { return null } }).filter(Boolean)
 		if (lakeGeos.length) {
 			const lakeMat = new THREE.MeshStandardMaterial({ color: 0x0b2c42, roughness: 0.42, metalness: 0.0, envMapIntensity: 0.5, side: THREE.DoubleSide })
 			detailSea(lakeMat, uTime, uWave)
@@ -1743,6 +1750,7 @@
 			if (castersChanged || speed > 1 || now - shadowAt > 250) { renderer.shadowMap.needsUpdate = true; shadowAt = now }
 			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
 			if (parkLamps) parkLamps.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
+			if (uNight.value > 0.01) glints.update(camera.position)
 			{ const f = camera.getWorldDirection(new THREE.Vector3()); traffic.update(dtSec, { cam: camera.position, sig: uSig.value, hour: virtual / 3600000 + 4, night: uNight.value, viewportHeight: renderer.domElement.height / renderer.getPixelRatio(), fwd: [f.x, f.z] }) }
 			if (interior.active) { interior.update(dtSec, cine.riding, proj); interior.render(renderer) }
 			else {
@@ -1767,7 +1775,7 @@
 			interior.resize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { traffic, interior, metroCars, monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { glints, traffic, interior, metroCars, monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>
