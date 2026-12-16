@@ -380,6 +380,7 @@
 		import { buildFunicular } from './src/funicular.mjs?v=2'
 		import { buildMartyrsLane } from './src/martyrsLane.mjs?v=1'
 		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=78'
+		import { buildBayilCastle, onBayilIsland } from './src/bayilCastle.mjs?v=3'
 		import { setModelDay } from './src/glb.mjs?v=4'
 		import { littleVenice, boulevardRail } from './src/boulevard.mjs?v=4'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=32'
@@ -987,12 +988,14 @@
 
 		// islands punch dark land back into the bay
 		const islandMat = new THREE.MeshStandardMaterial({ color: 0x0c1119, roughness: 1, side: THREE.DoubleSide })
-		const islGeos = (waterDoc.islands || []).map(r => { try { return ringGeo(r) } catch (e) { return null } }).filter(Boolean)
+		const islGeos = (waterDoc.islands || []).filter(r => !onBayilIsland(r)).map(r => { try { return ringGeo(r) } catch (e) { return null } }).filter(Boolean)
 		if (islGeos.length) {
 			const isl = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(islGeos, false), islandMat)
 			isl.position.y = 0.5
 			scene.add(isl)
 		}
+		// Bayil Castle's island: sand, its shoal and the fortress ruins (bayilCastle.mjs)
+		scene.add(buildBayilCastle(proj))
 
 		// oil tanks of the Black City and the refinery (traced on imagery: oilTanks.mjs); loaded on their own
 		let oilTanks = null
