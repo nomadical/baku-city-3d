@@ -94,7 +94,7 @@ export function parkedCarSpots(roadsDoc, proj, { centre, reach = 9000, full = 0.
 
 // One low-poly car per kind, along +z, 1 m units: paint (instance colour) on the body, dark glass and
 // tyres (150 vertices); lod: body, cabin and roof only (90)
-function carGeometry(kind, lod = false) {
+export function carGeometry(kind, lod = false) {
 	const L = [4.5, 4.0, 4.6][kind], W = [1.78, 1.74, 1.86][kind], H = [1.45, 1.48, 1.72][kind]
 	const pos = [], col = [], pnt = [], idx = []
 	const quad = (a, b, c, d, rgb, p) => {
@@ -135,7 +135,7 @@ function carGeometry(kind, lod = false) {
 	return g
 }
 
-function carMaterial() {
+export function carMaterial() {
 	const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.42, metalness: 0.25, envMapIntensity: 0.6 })
 	mat.onBeforeCompile = sh => {
 		sh.vertexShader = sh.vertexShader

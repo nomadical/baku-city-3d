@@ -368,7 +368,8 @@
 		import { buildOilTanks } from './src/oilTanks.mjs?v=5'
 		import { buildTerrainLod } from './src/terrainLod.mjs?v=2'
 		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=17'
-		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=3'
+		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=4'
+		import { buildTraffic } from './src/traffic.mjs?v=4'
 		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=2'
 		import { buildFountains } from './src/fountains.mjs?v=4'
 		import { buildMonuments } from './src/monuments.mjs?v=8'
@@ -944,6 +945,9 @@
 		scene.add(streetTrees.mesh)
 		// parked cars in the kerbside parking strips (phones: the inner city only)
 		const parkedCars = buildParkedCars(parkedCarSpots(roadsDoc, proj, { centre: CENTRE, reach: SMALL ? 3500 : 9000, elev }))
+		// moving traffic around the camera: cars and taxis in their lanes, stopping at the lights (traffic.mjs)
+		const traffic = buildTraffic(roadsDoc, proj, { elev, signalNodes: signals.nodes, ground, capacity: SMALL ? 700 : 2600, radius: SMALL ? 800 : 1400 })
+		scene.add(traffic.group)
 		scene.add(parkedCars.mesh)
 		// fountains from OSM (Fountains Square has its own, modelled from photos)
 		const fountains = buildFountains(await fetch('./data/fountains.json?v=5').then(r => r.ok ? r.json() : {}).catch(() => ({})), proj,
@@ -1739,6 +1743,7 @@
 			if (castersChanged || speed > 1 || now - shadowAt > 250) { renderer.shadowMap.needsUpdate = true; shadowAt = now }
 			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
 			if (parkLamps) parkLamps.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
+			{ const f = camera.getWorldDirection(new THREE.Vector3()); traffic.update(dtSec, { cam: camera.position, sig: uSig.value, hour: virtual / 3600000 + 4, night: uNight.value, viewportHeight: renderer.domElement.height / renderer.getPixelRatio(), fwd: [f.x, f.z] }) }
 			if (interior.active) { interior.update(dtSec, cine.riding, proj); interior.render(renderer) }
 			else {
 				composer.render()
@@ -1762,7 +1767,7 @@
 			interior.resize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { interior, metroCars, monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { traffic, interior, metroCars, monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>
