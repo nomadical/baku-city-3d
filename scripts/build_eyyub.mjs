@@ -1,7 +1,9 @@
 // The boulevard regular as one figure: the head-and-shoulders scan (cut at its base, glasses lenses dropped,
 // simplified) on a body grown from it: the jacket lofted down from the scan's bottom edge to the hips, tapered
 // arms and legs, hands and shoes. One primitive, one texture (the scan's, with colour swatches painted into
-// its unused corner for the body), a _PART attribute for the walk cycle (0 still, 1/2 legs, 3/4 arms).
+// its unused corner for the body), a _PART attribute for the walk cycle (0 still, 1/2 thighs, 3/4 upper
+// arms, 5/6 shins and shoes, 7/8 forearms and hands) and a _GAIN attribute that evens out the scan's baked
+// light (the back of the jacket and the shadowed side of the face lifted towards the lit side).
 // Output in the pedestrian figure's units (metres / 1.13, feet at 0, facing +z).
 // Needs @gltf-transform/{core,extensions,functions}, meshoptimizer, sharp and three resolvable from this file
 // (run a copy from a folder where they are installed). The source is the scan's GLB as Sketchfab serves it:
@@ -128,17 +130,17 @@ function add(geo, uvName, part) {
 	for (let i = 0; i < p.count; i++) oI.push(b0 + i)
 }
 // tapered tube along y from y0 (radius r0) to y1 (r1) at (x, z), closed with domes; depth scale dz
-function limb(x, z, y0, y1, r0, r1, dz = 1, seg = 10) {
+function limb(x, z, y0, y1, r0, r1, dz = 1, seg = 10, dx = 1) {
 	const pts = []
 	for (let i = 0; i <= 4; i++) { const a = Math.PI / 2 * (1 - i / 4); pts.push(new THREE.Vector2(r1 * Math.cos(a), y1 + r1 * Math.sin(a) * 0.6)) }
 	for (let i = 0; i <= 4; i++) { const a = -Math.PI / 2 * (i / 4); pts.push(new THREE.Vector2(r0 * Math.cos(a), y0 + r0 * Math.sin(a) * 0.6)) }
 	pts.reverse()
 	const g = new THREE.LatheGeometry(pts, seg)
-	g.scale(1, 1, dz).translate(x, 0, z)
+	g.scale(dx, 1, dz).translate(x, 0, z)
 	return g
 }
 // the jacket: rings scaled from the bottom edge towards the hips, then a cap
-const LEVELS = [[DY - 0.17, 0.74, 0.9], [1.36, 0.68, 0.86], [1.18, 0.64, 0.84], [1.02, 0.67, 0.88], [0.93, 0.66, 0.86]]
+const LEVELS = [[DY - 0.17, 0.74, 0.9], [1.36, 0.66, 0.86], [1.16, 0.6, 0.82], [1.0, 0.66, 0.88], [0.92, 0.7, 0.9]] // in at the waist, a little flare at the hem
 {
 	// the scan's edge (all its vertices) zipped to a 48-point ring by arc length; the loft goes on from that
 	const top = ring.map(i => [oP[i * 3], oP[i * 3 + 1], oP[i * 3 + 2]]), n0 = top.length
@@ -181,11 +183,39 @@ const LEVELS = [[DY - 0.17, 0.74, 0.9], [1.36, 0.68, 0.86], [1.18, 0.64, 0.84], 
 	const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UVS, 2))
 	add(g, null, 0) // its own texture coordinates
 }
+// knees at 0.53 m and elbows at 1.18 m (the walk cycle bends there: KNEE and ELBOW in pedestrians.mjs)
 for (const [s, leg, arm] of [[-1, 1, 3], [1, 2, 4]]) {
-	add(limb(0.105 * s, cz, 0.09, 1.0, 0.06, 0.088, 1.05), 'trousers', leg)
-	add(limb(0.105 * s, cz + 0.05, 0.035, 0.1, 0.055, 0.05, 2.2, 8).translate(0, 0, 0), 'shoes', leg)
-	add(limb(0.182 * s, cz - 0.01, 0.86, DY - 0.12, 0.042, 0.055, 1.1), 'jacket', arm)
-	add(limb(0.182 * s, cz, 0.74, 0.83, 0.034, 0.036, 1.3, 8), 'skin', arm)
+	add(limb(0.105 * s, cz, 0.5, 1.0, 0.07, 0.088, 1.05), 'trousers', leg)
+	add(limb(0.105 * s, cz, 0.1, 0.56, 0.066, 0.07, 1.05), 'trousers', leg + 4) // a little wider at the shoe
+	add(limb(0.105 * s, cz + 0.05, 0.035, 0.1, 0.055, 0.05, 2.2, 8), 'shoes', leg + 4)
+	add(limb(0.182 * s, cz - 0.01, 1.15, DY - 0.12, 0.046, 0.055, 1.1), 'jacket', arm)
+	add(limb(0.182 * s, cz - 0.01, 0.84, 1.21, 0.04, 0.047, 1.1), 'jacket', arm + 4)
+	add(limb(0.182 * s, cz, 0.72, 0.84, 0.03, 0.034, 1.45, 8, 0.65), 'skin', arm + 4) // a mitten, flat to the body
+	add(limb(0.182 * s - 0.004 * s, cz + 0.04, 0.765, 0.815, 0.012, 0.013, 1, 6), 'skin', arm + 4) // thumb
+}
+
+// ---- even out the scan's baked light: a brightness gain per vertex (1 on the swatches) ----
+const oG = new Float32Array(oP.length / 3).fill(1)
+{
+	const blur = (u, v) => { const s = [0, 0, 0]; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const q = px(T0, u + a / T0.w, v + b / T0.h); s[0] += q[0]; s[1] += q[1]; s[2] += q[2] } return s.map(x => x / 25) }
+	const isSwatch = (u, v) => u * TW >= 400 && v * TH < 120
+	const cls = [], L = []
+	for (let i = 0; i < oG.length; i++) {
+		const u = oU[i * 2], v = oU[i * 2 + 1]
+		if (isSwatch(u, v)) { cls.push(0); L.push(0); continue }
+		const [r, g, b] = blur(u, v), l = 0.3 * r + 0.59 * g + 0.11 * b, y = oP[i * 3 + 1]
+		const grey = Math.max(r, g, b) - Math.min(r, g, b) < 30
+		const jacket = grey && (y < DY - 0.25 ? l > 28 : y < DY - 0.12 && l > 60) // the back is much darker; up at the shoulders keep clear of the dark hair
+		const skin = y > DY - 0.24 && r > g && g > b && r - b > 30 && l > 50
+		cls.push(jacket ? 1 : skin ? 2 : 0); L.push(l)
+	}
+	const pct = (c, q) => { const a = L.filter((_, i) => cls[i] === c).sort((x, y) => x - y); return a[Math.floor(a.length * q)] }
+	const TJ = pct(1, 0.85), TS = pct(2, 0.7)
+	for (let i = 0; i < oG.length; i++) {
+		if (cls[i] === 1) oG[i] = Math.min(3.0, Math.max(1, TJ / L[i]))
+		else if (cls[i] === 2) oG[i] = Math.min(1.3, Math.max(1, Math.sqrt(TS / L[i])))
+	}
+	console.log('light: jacket to', TJ.toFixed(0), 'skin to', TS.toFixed(0), 'mean gain', (oG.reduce((a, b) => a + b, 0) / oG.length).toFixed(2))
 }
 
 // ---- to the figure's units, write ----
@@ -198,7 +228,7 @@ const mat = doc.createMaterial('eyyub').setBaseColorTexture(doc.createTexture('e
 const acc = (type, arr) => doc.createAccessor().setType(type).setArray(arr).setBuffer(buf)
 const prim = doc.createPrimitive().setMaterial(mat)
 	.setAttribute('POSITION', acc('VEC3', new Float32Array(oP))).setAttribute('NORMAL', acc('VEC3', new Float32Array(oN)))
-	.setAttribute('TEXCOORD_0', acc('VEC2', new Float32Array(oU))).setAttribute('_PART', acc('SCALAR', new Float32Array(oA)))
+	.setAttribute('TEXCOORD_0', acc('VEC2', new Float32Array(oU))).setAttribute('_PART', acc('SCALAR', new Float32Array(oA))).setAttribute('_GAIN', acc('SCALAR', oG))
 	.setIndices(acc('SCALAR', new Uint16Array(oI)))
 doc.createScene().addChild(doc.createNode('eyyub').setMesh(doc.createMesh('eyyub').addPrimitive(prim)))
 await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'high' }))

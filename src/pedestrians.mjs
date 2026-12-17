@@ -8,7 +8,7 @@
 // One regular keeps to the promenade by the sea at an easy pace, alone: Eyyub Yaqubov, 1.92 m, in a light
 // grey jacket over a navy shirt and dark trousers: Murad Nabiyev's head-and-shoulders scan (Sketchfab, see
 // the credits), simplified, with a body grown from it (data/models/eyyub.glb, scripts/build_eyyub.mjs),
-// ~4,500 triangles in all. Until it has loaded, or if it fails, he is a box figure like the rest.
+// ~5,400 triangles in all. Until it has loaded, or if it fails, he is a box figure like the rest.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { loadGLB, solidify } from './glb.mjs?v=6'
@@ -78,17 +78,24 @@ function material(map = null) {
 		sh.vertexShader = sh.vertexShader
 			.replace('#include <common>', `#include <common>
 attribute float part; attribute float slot; attribute vec4 aLow; attribute vec2 aWalk;
-// swing about the x axis through height py
+// swing about the x axis through height py (a positive angle takes what hangs below backwards)
 vec3 pedSwing(vec3 p, float a, float py) { float c = cos(a), s = sin(a); p.y -= py; return vec3(p.x, py + c * p.y - s * p.z, s * p.y + c * p.z); }
-float pedAngle() {
-	float sw = sin(aWalk.x) * aWalk.y;
-	return part < 0.5 ? 0.0 : part < 1.5 ? sw : part < 2.5 ? -sw : part < 3.5 ? -0.8 * sw : 0.8 * sw;
-}
-float pedPivot() { return part < 2.5 ? 0.88 : 1.39; }`)
+// the pose: legs from the hip, arms from the shoulder; shins (5/6) also bend at the knee, most while the leg
+// swings forward, and forearms (7/8) at the elbow, a little always and more as the arm comes forward.
+// k = 1 for positions, 0 for normals (rotation only).
+vec3 pedPose(vec3 p, float k) {
+	float sw = sin(aWalk.x) * aWalk.y, cw = cos(aWalk.x) * aWalk.y;
+	if (part < 0.5) return p;
+	if (part < 2.5) return pedSwing(p, part < 1.5 ? sw : -sw, 0.88 * k);
+	if (part < 4.5) return pedSwing(p, part < 3.5 ? -0.8 * sw : 0.8 * sw, 1.39 * k);
+	if (part < 6.5) { bool l = part < 5.5; return pedSwing(pedSwing(p, max(0.0, l ? -cw : cw) * 1.6, 0.47 * k), l ? sw : -sw, 0.88 * k); }
+	bool l = part < 7.5; float a = l ? -0.8 * sw : 0.8 * sw;
+	return pedSwing(pedSwing(p, -(0.2 + max(0.0, -a) * 0.8), 1.044 * k), a, 1.39 * k);
+}`)
 			.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-	objectNormal = pedSwing(objectNormal, pedAngle(), 0.0);`)
+	objectNormal = pedPose(objectNormal, 0.0);`)
 			.replace('#include <begin_vertex>', `#include <begin_vertex>
-	transformed = pedSwing(transformed, pedAngle(), pedPivot());
+	transformed = pedPose(transformed, 1.0);
 	transformed.y += 0.06 * aWalk.y * (abs(cos(aWalk.x)) - 0.6); // lowest with the legs apart`)
 		if (!map) sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `vColor = vec4(1.0);
 	vec3 skin = mix(vec3(0.93, 0.76, 0.62), vec3(0.55, 0.38, 0.27), aLow.w);
@@ -99,6 +106,14 @@ float pedPivot() { return part < 2.5 ? 0.88 : 1.39; }`)
 	vec3 top = vec3(0.8);
 #endif
 	vColor.rgb = slot < 0.5 ? skin : slot < 1.5 ? top : slot < 2.5 ? aLow.rgb : slot < 3.5 ? vec3(0.06) : slot < 4.5 ? hair : slot < 5.5 ? vec3(0.1, 0.085, 0.08) : slot < 6.5 ? vec3(0.018, 0.04, 0.12) : vec3(0.13, 0.11, 0.1);`)
+		// the regular's texture has the scan's light baked in: a per-vertex gain evens it out
+		if (map) {
+			sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float gain; varying float vGain;')
+				.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvGain = gain;')
+			sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGain;')
+				.replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb *= vGain;')
+				.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= vGain;')
+		}
 	}
 	mat.customProgramCacheKey = () => map ? 'pedestrian-textured' : 'pedestrian'
 	return mat
@@ -272,9 +287,10 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 			const f = new Float32Array(A.count * A.itemSize)
 			for (let i = 0; i < A.count; i++) for (let c = 0; c < A.itemSize; c++) f[i * A.itemSize + c] = A.getComponent(i, c)
 			if (name === '_part') for (let i = 0; i < f.length; i++) f[i] = Math.round(f[i])
-			g.setAttribute(name === '_part' ? 'part' : name, new THREE.BufferAttribute(f, A.itemSize))
+			g.setAttribute(name === '_part' ? 'part' : name === '_gain' ? 'gain' : name, new THREE.BufferAttribute(f, A.itemSize))
 		}
 		if (!g.attributes.part) return
+		if (!g.attributes.gain) g.setAttribute('gain', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(1), 1))
 		g.setIndex(src.geometry.index)
 		g.applyMatrix4(src.matrixWorld)
 		g.setAttribute('aLow', reg.userData.low); g.setAttribute('aWalk', reg.userData.walk)
