@@ -30,8 +30,10 @@ vec3 terrainN(vec2 p) {
 	return normalize(vec3(-hx, 2.0 * e, -hz));
 }
 `
-// vertex-only: logdepthbuf_pars_vertex is in every built-in vertex shader that projects
+// vertex-only: logdepthbuf_pars_vertex is in every built-in vertex shader that projects; shaders without it
+// (three's own PMREM ones in r187) skip the lift
 const GLSL_VERTEX = `
+#define TERRAIN_DY
 #ifdef TERRAIN_BASE
 attribute float aTBase;
 #endif
@@ -55,7 +57,9 @@ const PROJECT = `vec4 mvPosition = vec4( transformed, 1.0 );
 	mvPosition = instanceMatrix * mvPosition;
 #endif
 mvPosition = modelMatrix * mvPosition;
+#ifdef TERRAIN_DY
 mvPosition.y += terrainDy( mvPosition.xyz );
+#endif
 mvPosition = viewMatrix * mvPosition;
 gl_Position = projectionMatrix * mvPosition;`
 // draped surfaces facing up take the ground's normal, so slopes catch the sun
@@ -98,7 +102,7 @@ export function installTerrain(t) {
 	C.common += GLSL_COMMON
 	C.logdepthbuf_pars_vertex += GLSL_VERTEX
 	C.project_vertex = PROJECT
-	C.worldpos_vertex = C.worldpos_vertex.replace('worldPosition = modelMatrix * worldPosition;', 'worldPosition = modelMatrix * worldPosition;\n\tworldPosition.y += terrainDy( worldPosition.xyz );')
+	C.worldpos_vertex = C.worldpos_vertex.replace('worldPosition = modelMatrix * worldPosition;', 'worldPosition = modelMatrix * worldPosition;\n#ifdef TERRAIN_DY\n\tworldPosition.y += terrainDy( worldPosition.xyz );\n#endif')
 	C.defaultnormal_vertex += NORMAL
 	for (const lib of Object.values(THREE.ShaderLib)) Object.assign(lib.uniforms, t.uniforms)
 }

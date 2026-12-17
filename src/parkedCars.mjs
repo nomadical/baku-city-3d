@@ -141,9 +141,9 @@ export function carMaterial() {
 		sh.vertexShader = sh.vertexShader
 			.replace('#include <common>', '#include <common>\nattribute float paint;')
 			// the instance colour paints the body only; glass, tyres and lamps keep their own colour
-			.replace('#include <color_vertex>', `vColor = color.rgb;
+			.replace('#include <color_vertex>', `vColor = vec4(color.rgb, 1.0);
 #ifdef USE_INSTANCING_COLOR
-	vColor *= mix(vec3(1.0), instanceColor.rgb, paint);
+	vColor.rgb *= mix(vec3(1.0), instanceColor.rgb, paint);
 #endif`)
 	}
 	mat.customProgramCacheKey = () => 'parked-car'

@@ -5,7 +5,7 @@
 // Everything goes into two merged meshes (metal, stone) standing on the ground at each monument's point.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { terrainMode } from './terrain.mjs?v=6'
+import { terrainMode } from './terrain.mjs?v=7'
 import { loadGLB, solidify } from './glb.mjs?v=6'
 
 const STONE = { grey: 0x75716c, red: 0x8c5a4c, pink: 0xb08a7c, black: 0x2c2c2f, white: 0xe6e2da, lime: 0xd6c9a8, dark: 0x55524e, sand: 0xc4ac84, pave: 0x8d887f }

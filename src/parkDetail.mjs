@@ -7,7 +7,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import earcut from 'https://esm.sh/earcut@2.2.4'
-import { terrainMode } from './terrain.mjs?v=6'
+import { terrainMode } from './terrain.mjs?v=7'
 
 const TILE = 500, CELL = 20
 const LAMP_GAP = 26, BENCH_GAP = 13, PATH_HW = 1.2

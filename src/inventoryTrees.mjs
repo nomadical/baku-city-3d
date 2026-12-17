@@ -167,7 +167,7 @@ export function buildInventoryTrees(doc, proj, ground, { fit = null, lodDist = 1
 	// the info card only reaches trees near enough to tell apart
 	const C = 50, REACH = 250, cells = new Map(), key = (i, j) => i + ',' + j
 	for (const t of drawn) { const k = key(Math.floor(t.x / C), Math.floor(t.z / C)); let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(t) }
-	const a = new THREE.Vector3(), b = new THREE.Vector3()
+	const a = new THREE.Vector3(), b = new THREE.Vector3(), w = new THREE.Vector3()
 	function at(camera, rect, cx, cy) {
 		let best = null, depth = Infinity
 		const p = camera.position, n = Math.ceil(REACH / C), ci = Math.floor(p.x / C), cj = Math.floor(p.z / C)
@@ -175,8 +175,10 @@ export function buildInventoryTrees(doc, proj, ground, { fit = null, lodDist = 1
 			if (t.hidden) continue
 			const g = ground(t.x, t.z), dist = Math.hypot(t.x - p.x, g + t.h / 2 - p.y, t.z - p.z)
 			if (dist > REACH || dist >= depth) continue
-			a.set(t.x, g, t.z).project(camera); b.set(t.x, g + t.h, t.z).project(camera)
-			if (a.z > 1 || b.z > 1) continue
+			a.set(t.x, g, t.z); b.set(t.x, g + t.h, t.z)
+			// behind the camera, tested in view space (NDC z means another thing with a reversed depth buffer)
+			if (w.copy(a).applyMatrix4(camera.matrixWorldInverse).z >= 0 || w.copy(b).applyMatrix4(camera.matrixWorldInverse).z >= 0) continue
+			a.project(camera); b.project(camera)
 			const y0 = (1 - a.y) / 2 * rect.height + rect.top, y1 = (1 - b.y) / 2 * rect.height + rect.top, x = (a.x + b.x + 2) / 4 * rect.width + rect.left
 			const half = Math.max(t.r * rect.height / (2 * dist * Math.tan(camera.fov * Math.PI / 360)), 5)
 			if (Math.abs(cx - x) < half && cy > Math.min(y0, y1) - 3 && cy < Math.max(y0, y1) + 3) { best = t; depth = dist }

@@ -342,15 +342,15 @@
 
 	<script type="importmap">
 	{ "imports": {
-		"three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-		"three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+		"three": "https://unpkg.com/three@0.187.0/build/three.module.js",
+		"three/addons/": "https://unpkg.com/three@0.187.0/examples/jsm/"
 	} }
 	</script>
 
 	<script type="module">
 		import * as THREE from 'three'
 		import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-		import { Sky } from 'three/addons/objects/Sky.js'
+		import { Sky } from './src/sky160.mjs?v=2'
 		import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
 		import { buildNetwork, busesAt, attachSignals, attachLanes } from './src/busSim.mjs?v=15'
@@ -366,19 +366,19 @@
 		import { createNav } from './src/nav.mjs?v=1'
 		import { buildGreen, buildTrees, decodeTrees, canopyTest, treeLodGeometry } from './src/groundLayers.mjs?v=8'
 		import { tileMesh, adoptTiles, tileInstances, distanceLod } from './src/tiles.mjs?v=8'
-		import { batchTiles, batching } from './src/batch.mjs?v=2'
+		import { batchTiles, batching } from './src/batch.mjs?v=3'
 		const BATCH = !new URLSearchParams(location.search).has('nobatch') // ?nobatch: one draw per tile, for comparison
 		import { makePalette } from './src/palette.mjs?v=6'
 		import { buildRailPlatforms } from './src/railPlatforms.mjs?v=1'
 		import { buildOilTanks } from './src/oilTanks.mjs?v=5'
 		import { buildTerrainLod } from './src/terrainLod.mjs?v=2'
 		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=17'
-		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=4'
+		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=5'
 		import { buildTraffic } from './src/traffic.mjs?v=5'
 		import { installProfiler } from './src/profiler.mjs?v=4'
 		import { seaGlints, flameTowerLights } from './src/seaGlints.mjs?v=5'
 		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=3'
-		import { buildInventoryTrees, treeCard } from './src/inventoryTrees.mjs?v=4'
+		import { buildInventoryTrees, treeCard } from './src/inventoryTrees.mjs?v=5'
 		import { buildFountains } from './src/fountains.mjs?v=4'
 		import { buildMonuments } from './src/monuments.mjs?v=9'
 		import { buildParkDetail } from './src/parkDetail.mjs?v=4'
@@ -395,7 +395,7 @@
 		import { littleVenice, boulevardRail } from './src/boulevard.mjs?v=4'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=34'
 		import { createWeather } from './src/weather.mjs?v=2'
-		import { createTrails } from './src/trails.mjs?v=6'
+		import { createTrails } from './src/trails.mjs?v=7'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, NOISE } from './src/surfaceDetail.mjs?v=20'
 		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=23'
 		import { buildTunnelPortals } from './src/tunnels.mjs?v=3'
@@ -405,7 +405,7 @@
 		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots, sovietType, SOV_WW } from './src/buildingGeo.mjs?v=11'
 		import { standOn } from './src/stand.mjs?v=1'
 		import { buildBalconies } from './src/balconies.mjs?v=2'
-		import { loadTerrain, installTerrain, terrainMode, baseOf, FootprintIndex, baseFromFootprints, baseConstant, drapeFine, liftBounds } from './src/terrain.mjs?v=6'
+		import { loadTerrain, installTerrain, terrainMode, baseOf, FootprintIndex, baseFromFootprints, baseConstant, drapeFine, liftBounds } from './src/terrain.mjs?v=7'
 		import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 		import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 		import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
@@ -482,7 +482,10 @@
 		camera.position.set(-1700, 620, 1150)
 
 		// no canvas MSAA: the scene is drawn into the composer's render targets, the canvas only gets the final quad
-		const renderer = new THREE.WebGLRenderer({ antialias: false, logarithmicDepthBuffer: true })
+		// depth from 1 m to 160 km: a reversed depth buffer where the browser has EXT_clip_control (keeps the GPU's
+		// early depth test), else the logarithmic one (written per pixel, which turns that test off)
+		const REVERSED_Z = !/[?&]logz\b/.test(location.search) && !!document.createElement('canvas').getContext('webgl2')?.getExtension('EXT_clip_control') // ?logz: the logarithmic one, to compare
+		const renderer = new THREE.WebGLRenderer({ antialias: false, reversedDepthBuffer: REVERSED_Z, logarithmicDepthBuffer: !REVERSED_Z })
 		prof.attach(renderer)
 		renderer.setSize(innerWidth, innerHeight)
 		// phones and tablets: fewer pixels and a smaller shadow map (a DPR-3 screen at full resolution is 9x the fill)
@@ -492,7 +495,7 @@
 		renderer.toneMappingExposure = 0.9
 		renderer.shadowMap.enabled = true
 		setModelRenderer(renderer) // downloaded models upload their texture arrays as they are built (glb.mjs)
-		renderer.shadowMap.type = THREE.PCFSoftShadowMap
+		renderer.shadowMap.type = THREE.PCFShadowMap // PCFSoft is gone since r180; PCF is soft-filtered now
 		// the sun's shadow map is redrawn only when the casters change, the shadow camera moves (it follows the
 		// view in steps: followShadow) or a few times a second (sun, boats), not every frame (~10M vertices)
 		renderer.shadowMap.autoUpdate = false
@@ -508,6 +511,15 @@
 		const baseDpr = renderer.getPixelRatio()
 		const dpr = adaptiveResolution(renderer, composer, { max: baseDpr, min: Math.max(0.75, baseDpr / 2) })
 		const labelRenderer = new CSS2DRenderer()
+		// the labels' camera: the view's, with an ordinary projection. With a reversed depth buffer the view camera's
+		// puts points behind it inside CSS2DRenderer's -1..1 depth test, so labels behind it showed, mirrored, in the sky
+		const labelCam = new THREE.PerspectiveCamera()
+		const labelCamera = () => {
+			labelCam.fov = camera.fov; labelCam.aspect = camera.aspect; labelCam.near = camera.near; labelCam.far = camera.far; labelCam.zoom = camera.zoom
+			labelCam.position.copy(camera.position); labelCam.quaternion.copy(camera.quaternion)
+			labelCam.updateProjectionMatrix(); labelCam.updateMatrixWorld()
+			return labelCam
+		}
 		labelRenderer.setSize(innerWidth, innerHeight)
 		Object.assign(labelRenderer.domElement.style, { position: 'absolute', inset: '0', pointerEvents: 'none' })
 		document.getElementById('app').appendChild(labelRenderer.domElement)
@@ -530,6 +542,10 @@
 		const pmrem = new THREE.PMREMGenerator(renderer)
 		pmrem.compileEquirectangularShader()
 		let envRT = null
+		// three r180+ filters the sky's environment map with GGX importance sampling, which keeps much more of its light on
+		// rough surfaces than r160's blur did: at full strength it filled the shadows and washed the city out. 0.35
+		// matches the r160 picture (mean pixel difference 4-5 of 255 over street, lane and overview views)
+		scene.environmentIntensity = 0.35
 		function refreshEnv() {
 			if (envRT) envRT.dispose()
 			envRT = null
@@ -1394,7 +1410,7 @@
 		scene.add(marker)
 		let fleet = { bus: [], metro: [], rail: [] }
 		const VEH_Y = { bus: 3, metro: 6, rail: 5 }
-		const pv = new THREE.Vector3()
+		const pv = new THREE.Vector3(), pw = new THREE.Vector3()
 		// nearest vehicle to a screen point, within a finger-sized radius
 		function pick(cx, cy, radius = 18) {
 			const r = renderer.domElement.getBoundingClientRect()
@@ -1402,8 +1418,9 @@
 			for (const kind of ['metro', 'rail', 'bus']) for (const v of fleet[kind]) {
 				if (v.under) continue // a bus in a tunnel
 				const [x, z] = proj(v.lon, v.lat)
-				pv.set(x, VEH_Y[kind] + ground(x, z), z).project(camera)
-				if (pv.z > 1) continue // behind the camera
+				pv.set(x, VEH_Y[kind] + ground(x, z), z)
+				if (pw.copy(pv).applyMatrix4(camera.matrixWorldInverse).z >= 0) continue // behind the camera (in view space: NDC z means another thing with a reversed depth buffer)
+				pv.project(camera)
 				const d = Math.hypot((pv.x + 1) / 2 * r.width + r.left - cx, (1 - pv.y) / 2 * r.height + r.top - cy)
 				if (d < bd) { bd = d; best = { kind, id: v.id } }
 			}
@@ -1852,7 +1869,7 @@
 			else {
 				prof.renderBegin(); composer.render(); prof.renderEnd(); dpr.end()
 				// station labels are fixed: lay them out again only when the view changed
-				if (labelsStale()) labelRenderer.render(scene, camera)
+				if (labelsStale()) labelRenderer.render(scene, labelCamera())
 				prof.mark('labels')
 			}
 			elClock.textContent = date.toLocaleTimeString('en-GB', { timeZone: 'Asia/Baku' })

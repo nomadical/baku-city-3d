@@ -103,7 +103,7 @@ function merge(list) {
 	const n = tiles.length, ranges = { counts: new Int32Array(n), offsets: new Int32Array(n), n: 0 }
 	function pick(renderer, camera, shadow) {
 		hook(renderer)
-		_frustum.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+		_frustum.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth)
 		let r = -1, end = -1
 		for (const t of tiles) {
 			if (!batching.all && (!t.mesh.visible || (shadow && !t.mesh.castShadow) || !_frustum.intersectsSphere(t.sphere))) continue

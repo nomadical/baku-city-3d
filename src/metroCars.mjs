@@ -4,7 +4,7 @@
 import * as THREE from 'three'
 import { loadGLB } from './glb.mjs?v=6'
 import { pointAt } from './metroSim.mjs?v=6'
-import { terrainMode } from './terrain.mjs?v=6'
+import { terrainMode } from './terrain.mjs?v=7'
 
 const CAR_LEN = 15.2 // m per car as drawn: a uniform scale of the stubby model (real 81-717: 19.2 x 2.7 x 3.65 m) that keeps it ~3.1 m wide
 const NEAR = 750 // m from the camera: trains closer than this get cars

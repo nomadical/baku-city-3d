@@ -4,7 +4,7 @@
 import { isFlameTower, flameTips, flameShowOnModel } from './nightLayers.mjs?v=12'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { terrainMode } from './terrain.mjs?v=6'
+import { terrainMode } from './terrain.mjs?v=7'
 import { bahramovStadium, ganjlikMall } from './stadiumMall.mjs?v=6'
 import { flamePodium, podiumTop } from './flamePodium.mjs?v=1'
 import { denizMall } from './denizMall.mjs?v=2'

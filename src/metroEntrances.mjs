@@ -4,7 +4,7 @@
 // Pavilion doors: a red M on the wall over the door (not on a downloaded station model, which has its own signs). Every entrance has an M totem, its sign box lit at night.
 import * as THREE from 'three'
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
-import { terrainMode } from './terrain.mjs?v=6'
+import { terrainMode } from './terrain.mjs?v=7'
 
 const FLIGHT = 6, HALF_W = 1.2, PARAPET = 0.95, CANOPY_Y = 2.9
 

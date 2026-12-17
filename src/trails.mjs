@@ -101,7 +101,7 @@ export function createTrails(proj, maxQuads = 60000) {
 			q = 0
 			view = !!camera
 			if (view) {
-				frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+				frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth)
 				cx = camera.position.x; cy = camera.position.y; cz = camera.position.z
 			}
 		},
