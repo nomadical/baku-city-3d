@@ -98,6 +98,7 @@ for (const v of result.results) {
 	const o = old?.results.find(x => x.view === v.view)
 	console.log(`\n${v.view}`)
 	console.log(`  fps ${f(v.fps)}${delta(v.fps, o?.fps)}   cpu frame ${f(v.cpuFrameMs)} ms (p95 ${f(v.cpuFrameP95)})   render cpu ${f(v.renderCpuMs)} ms   gpu ${f(v.gpuMs)} ms`)
+	if (v.sections) console.log('  cpu ms: ' + Object.entries(v.sections).filter(([k]) => k !== 'render').slice(0, 9).map(([k, x]) => `${k} ${x.toFixed(2)}${o?.sections?.[k] != null ? ` (${o.sections[k].toFixed(2)})` : ''}`).join(' · '))
 	console.log(`  draws ${v.calls}${delta(v.calls, o?.calls)} + shadow ${v.shCalls}${delta(v.shCalls, o?.shCalls)}   tris ${k(v.tris)}${delta(v.tris, o?.tris)} + shadow ${k(v.shTris)}${delta(v.shTris, o?.shTris)}`)
 	console.log(`  heap ${v.heapMB} MB${delta(v.heapMB, o?.heapMB)}   programs ${v.programs}   geometries ${v.geometries}   textures ${v.textures}`)
 	for (const r of v.systems.slice(0, 5)) console.log(`    ${String(r.calls).padStart(6)} draws ${String(r.shCalls).padStart(6)} shadow ${k(r.tris).padStart(7)} tris   ${r.label}`)

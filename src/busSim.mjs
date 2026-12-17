@@ -749,9 +749,42 @@ function distanceOnTimelineAt(s, elapsed, c) {
 	return ds[i - 1] + (ds[i] - ds[i - 1]) * f
 }
 
+// the segment i of a lane (D: distance at each point) holding distance d, the first i >= 1 with D[i] >= d
+// (else the last), as laneAt's search finds it: walked from a nearby segment, searched when far
+function laneSeg(D, d, i) {
+	const last = D.length - 1
+	i = Math.min(Math.max(i | 0, 1), last)
+	let steps = 0
+	while (i < last && D[i] < d && steps++ < 12) i++
+	while (i > 1 && D[i - 1] >= d && steps++ < 12) i--
+	if ((i < last && D[i] < d) || (i > 1 && D[i - 1] >= d)) {
+		let lo = 1, hi = last
+		while (lo < hi) { const mid = (lo + hi) >> 1; if (D[mid] < d) lo = mid + 1; else hi = mid }
+		i = lo
+	}
+	return i
+}
+
 // positionAlong into the trip's bus, starting from last frame's segment
 function placeAlong(dir, frac, c) {
-	const target = Math.min(1, Math.max(0, frac)) * dir.total, { cum, pts } = dir, last = cum.length - 1
+	const target = Math.min(1, Math.max(0, frac)) * dir.total
+	if (dir.lane) {
+		// laneAt and laneBearing, without their searches and arrays: the bus and its axles' points are a
+		// segment or two from where they were last frame; the heading over 6 m is the flat-map one
+		const D = dir.laneD || dir.cum, P = dir.lane, tot = dir.total, bus = c.bus
+		const i = c.lseg = laneSeg(D, target, c.lseg)
+		let t = (target - D[i - 1]) / (D[i] - D[i - 1] || 1)
+		bus.lon = P[i - 1][0] + (P[i][0] - P[i - 1][0]) * t; bus.lat = P[i - 1][1] + (P[i][1] - P[i - 1][1]) * t
+		const da = Math.max(target - AXLE_HALF, 0), db = Math.min(target + AXLE_HALF, tot)
+		const ia = laneSeg(D, da, i), ib = laneSeg(D, db, i)
+		t = (da - D[ia - 1]) / (D[ia] - D[ia - 1] || 1)
+		const ax = P[ia - 1][0] + (P[ia][0] - P[ia - 1][0]) * t, ay = P[ia - 1][1] + (P[ia][1] - P[ia - 1][1]) * t
+		t = (db - D[ib - 1]) / (D[ib] - D[ib - 1] || 1)
+		const bx = P[ib - 1][0] + (P[ib][0] - P[ib - 1][0]) * t, by = P[ib - 1][1] + (P[ib][1] - P[ib - 1][1]) * t
+		bus.bearing = (Math.atan2((bx - ax) * Math.cos(ay * DEG), by - ay) / DEG + 360) % 360
+		return bus
+	}
+	const { cum, pts } = dir, last = cum.length - 1
 	let i = Math.min(Math.max(c.seg, 1), last)
 	// the binary search's segment: first i >= 1 with cum[i] >= target
 	if (!(cum[i] >= target && (i === 1 || cum[i - 1] < target))) {
@@ -766,11 +799,6 @@ function placeAlong(dir, frac, c) {
 	}
 	c.seg = i
 	const bus = c.bus
-	if (dir.lane) {
-		const [lon, lat] = laneAt(dir, target)
-		bus.lon = lon; bus.lat = lat; bus.bearing = laneBearing(dir, target)
-		return bus
-	}
 	const t = (target - cum[i - 1]) / (cum[i] - cum[i - 1] || 1), a = pts[i - 1], b = pts[i]
 	bus.lon = a[0] + (b[0] - a[0]) * t; bus.lat = a[1] + (b[1] - a[1]) * t; bus.bearing = segBearing(dir, i)
 	return bus

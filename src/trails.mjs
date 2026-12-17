@@ -31,6 +31,11 @@ export function createTrails(proj, maxQuads = 60000) {
 
 	let q = 0
 	const parsed = new Map() // colour strings and numbers, parsed once
+	// the view of the frame (begin(camera)): trails wholly off screen are skipped, and far ones drawn with
+	// fewer, longer quads (a vertex every STEP x distance metres at least: about 8 px on a 900 px screen)
+	const frustum = new THREE.Frustum(), pv = new THREE.Matrix4(), sphere = new THREE.Sphere()
+	let view = false, cx = 0, cy = 0, cz = 0
+	const STEP = 0.008
 	// one quad per polyline segment from the vehicle back `length` metres, alpha (= brightness,
 	// additive) falling from `head` at the vehicle to 0 at the tail
 	// lift(path, d): optional height of the path at distance d (bridges)
@@ -50,8 +55,22 @@ export function createTrails(proj, maxQuads = 60000) {
 		let s = cum[lo + 1] - cum[lo] || 1, t = Math.min(Math.max((d1 - cum[lo]) / s, 0), 1)
 		let hx = P[lo][0] + (P[lo + 1][0] - P[lo][0]) * t, hz = P[lo][1] + (P[lo + 1][1] - P[lo][1]) * t, dHead = d1
 		let yH = lift ? y + lift(path, dHead) : y
+		let minStep = 0
+		if (view) {
+			sphere.center.set(hx, yH, hz); sphere.radius = d1 - d0 + 20
+			if (!frustum.intersectsSphere(sphere)) return
+			minStep = Math.hypot(hx - cx, yH - cy, hz - cz) * STEP
+		}
 		for (let i = lo; i >= 0 && q < maxQuads; i--) {
 			const dTail = Math.max(cum[i], d0)
+			if (dHead - dTail < minStep && dTail > d0 && i > 0) {
+				// far: the quad runs on to the last vertex at least minStep back (or to the tail), found by search
+				const to = Math.max(dHead - minStep, d0)
+				let a = 0, b = i
+				while (b - a > 1) { const m = (a + b) >> 1; if (cum[m] <= to) a = m; else b = m }
+				i = a + 1
+				continue
+			}
 			let tx, tz
 			if (dTail === cum[i]) { tx = P[i][0]; tz = P[i][1] }
 			else { s = cum[i + 1] - cum[i] || 1; t = Math.min(Math.max((dTail - cum[i]) / s, 0), 1); tx = P[i][0] + (P[i + 1][0] - P[i][0]) * t; tz = P[i][1] + (P[i + 1][1] - P[i][1]) * t }
@@ -77,7 +96,15 @@ export function createTrails(proj, maxQuads = 60000) {
 
 	return {
 		mesh,
-		begin() { q = 0 },
+		// camera: the view the trails are for (none: every trail, at full detail)
+		begin(camera) {
+			q = 0
+			view = !!camera
+			if (view) {
+				frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+				cx = camera.position.x; cy = camera.position.y; cz = camera.position.z
+			}
+		},
 		add,
 		end() {
 			g.setDrawRange(0, q * 6)

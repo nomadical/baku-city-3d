@@ -23,6 +23,7 @@ export function installProfiler(scene) {
 	const frames = [] // [frame ms, render ms] of the last 240 frames
 	let gpu = null, gpuMs = [] // EXT_disjoint_timer_query_webgl2 where the browser has it
 	let renderStart = 0, frameStart = 0, query = null, pending = [], shadowFrame = false
+	let markAt = 0, secNow = new Map(); const secs = new Map() // per-frame CPU time of the loop's sections (mark), last 240 frames each
 
 	function systemOf(o) {
 		let label = cache.get(o)
@@ -62,6 +63,7 @@ export function installProfiler(scene) {
 
 	const prof = {
 		get on() { return on },
+		labelOf: o => prof.name(labelOf.get(o) || ''), // the source line that added a top-level object
 		attach(r) {
 			renderer = r; wrap(r)
 			const gl = r.getContext()
@@ -73,14 +75,24 @@ export function installProfiler(scene) {
 		// per frame, from the render loop: frameBegin at the top of tick, renderBegin/renderEnd round composer.render
 		frameBegin() {
 			if (!on) return
-			frameStart = performance.now()
+			// the last frame's sections, marks after the render included (labels)
+			if (secNow.size) for (const [k, v] of secNow) { let a = secs.get(k); if (!a) secs.set(k, a = []); a.push(v); if (a.length > 240) a.shift() }
+			frameStart = markAt = performance.now()
+			secNow = new Map()
 			// the shadow map is redrawn only every so often: its counts stay until the next shadow pass
 			for (const s of sys.values()) s.calls = s.tris = 0
 			tot.calls = tot.tris = 0
 			shadowFrame = false
 		},
+		// the time since the last mark (or the frame's start) goes to section `name`
+		mark(name) {
+			if (!on) return
+			const t = performance.now()
+			secNow.set(name, (secNow.get(name) || 0) + t - markAt); markAt = t
+		},
 		renderBegin() {
 			if (!on) return
+			prof.mark('(before render)')
 			renderStart = performance.now()
 			if (gpu && !query) { query = gpu.gl.createQuery(); gpu.gl.beginQuery(gpu.ext.TIME_ELAPSED_EXT, query) }
 		},
@@ -94,6 +106,7 @@ export function installProfiler(scene) {
 				if (!gl.getParameter(gpu.ext.GPU_DISJOINT_EXT)) { gpuMs.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6); if (gpuMs.length > 240) gpuMs.shift() }
 				gl.deleteQuery(q); return false
 			})
+			secNow.set('render', t - renderStart); markAt = performance.now()
 			frames.push([t - frameStart, t - renderStart, performance.now()])
 			if (frames.length > 240) frames.shift()
 			if (panel && t - drawnAt > 500) { draw(); drawnAt = t }
@@ -120,6 +133,7 @@ export function installProfiler(scene) {
 				programs: info.programs.length, geometries: info.memory.geometries, textures: info.memory.textures,
 				heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : null,
 				pixelRatio: renderer.getPixelRatio(), size: [innerWidth, innerHeight],
+				sections: Object.fromEntries([...secs].map(([k, a]) => { const b = a.slice(-Math.max(1, f.length)); return [k, +(b.reduce((s, x) => s + x, 0) / b.length).toFixed(2)] }).sort((x, y) => y[1] - x[1])),
 			}
 		},
 		// a label "index.html:957" read as the source line that added it: "scene.add(traffic.group)"
@@ -152,6 +166,7 @@ export function installProfiler(scene) {
 			`fps ${f(st.fps)}   frame ${f(st.cpuFrameMs)} ms (p95 ${f(st.cpuFrameP95)})   render cpu ${f(st.renderCpuMs)}   gpu ${f(st.gpuMs)}`,
 			`draws ${sn.calls}   tris ${k(sn.tris)}   last shadow pass: draws ${sn.shCalls}, tris ${k(sn.shTris)}`,
 			`programs ${st.programs}   geometries ${st.geometries}   textures ${st.textures}   heap ${st.heapMB ?? '–'} MB   dpr ${st.pixelRatio}`,
+			'cpu by section (ms): ' + Object.entries(st.sections).slice(0, 8).map(([k, v]) => `${k} ${v.toFixed(1)}`).join('  '),
 			'',
 			'draws  shadow   tris     shadow   system',
 		]

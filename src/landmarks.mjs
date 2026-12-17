@@ -1090,6 +1090,18 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 		if (!o.isMesh || !names.includes(o.material.name)) return
 		Object.assign(o.material, { metalness: 0.45, roughness: 0.15, envMapIntensity: 0.55 })
 	})
+	// a loaded model is static from here on: drop the empty nodes its file brought along (thousands of them,
+	// once its meshes are joined) and stop three.js recomputing its matrices every frame
+	const settle = m => {
+		const prune = o => {
+			for (const c of [...o.children]) prune(c)
+			if (o !== m && !o.children.length && !o.isMesh && !o.isLine && !o.isPoints && !o.isLight && !o.isCamera && !o.isBone) o.removeFromParent()
+		}
+		prune(m)
+		m.updateMatrixWorld(true)
+		m.traverse(o => { o.matrixAutoUpdate = false })
+		m.matrixWorldAutoUpdate = false
+	}
 	let whBusy = 0
 	const NO_ATLAS = /[?&]noatlas\b/.test(location.search) // for comparing: the models merged by material only
 	const whPump = cam => {
@@ -1098,7 +1110,7 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 			for (let i = 0; i < whQueue.length; i++) { const q = whQueue[i], d = (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2; if (d < bd) { bd = d; best = i } }
 			const { w, holder } = whQueue.splice(best, 1)[0]
 			whBusy++
-			loadGLB(new URL(`../${w.file}?v=4`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); if (w.name === 'flame_towers') flameModel(m); if (FLOODLIT.has(w.name)) floodlit(m, uNight); if (w.win) litWindows(m, uNight, w.win); if (w.glass) glassy(m, w.glass); mergeByMaterial(m); terrainMode(holder, 'off'); const done = () => { terrainMode(holder, 'off'); copyBlocks(w, m) }; if (w.name === 'flame_towers' || NO_ATLAS) done(); else atlasModel(m).then(done, e => { console.warn('atlas', w.name, e); done() }) } }).finally(() => whBusy--)
+			loadGLB(new URL(`../${w.file}?v=4`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); if (w.name === 'flame_towers') flameModel(m); if (FLOODLIT.has(w.name)) floodlit(m, uNight); if (w.win) litWindows(m, uNight, w.win); if (w.glass) glassy(m, w.glass); mergeByMaterial(m); terrainMode(holder, 'off'); const done = () => { terrainMode(holder, 'off'); copyBlocks(w, m); settle(m) }; if (w.name === 'flame_towers' || NO_ATLAS) done(); else atlasModel(m).then(done, e => { console.warn('atlas', w.name, e); done() }) } }).finally(() => whBusy--)
 		}
 	}
 	if (doc.flamePodium && ground) group.add(flamePodium(doc.flamePodium, proj, uNight, ground))
