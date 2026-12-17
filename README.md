@@ -128,4 +128,4 @@ Code: MIT. Data: ODbL; data derived from GlobalBuildingAtlas (building heights i
 
 ---
 
-Made by [Alex Zeynalov](https://nomadic.al/). More about this project: [nomadic.al/projects/baku-city-3d](https://nomadic.al/projects/baku-city-3d/).
+Made by [Alex Zeynalov](https://nomadic.al/). More about this project: [nomadic.al/projects/metabaku](https://nomadic.al/projects/metabaku/).
