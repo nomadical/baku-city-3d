@@ -5,10 +5,13 @@
 // nearly empty before dawn). The whole boulevard is simulated (a few thousand walkers, cheap); only those
 // within NEAR of the camera are drawn. The walk cycle (legs and arms swinging, a little bob) is in the
 // vertex shader; the figures are a few boxes each, two builds (trousers, dress) and children scaled down.
-// One regular keeps to the promenade by the sea at an easy pace, alone: a tall man (1.92 m) in a dark suit,
-// pale shirt and dark tie, bald on top with a dark fringe, a short beard and glasses.
+// One regular keeps to the promenade by the sea at an easy pace, alone: Eyyub Yaqubov, 1.92 m, in a light
+// grey jacket over a navy shirt and dark trousers: Murad Nabiyev's head-and-shoulders scan (Sketchfab, see
+// the credits), simplified, with a body grown from it (data/models/eyyub.glb, scripts/build_eyyub.mjs),
+// ~4,500 triangles in all. Until it has loaded, or if it fails, he is a box figure like the rest.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { loadGLB, solidify } from './glb.mjs?v=6'
 
 const NEAR = 320, CALM = 140 // drawn within NEAR m; walkers only come and go further away than CALM
 const PEAK = 7 // people per 100 m of path at the busiest hour
@@ -46,7 +49,7 @@ function box(w, h, d, x, y, z, part, slot, taper = 1) {
 	g.setAttribute('slot', new THREE.Float32BufferAttribute(new Float32Array(n).fill(slot), 1))
 	return g
 }
-// kind: 0 trousers, 1 dress, 2 the man in the suit
+// kind: 0 trousers, 1 dress, 2 the regular's stand-in (jacket over an open shirt) until his own mesh loads
 function figure(kind) {
 	const dress = kind === 1, suit = kind === 2
 	const P = []
@@ -62,20 +65,15 @@ function figure(kind) {
 	else P.push(box(0.32, 0.1, 0.19, 0, 0.84, 0, 0, 2), box(0.33, 0.48, 0.2, 0, 0.94, 0, 0, 1, 1.15))
 	P.push(box(0.1, 0.07, 0.1, 0, 1.42, 0, 0, 0)) // neck
 	P.push(box(0.17, 0.21, 0.2, 0, 1.48, 0.01, 0, 0)) // head
-	if (suit) {
-		// bald on top: the fringe round the back and sides, the beard along the jaw, moustache, glasses
-		P.push(box(0.176, 0.09, 0.016, 0, 1.51, -0.094, 0, 7), box(0.012, 0.08, 0.09, -0.088, 1.52, -0.045, 0, 7), box(0.012, 0.08, 0.09, 0.088, 1.52, -0.045, 0, 7))
-		P.push(box(0.18, 0.045, 0.03, 0, 1.47, 0.1, 0, 7), box(0.03, 0.05, 0.1, -0.08, 1.48, 0.05, 0, 7), box(0.03, 0.05, 0.1, 0.08, 1.48, 0.05, 0, 7), box(0.08, 0.018, 0.015, 0, 1.53, 0.116, 0, 7))
-		P.push(box(0.17, 0.014, 0.01, 0, 1.59, 0.116, 0, 3))
-		// the open jacket over shirt and tie
-		P.push(box(0.1, 0.22, 0.012, 0, 1.19, 0.108, 0, 6), box(0.035, 0.2, 0.012, 0, 1.2, 0.116, 0, 3))
-	} else P.push(box(0.19, 0.07, 0.22, 0, 1.65, 0, 0, 4)) // hair
+	if (suit) P.push(box(0.12, 0.24, 0.012, 0, 1.18, 0.108, 0, 6), box(0.19, 0.03, 0.22, 0, 1.68, 0, 0, 4)) // open jacket over the shirt; little hair
+	else P.push(box(0.19, 0.07, 0.22, 0, 1.65, 0, 0, 4)) // hair
 	if (dress) P.push(box(0.19, 0.26, 0.06, 0, 1.4, -0.09, 0, 4)) // long hair down the back
 	return mergeGeometries(P)
 }
 
-function material() {
-	const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 })
+// map: a textured figure (the regular's own; its colours from the texture), else the box figures' colour slots
+function material(map = null) {
+	const mat = new THREE.MeshStandardMaterial(map ? { map, roughness: 0.8, metalness: 0 } : { vertexColors: true, roughness: 0.85, metalness: 0 })
 	mat.onBeforeCompile = sh => {
 		sh.vertexShader = sh.vertexShader
 			.replace('#include <common>', `#include <common>
@@ -92,7 +90,7 @@ float pedPivot() { return part < 2.5 ? 0.88 : 1.39; }`)
 			.replace('#include <begin_vertex>', `#include <begin_vertex>
 	transformed = pedSwing(transformed, pedAngle(), pedPivot());
 	transformed.y += 0.06 * aWalk.y * (abs(cos(aWalk.x)) - 0.6); // lowest with the legs apart`)
-			.replace('#include <color_vertex>', `vColor = vec4(1.0);
+		if (!map) sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `vColor = vec4(1.0);
 	vec3 skin = mix(vec3(0.93, 0.76, 0.62), vec3(0.55, 0.38, 0.27), aLow.w);
 	vec3 hair = mix(vec3(0.04, 0.03, 0.025), vec3(0.32, 0.2, 0.11), fract(aLow.w * 7.0) * fract(aLow.w * 3.0));
 #ifdef USE_INSTANCING_COLOR
@@ -100,9 +98,9 @@ float pedPivot() { return part < 2.5 ? 0.88 : 1.39; }`)
 #else
 	vec3 top = vec3(0.8);
 #endif
-	vColor.rgb = slot < 0.5 ? skin : slot < 1.5 ? top : slot < 2.5 ? aLow.rgb : slot < 3.5 ? vec3(0.06) : slot < 4.5 ? hair : slot < 5.5 ? vec3(0.1, 0.085, 0.08) : slot < 6.5 ? vec3(0.8, 0.77, 0.86) : vec3(0.13, 0.11, 0.1);`)
+	vColor.rgb = slot < 0.5 ? skin : slot < 1.5 ? top : slot < 2.5 ? aLow.rgb : slot < 3.5 ? vec3(0.06) : slot < 4.5 ? hair : slot < 5.5 ? vec3(0.1, 0.085, 0.08) : slot < 6.5 ? vec3(0.018, 0.04, 0.12) : vec3(0.13, 0.11, 0.1);`)
 	}
-	mat.customProgramCacheKey = () => 'pedestrian'
+	mat.customProgramCacheKey = () => map ? 'pedestrian-textured' : 'pedestrian'
 	return mat
 }
 
@@ -187,7 +185,7 @@ function buildNetwork({ paths, parks, rail = [], sea = null, proj }) {
 	return { nodes, adj, edges, live, length: edges.reduce((a, E, i) => a + (live[i] ? E.L : 0), 0) }
 }
 
-export function buildPedestrians({ paths, parks, rail, sea, proj, small = false, seed = 7 }) {
+export function buildPedestrians({ paths, parks, rail, sea, proj, small = false, seed = 7, regularUrl = null }) {
 	const net = buildNetwork({ paths, parks, rail, sea, proj })
 	const { nodes, adj, edges, live } = net
 	const group = new THREE.Group()
@@ -230,7 +228,7 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 		const e = pickR(promIdx)
 		walkers.push({
 			e, dir: rnd() < 0.5 ? 0 : 1, s: rnd() * edges[e].L, v: 0.95, v0: 0.95, vt: 0.95, n: 1, special: true,
-			members: [{ kind: 2, scale: 1.13, top: 0x23262c, low: 0x23262c, tone: 0.3, x: 0, z: 0, h: 0, ph: 0, placed: false }],
+			members: [{ kind: 2, scale: 1.13, top: 0xc8c8c2, low: 0x2a2d33, tone: 0.3, x: 0, z: 0, h: 0, ph: 0, placed: false }],
 			off: 0.9, wait: 0, nextStop: 40 + rnd() * 120, r: -1, on: false,
 		})
 		nPeople++
@@ -254,6 +252,37 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 		m.userData = { low, walk }
 		group.add(m)
 		return m
+	})
+
+	// the regular in full (regularUrl): his own mesh sharing his instance (matrix, colour, gait); the box
+	// figure stands in until it has loaded. In the figure's units already, with a part attribute for the gait.
+	const reg = meshes[2]
+	const own = new THREE.InstancedMesh(new THREE.BufferGeometry(), mat, 1)
+	own.instanceMatrix = reg.instanceMatrix; own.instanceColor = reg.instanceColor
+	own.count = 0; own.visible = false; own.frustumCulled = false; own.castShadow = true; own.receiveShadow = true
+	group.add(own)
+	if (regularUrl) loadGLB(regularUrl).then(root => {
+		let src = null
+		root?.updateMatrixWorld(true)
+		root?.traverse(o => { if (o.isMesh && !src) src = o })
+		if (!src) return
+		// to plain floats: meshopt leaves attributes quantised (normalised integers)
+		const g = new THREE.BufferGeometry()
+		for (const [name, A] of Object.entries(src.geometry.attributes)) {
+			const f = new Float32Array(A.count * A.itemSize)
+			for (let i = 0; i < A.count; i++) for (let c = 0; c < A.itemSize; c++) f[i * A.itemSize + c] = A.getComponent(i, c)
+			if (name === '_part') for (let i = 0; i < f.length; i++) f[i] = Math.round(f[i])
+			g.setAttribute(name === '_part' ? 'part' : name, new THREE.BufferAttribute(f, A.itemSize))
+		}
+		if (!g.attributes.part) return
+		g.setIndex(src.geometry.index)
+		g.applyMatrix4(src.matrixWorld)
+		g.setAttribute('aLow', reg.userData.low); g.setAttribute('aWalk', reg.userData.walk)
+		own.geometry.dispose()
+		own.geometry = g
+		own.material = material(src.material.map)
+		solidify(own) // the daytime lift of the other downloaded models (the scan's texture has its own shading)
+		own.visible = true; reg.visible = false
 	})
 
 	const turn = w => {
@@ -331,6 +360,7 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 			m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true
 			m.userData.low.needsUpdate = true; m.userData.walk.needsUpdate = true
 		})
+		own.count = n[2]
 		drawn = n[0] + n[1] + n[2]
 		return drawn
 	}
