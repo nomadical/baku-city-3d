@@ -39,6 +39,7 @@ export function installProfiler(scene) {
 		const idx = geometry.index, pos = geometry.attributes.position
 		if (!pos) return 0
 		let start = geometry.drawRange.start, count = Math.min(idx ? idx.count : pos.count, geometry.drawRange.count)
+		if (object.userData.drawnIndices !== undefined) count = object.userData.drawnIndices // a tile batch (batch.mjs): only its visible tiles' ranges
 		if (group) { const s = Math.max(start, group.start), e = Math.min(start + count, group.start + group.count); count = Math.max(0, e - s) }
 		const inst = object.isInstancedMesh ? object.count : geometry.isInstancedBufferGeometry ? Math.min(geometry.instanceCount, geometry._maxInstanceCount ?? Infinity) : 1
 		const per = object.isMesh ? count / 3 : object.isLineSegments ? count / 2 : object.isLine ? count - 1 : count

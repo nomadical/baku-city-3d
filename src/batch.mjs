@@ -112,6 +112,8 @@ function merge(list) {
 			end = t.start + t.count
 		}
 		ranges.n = r + 1
+		let drawn = 0; for (let k = 0; k < ranges.n; k++) drawn += ranges.counts[k]
+		b.userData.drawnIndices = drawn // what this draw really covers, for the profiler (its index buffer is all the tiles)
 		geo.drawRange.count = ranges.n ? Infinity : 0
 		armed = ranges.n ? ranges : null
 	}

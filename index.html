@@ -366,7 +366,7 @@
 		import { createNav } from './src/nav.mjs?v=1'
 		import { buildGreen, buildTrees, decodeTrees, canopyTest, treeLodGeometry } from './src/groundLayers.mjs?v=8'
 		import { tileMesh, adoptTiles, tileInstances, distanceLod } from './src/tiles.mjs?v=8'
-		import { batchTiles, batching } from './src/batch.mjs?v=1'
+		import { batchTiles, batching } from './src/batch.mjs?v=2'
 		const BATCH = !new URLSearchParams(location.search).has('nobatch') // ?nobatch: one draw per tile, for comparison
 		import { makePalette } from './src/palette.mjs?v=6'
 		import { buildRailPlatforms } from './src/railPlatforms.mjs?v=1'
@@ -375,7 +375,7 @@
 		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=17'
 		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=4'
 		import { buildTraffic } from './src/traffic.mjs?v=5'
-		import { installProfiler } from './src/profiler.mjs?v=2'
+		import { installProfiler } from './src/profiler.mjs?v=3'
 		import { seaGlints, flameTowerLights } from './src/seaGlints.mjs?v=5'
 		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=3'
 		import { buildInventoryTrees, treeCard } from './src/inventoryTrees.mjs?v=4'
