@@ -4,8 +4,8 @@
 // over (dense groves where one peak stands for several trees) seeds extra crowns. A crown's radius comes
 // from the canopy area it owns, its height from the tallest pixel. Crowns standing in an OSM or GBA
 // building are dropped (canopy overhanging a roof); OSM tree nodes and rows (data/green.json) are added
-// where no crown stands within 3 m. Only drawn when
-// data/tree_inventory.json (the agac.az register, build_tree_inventory.mjs) is absent.
+// where no crown stands within 3 m. With data/tree_inventory.json
+// (the agac.az register, build_tree_inventory.mjs) only those in the woods are drawn (build_forest_trees.mjs).
 // Output: data/trees.bin = 'TRE1', u32 n, f32 x0, f32 z0, then n x (u16 x, u16 z) in 0.5 m steps from
 // (x0, z0) in scene metres, n x u8 height (0.25 m), n x u8 crown radius (0.1 m).
 // CHM tiles (zoom-9 quadkeys, ~40 MB each) are cached in raw/chm/.

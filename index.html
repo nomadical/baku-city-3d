@@ -617,8 +617,9 @@
 			fetch('./data/rail.json').then(r => r.json()),
 			fetch('./data/piers.json?v=2').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
 			fetch('./data/city_detail.json?v=23').then(r => r.ok ? r.json() : {}).catch(() => ({})),
-			// the city's tree register (inventoryTrees.mjs) replaces all other trees; without it, the canopy map's
-			...(inv => [inv.then(d => d ? null : fetch('./data/trees.bin?v=8').then(r => r.arrayBuffer())), inv])(fetch('./data/tree_inventory.json?v=2').then(r => r.ok ? r.json() : null).catch(() => null))
+			// the city's tree register (inventoryTrees.mjs), plus the canopy map's trees in the woods it skips
+			// (scripts/build_forest_trees.mjs); without it, all the canopy map's
+			...(inv => [inv.then(d => d ? fetch('./data/forest_trees.bin?v=1').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null) : fetch('./data/trees.bin?v=8').then(r => r.arrayBuffer())), inv])(fetch('./data/tree_inventory.json?v=2').then(r => r.ok ? r.json() : null).catch(() => null))
 		])
 		let gbaHouses = null // decoded footprints, once built
 		let gbaLod = null; const GBA_FAR = 3500 // houses: roofs standing in for them beyond this (m, + half the camera height)
@@ -940,7 +941,7 @@
 		// real trees: crowns from the Meta / WRI canopy height map and OSM's mapped trees (scripts/build_trees.mjs)
 		// crowns moved off the carriageways and trimmed at the walls (src/treeFit.mjs)
 		const inventory = inventoryDoc && buildInventoryTrees(inventoryDoc, proj, ground, { fit: t => fitTrees(t, roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj), proj, hwOf) })
-		const treeDoc = inventory ? { n: 0, x: [], z: [], h: [], r: [] } : decodeTrees(treesBuf), treeFit = fitTrees(treeDoc, roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj), proj, hwOf), isTree = canopyTest(treeDoc)
+		const treeDoc = treesBuf ? decodeTrees(treesBuf) : { n: 0, x: [], z: [], h: [], r: [] }, treeFit = fitTrees(treeDoc, roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj), proj, hwOf), isTree = canopyTest(treeDoc)
 		// tree rows along the avenues (phones: trunk and primary roads only), only where the canopy map
 		// has trees: they stand in for the crowns along the kerb, in a tidy row
 		const rowSpots = inventory ? [] : streetTreeSpots(roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj),
@@ -949,7 +950,7 @@
 		// every other crown, but on phones only the larger ones
 		const trees = buildTrees(treeDoc, i => !treeFit.drop[i] && !nearMonument(treeDoc.x[i], treeDoc.z[i]) && !onPitch(treeDoc.x[i], treeDoc.z[i], treeDoc.r[i]) && !rowAt(treeDoc.x[i], treeDoc.z[i]) && (!SMALL || treeDoc.h[i] >= 12 || treeDoc.r[i] >= 5)), treeLod = treeLodGeometry()
 		// in 500 m tiles: octahedra beyond ~1.2 km, none beyond ~3.5 km (under a pixel; the parks' green stays), shadows within 1.5 km
-		const parkTrees = inventory ? inventory : tileInstances(trees.mesh, { lodGeometry: treeLod, lodDist: 1200, far: 3500, shadowDist: 1500 })
+		const parkTrees = tileInstances(trees.mesh, { lodGeometry: treeLod, lodDist: 1200, far: 3500, shadowDist: 1500 })
 		const streetTrees = buildStreetTrees(rowSpots, trees.mesh.geometry, trees.mesh.material, treeLod)
 		scene.add(streetTrees.mesh)
 		// parked cars in the kerbside parking strips (phones: the inner city only)
@@ -963,6 +964,7 @@
 			{ exclude: (detailDoc.sights || []).filter(s => s.style === 'fountains').map(s => s.ring) })
 		scene.add(fountains.group)
 		scene.add(parkTrees.group)
+		if (inventory) scene.add(inventory.group)
 
 		// --- water: Caspian + Baku Bay + salt lakes, from OSM coastline ---
 		// triangulate a lon/lat ring into a flat horizontal mesh (earcut: robust on the concave bay)
@@ -1529,7 +1531,7 @@
 			for (const o of [buildingMesh, green.mesh, streets.group, streetSurf.group, streetsFar && streetsFar.group, groundLod && groundLod.group]) if (o) o.traverse(m => { if (m.isMesh && m.userData.tile !== undefined) tiles.push(m) })
 			batchTiles(tiles)
 		}
-		freeze(balconies.group, streetTrees.mesh, parkedCars.mesh, parkTrees.group, groundLod && groundLod.group, streetSurf.group, streetsFar && streetsFar.group, buildingMesh, green.mesh)
+		freeze(balconies.group, streetTrees.mesh, parkedCars.mesh, parkTrees.group, inventory && inventory.group, groundLod && groundLod.group, streetSurf.group, streetsFar && streetsFar.group, buildingMesh, green.mesh)
 		warmUp()
 		document.getElementById('loading').remove()
 		document.getElementById('hud').hidden = false
@@ -1579,8 +1581,9 @@
 				freeze(gbaMesh, gbaFar)
 				walk.resetColliders()
 				streetTrees.hideInHouses(gbaHouses)
-				treeFit.houses = fitTreesToHouses(parkTrees.tiles, gbaHouses, inventory ? 1 : undefined)
+				treeFit.houses = fitTreesToHouses(parkTrees.tiles, gbaHouses)
 				parkTrees.refresh()
+				if (inventory) { inventory.fitted.houses = fitTreesToHouses(inventory.tiles, gbaHouses, 1); inventory.refresh() }
 			})
 		}, 300))
 
@@ -1761,7 +1764,7 @@
 			fountains.update(uNight.value); monuments.update(uNight.value)
 			if (oilTanks) oilTanks.userData.night(uNight.value)
 			if (groundLod) groundLod.update(camera.position)
-			const castersChanged = balconies.update(camera.position) | streetTrees.update(camera.position) | parkedCars.update(camera.position) | (parkDetail ? parkDetail.update(camera.position, uNight.value) : false) | parkTrees.update(camera.position) | (gbaLod ? gbaLod.update(camera.position) : false)
+			const castersChanged = balconies.update(camera.position) | streetTrees.update(camera.position) | parkedCars.update(camera.position) | (parkDetail ? parkDetail.update(camera.position, uNight.value) : false) | parkTrees.update(camera.position) | (inventory ? inventory.update(camera.position) : false) | (gbaLod ? gbaLod.update(camera.position) : false)
 			if (castersChanged || speed > 1 || now - shadowAt > 250) { renderer.shadowMap.needsUpdate = true; shadowAt = now }
 			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
 			if (parkLamps) parkLamps.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
