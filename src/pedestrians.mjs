@@ -1,0 +1,345 @@
+// People strolling on the Seaside Boulevard: the OSM footpaths inside the paved parks (green k 3) and the
+// promenade along the sea balustrade, joined where a path ends near it. Walkers go alone or in twos and
+// threes side by side, keep to the right of the path, mostly carry straight on at junctions, now and then
+// stop for a while. How many are out follows the hour (the boulevard is fullest on summer-style evenings,
+// nearly empty before dawn). The whole boulevard is simulated (a few thousand walkers, cheap); only those
+// within NEAR of the camera are drawn. The walk cycle (legs and arms swinging, a little bob) is in the
+// vertex shader; the figures are a few boxes each, two builds (trousers, dress) and children scaled down.
+// One regular keeps to the promenade by the sea at an easy pace, alone: a tall man (1.92 m) in a dark suit,
+// pale shirt and dark tie, bald on top with a dark fringe, a short beard and glasses.
+import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+
+const NEAR = 320, CALM = 140 // drawn within NEAR m; walkers only come and go further away than CALM
+const PEAK = 7 // people per 100 m of path at the busiest hour
+const STRIDE = 1.45 // m per gait cycle (two steps)
+const PROM_IN = 3.5 // the promenade: this far inland of the balustrade
+// share of the busiest hour's walkers out, by hour (Baku time)
+const DAY = [0.4, 0.25, 0.14, 0.07, 0.05, 0.06, 0.12, 0.2, 0.24, 0.27, 0.3, 0.34, 0.38, 0.4, 0.4, 0.42, 0.5, 0.62, 0.78, 0.92, 1.0, 1.0, 0.85, 0.6]
+const TOPS = [0xf2f2ee, 0x1b1d22, 0x2c3e66, 0x8a1c1c, 0x5d6d7e, 0xc9b79c, 0x3f6b4a, 0xd4883a, 0x7c3f7a, 0x9fb8d0, 0xe0c341, 0x40464f]
+const LOWS = [0x1f2a44, 0x23262b, 0x3b4252, 0x6b5b45, 0x2e3a59, 0xb8b0a0, 0x15171a]
+const DRESS = [0x8a1c1c, 0x1b1d22, 0x2c3e66, 0xc9b79c, 0x7c3f7a, 0x3f6b4a, 0xe6e1d6, 0xb34d6b]
+
+function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
+const mod = (a, n) => ((a % n) + n) % n
+const inRing = (x, z, P) => {
+	let c = false
+	for (let i = 0, j = P.length - 1; i < P.length; j = i++)
+		if ((P[i][1] > z) !== (P[j][1] > z) && x < (P[j][0] - P[i][0]) * (z - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c
+	return c
+}
+
+// ---------- the figure (1 m units, feet at the origin, facing +z) ----------
+// part: 0 still, 1/2 left/right leg (hip pivot), 3/4 left/right arm (shoulder pivot)
+// slot: 0 skin, 1 top (instance colour), 2 trousers or dress (aLow), 3 shoes, 4 hair, 5 tights, 6 shirt,
+// 7 fringe and beard
+function box(w, h, d, x, y, z, part, slot, taper = 1) {
+	const g = new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z)
+	if (taper !== 1) { // the top face scaled by taper (a torso wider at the shoulders, a flared dress)
+		const p = g.attributes.position
+		for (let i = 0; i < p.count; i++) if (p.getY(i) > y + h / 2) { p.setX(i, x + (p.getX(i) - x) * taper); p.setZ(i, z + (p.getZ(i) - z) * Math.sqrt(taper)) }
+		g.computeVertexNormals()
+	}
+	g.deleteAttribute('uv')
+	const n = g.attributes.position.count
+	g.setAttribute('part', new THREE.Float32BufferAttribute(new Float32Array(n).fill(part), 1))
+	g.setAttribute('slot', new THREE.Float32BufferAttribute(new Float32Array(n).fill(slot), 1))
+	return g
+}
+// kind: 0 trousers, 1 dress, 2 the man in the suit
+function figure(kind) {
+	const dress = kind === 1, suit = kind === 2
+	const P = []
+	for (const [s, part] of [[-1, 1], [1, 2]]) {
+		P.push(box(0.13, 0.8, 0.15, 0.09 * s, 0.07, 0, part, dress ? 5 : 2))
+		P.push(box(0.13, 0.07, 0.24, 0.09 * s, 0, 0.04, part, 3))
+	}
+	for (const [s, part] of [[-1, 3], [1, 4]]) {
+		P.push(box(0.09, 0.5, 0.1, 0.25 * s, 0.9, 0, part, 1))
+		P.push(box(0.08, 0.1, 0.09, 0.25 * s, 0.8, 0, part, 0))
+	}
+	if (dress) P.push(box(0.44, 0.55, 0.3, 0, 0.42, 0, 0, 2, 0.72), box(0.34, 0.45, 0.2, 0, 0.97, 0, 0, 1, 1.12))
+	else P.push(box(0.32, 0.1, 0.19, 0, 0.84, 0, 0, 2), box(0.33, 0.48, 0.2, 0, 0.94, 0, 0, 1, 1.15))
+	P.push(box(0.1, 0.07, 0.1, 0, 1.42, 0, 0, 0)) // neck
+	P.push(box(0.17, 0.21, 0.2, 0, 1.48, 0.01, 0, 0)) // head
+	if (suit) {
+		// bald on top: the fringe round the back and sides, the beard along the jaw, moustache, glasses
+		P.push(box(0.176, 0.09, 0.016, 0, 1.51, -0.094, 0, 7), box(0.012, 0.08, 0.09, -0.088, 1.52, -0.045, 0, 7), box(0.012, 0.08, 0.09, 0.088, 1.52, -0.045, 0, 7))
+		P.push(box(0.18, 0.045, 0.03, 0, 1.47, 0.1, 0, 7), box(0.03, 0.05, 0.1, -0.08, 1.48, 0.05, 0, 7), box(0.03, 0.05, 0.1, 0.08, 1.48, 0.05, 0, 7), box(0.08, 0.018, 0.015, 0, 1.53, 0.116, 0, 7))
+		P.push(box(0.17, 0.014, 0.01, 0, 1.59, 0.116, 0, 3))
+		// the open jacket over shirt and tie
+		P.push(box(0.1, 0.22, 0.012, 0, 1.19, 0.108, 0, 6), box(0.035, 0.2, 0.012, 0, 1.2, 0.116, 0, 3))
+	} else P.push(box(0.19, 0.07, 0.22, 0, 1.65, 0, 0, 4)) // hair
+	if (dress) P.push(box(0.19, 0.26, 0.06, 0, 1.4, -0.09, 0, 4)) // long hair down the back
+	return mergeGeometries(P)
+}
+
+function material() {
+	const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 })
+	mat.onBeforeCompile = sh => {
+		sh.vertexShader = sh.vertexShader
+			.replace('#include <common>', `#include <common>
+attribute float part; attribute float slot; attribute vec4 aLow; attribute vec2 aWalk;
+// swing about the x axis through height py
+vec3 pedSwing(vec3 p, float a, float py) { float c = cos(a), s = sin(a); p.y -= py; return vec3(p.x, py + c * p.y - s * p.z, s * p.y + c * p.z); }
+float pedAngle() {
+	float sw = sin(aWalk.x) * aWalk.y;
+	return part < 0.5 ? 0.0 : part < 1.5 ? sw : part < 2.5 ? -sw : part < 3.5 ? -0.8 * sw : 0.8 * sw;
+}
+float pedPivot() { return part < 2.5 ? 0.88 : 1.39; }`)
+			.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+	objectNormal = pedSwing(objectNormal, pedAngle(), 0.0);`)
+			.replace('#include <begin_vertex>', `#include <begin_vertex>
+	transformed = pedSwing(transformed, pedAngle(), pedPivot());
+	transformed.y += 0.06 * aWalk.y * (abs(cos(aWalk.x)) - 0.6); // lowest with the legs apart`)
+			.replace('#include <color_vertex>', `vColor = vec4(1.0);
+	vec3 skin = mix(vec3(0.93, 0.76, 0.62), vec3(0.55, 0.38, 0.27), aLow.w);
+	vec3 hair = mix(vec3(0.04, 0.03, 0.025), vec3(0.32, 0.2, 0.11), fract(aLow.w * 7.0) * fract(aLow.w * 3.0));
+#ifdef USE_INSTANCING_COLOR
+	vec3 top = instanceColor.rgb;
+#else
+	vec3 top = vec3(0.8);
+#endif
+	vColor.rgb = slot < 0.5 ? skin : slot < 1.5 ? top : slot < 2.5 ? aLow.rgb : slot < 3.5 ? vec3(0.06) : slot < 4.5 ? hair : slot < 5.5 ? vec3(0.1, 0.085, 0.08) : slot < 6.5 ? vec3(0.8, 0.77, 0.86) : vec3(0.13, 0.11, 0.1);`)
+	}
+	mat.customProgramCacheKey = () => 'pedestrian'
+	return mat
+}
+
+// ---------- the network ----------
+// paths: roadsDoc.paths ({p: [[lon, lat]...], b: bridge}); parks: green parks; rail: the balustrade lines
+// ([[lon, lat]...]); sea: the sea ring ([[lon, lat]...])
+function buildNetwork({ paths, parks, rail = [], sea = null, proj }) {
+	const nodes = [], key = new Map(), adj = [], edges = []
+	const node = (x, z, k) => {
+		let i = k != null ? key.get(k) : undefined
+		if (i === undefined) { i = nodes.length; nodes.push([x, z]); adj.push([]); if (k != null) key.set(k, i) }
+		return i
+	}
+	const edge = (a, b, prom = false) => {
+		if (a === b) return
+		const [ax, az] = nodes[a], [bx, bz] = nodes[b], L = Math.hypot(bx - ax, bz - az)
+		if (L < 0.05) return
+		const e = edges.length
+		edges.push({ a, b, L, dx: (bx - ax) / L, dz: (bz - az) / L, prom })
+		adj[a].push(e); adj[b].push(e)
+	}
+	// the boulevard: paved parks that reach the balustrade (or all paved parks, if there is no balustrade)
+	const railP = rail.map(l => l.map(([lon, lat]) => proj(lon, lat)))
+	const nearRail = (x, z, d) => railP.some(l => l.some(([px, pz]) => Math.abs(px - x) < d && Math.abs(pz - z) < d))
+	const rings = parks.filter(p => p.k === 3).map(p => p.r.map(([lon, lat]) => proj(lon, lat)))
+		.filter(R => !railP.length || R.some(([x, z]) => nearRail(x, z, 250)))
+	const boxes = rings.map(R => R.reduce((b, [x, z]) => [Math.min(b[0], x), Math.min(b[1], z), Math.max(b[2], x), Math.max(b[3], z)], [Infinity, Infinity, -Infinity, -Infinity]))
+	const inside = (x, z) => rings.some((R, i) => { const b = boxes[i]; return x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && inRing(x, z, R) })
+	for (const p of paths) {
+		if (p.b || p.p.length < 2) continue
+		const Q = p.p.map(([lon, lat]) => proj(lon, lat))
+		for (let i = 1; i < Q.length; i++) {
+			const mx = (Q[i][0] + Q[i - 1][0]) / 2, mz = (Q[i][1] + Q[i - 1][1]) / 2
+			if (!inside(mx, mz) && !nearRail(mx, mz, 30)) continue
+			edge(node(...Q[i - 1], p.p[i - 1].join()), node(...Q[i], p.p[i].join()))
+		}
+	}
+	// the promenade: each balustrade line moved inland (the side away from the sea), resampled every 10 m
+	const seaP = sea ? sea.map(([lon, lat]) => proj(lon, lat)) : null
+	const prom = []
+	for (const L of railP) {
+		if (L.length < 2) continue
+		const S = [L[0]]
+		for (let i = 1; i < L.length; i++) {
+			const [ax, az] = L[i - 1], [bx, bz] = L[i], k = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 10))
+			for (let j = 1; j <= k; j++) S.push([ax + (bx - ax) * j / k, az + (bz - az) * j / k])
+		}
+		if (S.length < 2) continue
+		const m = Math.floor(S.length / 2), a = S[Math.max(0, m - 1)], b = S[Math.min(S.length - 1, m + 1)]
+		const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l
+		const side = seaP && inRing(S[m][0] + nx * 15, S[m][1] + nz * 15, seaP) ? -1 : 1
+		let prev = -1
+		for (let i = 0; i < S.length; i++) {
+			const p = S[Math.max(0, i - 1)], q = S[Math.min(S.length - 1, i + 1)], ll = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1
+			const n = node(S[i][0] - (q[1] - p[1]) / ll * PROM_IN * side, S[i][1] + (q[0] - p[0]) / ll * PROM_IN * side)
+			prom.push(n)
+			if (prev >= 0) edge(prev, n, true)
+			prev = n
+		}
+	}
+	// paths that end near the promenade lead onto it
+	if (prom.length) for (let i = 0; i < nodes.length; i++) {
+		if (adj[i].length !== 1 || prom.includes(i)) continue
+		const [x, z] = nodes[i]
+		let best = -1, bd = 15
+		for (const j of prom) { const d = Math.hypot(nodes[j][0] - x, nodes[j][1] - z); if (d < bd) { bd = d; best = j } }
+		if (best >= 0) edge(i, best)
+	}
+	// drop scraps: components under 40 m of path
+	const comp = new Int32Array(nodes.length).fill(-1), compLen = []
+	for (let s = 0; s < nodes.length; s++) {
+		if (comp[s] >= 0 || !adj[s].length) continue
+		const c = compLen.length, st = [s]; let len = 0
+		comp[s] = c
+		while (st.length) {
+			const i = st.pop()
+			for (const e of adj[i]) { const E = edges[e], o = E.a === i ? E.b : E.a; if (E.a === i) len += E.L; if (comp[o] < 0) { comp[o] = c; st.push(o) } }
+		}
+		compLen.push(len)
+	}
+	const live = edges.map(E => compLen[comp[E.a]] >= 40)
+	return { nodes, adj, edges, live, length: edges.reduce((a, E, i) => a + (live[i] ? E.L : 0), 0) }
+}
+
+export function buildPedestrians({ paths, parks, rail, sea, proj, small = false, seed = 7 }) {
+	const net = buildNetwork({ paths, parks, rail, sea, proj })
+	const { nodes, adj, edges, live } = net
+	const group = new THREE.Group()
+	group.name = 'pedestrians'
+	const rnd = mulberry(seed)
+	const pickR = a => a[Math.floor(rnd() * a.length)]
+
+	// walkers: groups of 1-3 sharing a route; spread over the paths by length
+	const people = Math.round(net.length / 100 * PEAK * (small ? 0.45 : 1))
+	const cum = [], liveIdx = []
+	let tot = 0
+	edges.forEach((E, i) => { if (live[i]) { tot += E.L; cum.push(tot); liveIdx.push(i) } })
+	const walkers = []
+	let nPeople = 0
+	while (tot > 0 && nPeople < people) {
+		const t = rnd() * tot
+		let lo = 0, hi = cum.length - 1
+		while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] < t) lo = m + 1; else hi = m }
+		const e = liveIdx[lo], r = rnd(), n = r < 0.5 ? 1 : r < 0.85 ? 2 : 3
+		const v0 = 1.05 + rnd() * 0.45
+		const members = []
+		for (let k = 0; k < n; k++) {
+			const kidOk = n > 1 && k === n - 1 && rnd() < 0.35
+			const dress = !kidOk && rnd() < 0.3
+			members.push({
+				kind: dress ? 1 : 0, scale: kidOk ? 0.62 + rnd() * 0.12 : 0.93 + rnd() * 0.14,
+				top: pickR(TOPS), low: dress ? pickR(DRESS) : pickR(LOWS), tone: Math.min(1, rnd() * rnd() * 1.6),
+				x: 0, z: 0, h: 0, ph: rnd() * 6.28, placed: false,
+			})
+		}
+		walkers.push({
+			e, dir: rnd() < 0.5 ? 0 : 1, s: rnd() * edges[e].L, v: v0, v0, vt: v0, n, members,
+			off: 0.5 + rnd() * 0.8, wait: 0, nextStop: 20 + rnd() * 200, r: rnd(), on: false,
+		})
+		nPeople += n
+	}
+	// the regular on the promenade: always out, never in a hurry, stops now and then to look at the sea
+	const promIdx = liveIdx.filter(i => edges[i].prom)
+	if (promIdx.length) {
+		const e = pickR(promIdx)
+		walkers.push({
+			e, dir: rnd() < 0.5 ? 0 : 1, s: rnd() * edges[e].L, v: 0.95, v0: 0.95, vt: 0.95, n: 1, special: true,
+			members: [{ kind: 2, scale: 1.13, top: 0x23262c, low: 0x23262c, tone: 0.3, x: 0, z: 0, h: 0, ph: 0, placed: false }],
+			off: 0.9, wait: 0, nextStop: 40 + rnd() * 120, r: -1, on: false,
+		})
+		nPeople++
+	}
+
+	// drawing: one mesh per build, instance colour = top, aLow = trousers or dress + skin tone, aWalk =
+	// gait phase and swing
+	const cap = Math.min(nPeople, small ? 900 : 2400)
+	const mat = material()
+	const caps = [cap, cap, 1]
+	const meshes = [0, 1, 2].map(kind => {
+		const geo = figure(kind), c = caps[kind]
+		const low = new THREE.InstancedBufferAttribute(new Float32Array(c * 4), 4).setUsage(THREE.DynamicDrawUsage)
+		const walk = new THREE.InstancedBufferAttribute(new Float32Array(c * 2), 2).setUsage(THREE.DynamicDrawUsage)
+		geo.setAttribute('aLow', low); geo.setAttribute('aWalk', walk)
+		const m = new THREE.InstancedMesh(geo, mat, Math.max(c, 1))
+		m.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+		m.setColorAt(0, new THREE.Color()) // allocates instanceColor
+		m.instanceColor.setUsage(THREE.DynamicDrawUsage)
+		m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true
+		m.userData = { low, walk }
+		group.add(m)
+		return m
+	})
+
+	const turn = w => {
+		const E = edges[w.e], at = w.dir === 0 ? E.b : E.a
+		const hx = w.dir === 0 ? E.dx : -E.dx, hz = w.dir === 0 ? E.dz : -E.dz
+		const opts = [], wts = []
+		let sum = 0
+		for (const o of adj[at]) {
+			if (o === w.e || !live[o]) continue
+			const F = edges[o], d = F.a === at ? 0 : 1, fx = d === 0 ? F.dx : -F.dx, fz = d === 0 ? F.dz : -F.dz
+			const wt = (0.25 + Math.max(0, hx * fx + hz * fz) ** 2 * 3) * (w.special && F.prom ? 40 : 1) // mostly straight on
+			sum += wt; opts.push([o, d]); wts.push(sum)
+		}
+		if (!opts.length) { w.dir ^= 1; return } // a dead end: back the way they came
+		const t = rnd() * sum
+		const [o, d] = opts[wts.findIndex(x => x >= t)]
+		w.e = o; w.dir = d
+	}
+
+	const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color()
+	let drawn = 0
+
+	function update(dt, { cam, hour, y = 0.08 }) {
+		dt = Math.min(Math.max(dt, 0), 0.25)
+		const h0 = Math.floor(mod(hour, 24)), f = mod(hour, 1)
+		const share = DAY[h0] + (DAY[(h0 + 1) % 24] - DAY[h0]) * f
+		const cx = cam.x, cz = cam.z, far = cam.y > NEAR * 1.5 // too high up to see anyone
+		const n = [0, 0, 0]
+		for (const w of walkers) {
+			const E0 = edges[w.e], s0 = w.dir === 0 ? w.s : E0.L - w.s
+			const px = nodes[E0.a][0] + E0.dx * s0, pz = nodes[E0.a][1] + E0.dz * s0
+			const d2 = (px - cx) ** 2 + (pz - cz) ** 2
+			// out or home with the hour, but never in sight of the camera
+			const want = w.r < share
+			if (want !== w.on && (far || d2 > CALM * CALM)) { w.on = want; for (const m of w.members) m.placed = false }
+			if (!w.on) continue
+			// stroll, now and then stand a while
+			if (w.wait > 0) { w.wait -= dt; w.vt = 0 }
+			else { w.vt = w.v0; w.nextStop -= w.v * dt; if (w.nextStop < 0) { w.wait = 4 + rnd() * 25; w.nextStop = 60 + rnd() * 300 } }
+			w.v += Math.sign(w.vt - w.v) * Math.min(Math.abs(w.vt - w.v), 1.2 * dt)
+			w.s += w.v * dt
+			let guard = 0
+			while (w.s > edges[w.e].L && guard++ < 8) { w.s -= edges[w.e].L; turn(w) }
+			if (far || d2 > NEAR * NEAR) { for (const m of w.members) m.placed = false; continue }
+			// draw: side by side across the path, to the right of the way they walk
+			const E = edges[w.e], s = w.dir === 0 ? w.s : E.L - w.s
+			const hx = w.dir === 0 ? E.dx : -E.dx, hz = w.dir === 0 ? E.dz : -E.dz
+			const bx = nodes[E.a][0] + E.dx * s, bz = nodes[E.a][1] + E.dz * s
+			const k = Math.min(1, dt * 3)
+			w.members.forEach((m, i) => {
+				const o = w.off + (i - (w.n - 1) / 2) * 0.62
+				const tx = bx - hz * o, tz = bz + hx * o
+				if (!m.placed) { m.x = tx; m.z = tz; m.h = Math.atan2(hx, hz); m.placed = true }
+				else {
+					// eased, so the corners of the paths are rounded off
+					const ox = m.x, oz = m.z
+					m.x += (tx - m.x) * k; m.z += (tz - m.z) * k
+					const mx = m.x - ox, mz = m.z - oz
+					if (mx * mx + mz * mz > 1e-6) { const dh = mod(Math.atan2(mx, mz) - m.h + Math.PI, 2 * Math.PI) - Math.PI; m.h += dh * Math.min(1, dt * 6) }
+				}
+				const stride = STRIDE * m.scale
+				m.ph += w.v * dt / stride * 2 * Math.PI
+				const mesh = meshes[m.kind], j = n[m.kind]
+				if (j >= caps[m.kind]) return
+				n[m.kind]++
+				mesh.setMatrixAt(j, m4.compose(v3.set(m.x, y, m.z), q.setFromAxisAngle(up, m.h), sc.setScalar(m.scale)))
+				mesh.setColorAt(j, col.setHex(m.top))
+				col.setHex(m.low)
+				mesh.userData.low.setXYZW(j, col.r, col.g, col.b, m.tone)
+				mesh.userData.walk.setXY(j, m.ph, Math.min(1, w.v / 0.9) * 0.42)
+			})
+		}
+		meshes.forEach((m, i) => {
+			m.count = n[i]
+			m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true
+			m.userData.low.needsUpdate = true; m.userData.walk.needsUpdate = true
+		})
+		drawn = n[0] + n[1] + n[2]
+		return drawn
+	}
+	return {
+		group, update, net,
+		get count() { return walkers.reduce((a, w) => a + (w.on ? w.n : 0), 0) },
+		get drawn() { return drawn },
+		total: nPeople,
+		// where the regular is (for finding him from the console): [x, z]
+		get regular() { const w = walkers.find(w => w.special); if (!w) return null; const E = edges[w.e], s = w.dir === 0 ? w.s : E.L - w.s; return [nodes[E.a][0] + E.dx * s, nodes[E.a][1] + E.dz * s] },
+	}
+}

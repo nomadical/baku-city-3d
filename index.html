@@ -375,6 +375,7 @@
 		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=17'
 		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=5'
 		import { buildTraffic } from './src/traffic.mjs?v=5'
+		import { buildPedestrians } from './src/pedestrians.mjs?v=5'
 		import { installProfiler } from './src/profiler.mjs?v=4'
 		import { seaGlints, flameTowerLights } from './src/seaGlints.mjs?v=5'
 		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=3'
@@ -1010,6 +1011,9 @@
 		// moving traffic around the camera: cars and taxis in their lanes, stopping at the lights (traffic.mjs)
 		const traffic = buildTraffic(roadsDoc, proj, { elev, signalNodes: signals.nodes, ground, capacity: SMALL ? 700 : 2600, radius: SMALL ? 800 : 1400 })
 		scene.add(traffic.group)
+		// people strolling on the Seaside Boulevard: its footpaths and the promenade by the balustrade (pedestrians.mjs)
+		const pedestrians = buildPedestrians({ paths: roadsDoc.paths, parks: greenDoc.parks, rail: landmarksDoc.boulevardRail?.lines || [], sea: waterDoc.sea, proj, small: SMALL })
+		scene.add(pedestrians.group)
 		scene.add(parkedCars.mesh)
 		// fountains from OSM (Fountains Square has its own, modelled from photos)
 		const fountains = buildFountains(await fetch('./data/fountains.json?v=5').then(r => r.ok ? r.json() : {}).catch(() => ({})), proj,
@@ -1865,6 +1869,8 @@
 			prof.mark('lamps, glints')
 			{ const f = camera.getWorldDirection(new THREE.Vector3()); traffic.update(dtSec, { cam: camera.position, sig: uSig.value, hour: virtual / 3600000 + 4, night: uNight.value, viewportHeight: renderer.domElement.height / baseDpr, fwd: [f.x, f.z] }) }
 			prof.mark('traffic')
+			pedestrians.update(dtSec, { cam: camera.position, hour: virtual / 3600000 + 4 })
+			prof.mark('pedestrians')
 			if (interior.active) { interior.update(dtSec, cine.riding, proj); interior.render(renderer) }
 			else {
 				prof.renderBegin(); composer.render(); prof.renderEnd(); dpr.end()
@@ -1889,7 +1895,7 @@
 			interior.resize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { prof, dpr, glints, traffic, interior, metroCars, monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, inventory, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { prof, dpr, glints, traffic, pedestrians, interior, metroCars, monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, inventory, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>
