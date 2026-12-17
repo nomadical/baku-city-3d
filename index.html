@@ -409,6 +409,7 @@
 		import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 		import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 		import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
+		import { adaptiveResolution } from './src/adaptiveRes.mjs?v=4'
 		import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 
 		const LON0 = 49.85, LAT0 = 40.375
@@ -501,6 +502,10 @@
 		const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.9, 0.55, 0.8)
 		composer.addPass(bloom)
 		composer.addPass(new OutputPass())
+		// fewer pixels while frames run long, back up when they don't (adaptiveRes.mjs): at most half the
+		// screen's ratio, never under 0.75
+		const baseDpr = renderer.getPixelRatio()
+		const dpr = adaptiveResolution(renderer, composer, { max: baseDpr, min: Math.max(0.75, baseDpr / 2) })
 		const labelRenderer = new CSS2DRenderer()
 		labelRenderer.setSize(innerWidth, innerHeight)
 		Object.assign(labelRenderer.domElement.style, { position: 'absolute', inset: '0', pointerEvents: 'none' })
@@ -1709,6 +1714,7 @@
 		}
 		function tick(now) {
 			prof.frameBegin()
+			dpr.update(now)
 			const dtSec = (now - last) / 1000
 			virtual += (now - last) * speed; last = now
 			if (!scrubbing) elScrub.value = String(Math.floor(bakuSeconds(date0()) / 60))
@@ -1821,13 +1827,14 @@
 			const castersChanged = balconies.update(camera.position) | streetTrees.update(camera.position) | parkedCars.update(camera.position) | (parkDetail ? parkDetail.update(camera.position, uNight.value) : false) | parkTrees.update(camera.position) | (inventory ? inventory.update(camera.position) : false) | (gbaLod ? gbaLod.update(camera.position) : false)
 			const shadowMoved = sun.castShadow && followShadow()
 			if (castersChanged || shadowMoved || speed > 1 || now - shadowAt > 250) { renderer.shadowMap.needsUpdate = true; shadowAt = now }
-			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
-			if (parkLamps) parkLamps.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
+			// lamp points are sized in drawn pixels: at a lowered ratio smaller, so they keep their size on screen
+			streets.update(uNight.value, renderer.domElement.height / baseDpr)
+			if (parkLamps) parkLamps.update(uNight.value, renderer.domElement.height / baseDpr)
 			if (uNight.value > 0.01) glints.update(camera.position, uTime.value)
-			{ const f = camera.getWorldDirection(new THREE.Vector3()); traffic.update(dtSec, { cam: camera.position, sig: uSig.value, hour: virtual / 3600000 + 4, night: uNight.value, viewportHeight: renderer.domElement.height / renderer.getPixelRatio(), fwd: [f.x, f.z] }) }
+			{ const f = camera.getWorldDirection(new THREE.Vector3()); traffic.update(dtSec, { cam: camera.position, sig: uSig.value, hour: virtual / 3600000 + 4, night: uNight.value, viewportHeight: renderer.domElement.height / baseDpr, fwd: [f.x, f.z] }) }
 			if (interior.active) { interior.update(dtSec, cine.riding, proj); interior.render(renderer) }
 			else {
-				prof.renderBegin(); composer.render(); prof.renderEnd()
+				prof.renderBegin(); composer.render(); prof.renderEnd(); dpr.end()
 				// station labels are fixed: lay them out again only when the view changed
 				if (labelsStale()) labelRenderer.render(scene, camera)
 			}
@@ -1848,7 +1855,7 @@
 			interior.resize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { prof, glints, traffic, interior, metroCars, monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, inventory, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { prof, dpr, glints, traffic, interior, metroCars, monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, inventory, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>
