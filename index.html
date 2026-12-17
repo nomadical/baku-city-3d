@@ -374,7 +374,8 @@
 		import { buildTerrainLod } from './src/terrainLod.mjs?v=2'
 		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=17'
 		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=4'
-		import { buildTraffic } from './src/traffic.mjs?v=4'
+		import { buildTraffic } from './src/traffic.mjs?v=5'
+		import { installProfiler } from './src/profiler.mjs?v=2'
 		import { seaGlints, flameTowerLights } from './src/seaGlints.mjs?v=5'
 		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=3'
 		import { buildInventoryTrees, treeCard } from './src/inventoryTrees.mjs?v=4'
@@ -468,6 +469,8 @@
 		const fract = x => x - Math.floor(x)
 
 		const scene = new THREE.Scene()
+		// draw calls and triangles per system, frame times: ` or ?prof for the overlay, ?bench for scripts/bench.mjs
+		const prof = installProfiler(scene)
 		scene.matrixAutoUpdate = false // never moves: its children's world matrices aren't recomputed every frame
 		// static subtrees (thousands of tiles): matrices computed once, skipped by the per-frame update
 		const freeze = (...objs) => { for (const o of objs) if (o) { o.updateMatrixWorld(true); o.traverse(x => { x.matrixAutoUpdate = false }); o.matrixWorldAutoUpdate = false } }
@@ -478,6 +481,7 @@
 
 		// no canvas MSAA: the scene is drawn into the composer's render targets, the canvas only gets the final quad
 		const renderer = new THREE.WebGLRenderer({ antialias: false, logarithmicDepthBuffer: true })
+		prof.attach(renderer)
 		renderer.setSize(innerWidth, innerHeight)
 		// phones and tablets: fewer pixels and a smaller shadow map (a DPR-3 screen at full resolution is 9x the fill)
 		const SMALL = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 600
@@ -1534,6 +1538,29 @@
 		freeze(balconies.group, streetTrees.mesh, parkedCars.mesh, parkTrees.group, inventory && inventory.group, groundLod && groundLod.group, streetSurf.group, streetsFar && streetsFar.group, buildingMesh, green.mesh)
 		warmUp()
 		document.getElementById('loading').remove()
+		const readyMs = performance.now()
+		// ?bench: the fixed views of scripts/bench.mjs, run once the city is up; the result in window.__benchResult
+		if (/[?&]bench\b/.test(location.search)) setTimeout(async () => {
+			const KX = Math.cos(40.375 * Math.PI / 180) * 111320, KY = 110540, P = (lon, lat) => [(lon - 49.85) * KX, -(lat - 40.375) * KY]
+			const at = (name, time, [tlon, tlat, ty], [dx, dy, dz], abs) => ({ name, time, tlon, tlat, ty, dx, dy, dz, abs })
+			const views = [
+				at('street-day', '13:00', [49.84817, 40.377784, 0], [-35, 40, 45]),
+				at('overview-day', '13:00', [49.85, 40.375, 0], [1500, 1500, 1500]),
+				at('bay-night', '20:00', [49.8265, 40.36, 60], [0, 0, 0], [49.855, 40.352, 25]),
+				at('centre-night', '20:00', [49.8455, 40.372, 0], [600, 400, 600]),
+			]
+			const go = async v => {
+				cine.setMode('free')
+				virtual = Date.parse(`2026-12-16T${v.time}:00+04:00`)
+				const [tx, tz] = P(v.tlon, v.tlat), g = ground(tx, tz)
+				controls.target.set(tx, g + v.ty, tz)
+				if (v.abs) { const [cx, cz] = P(v.abs[0], v.abs[1]); camera.position.set(cx, v.abs[2], cz) }
+				else camera.position.set(tx + v.dx, g + v.dy, tz + v.dz)
+				controls.update()
+			}
+			const results = await prof.bench(views, go)
+			window.__benchResult = { readyMs: Math.round(readyMs), userAgent: navigator.userAgent, results }
+		}, 3000)
 		document.getElementById('hud').hidden = false
 		// collapsible panel, collapsed from the start on phones; the clock stays in its title row
 		const elHud = document.getElementById('hud'), elHudToggle = document.getElementById('hudToggle'), elHudMini = document.getElementById('hudMini')
@@ -1655,6 +1682,7 @@
 			return stale
 		}
 		function tick(now) {
+			prof.frameBegin()
 			const dtSec = (now - last) / 1000
 			virtual += (now - last) * speed; last = now
 			if (!scrubbing) elScrub.value = String(Math.floor(bakuSeconds(date0()) / 60))
@@ -1772,7 +1800,7 @@
 			{ const f = camera.getWorldDirection(new THREE.Vector3()); traffic.update(dtSec, { cam: camera.position, sig: uSig.value, hour: virtual / 3600000 + 4, night: uNight.value, viewportHeight: renderer.domElement.height / renderer.getPixelRatio(), fwd: [f.x, f.z] }) }
 			if (interior.active) { interior.update(dtSec, cine.riding, proj); interior.render(renderer) }
 			else {
-				composer.render()
+				prof.renderBegin(); composer.render(); prof.renderEnd()
 				// station labels are fixed: lay them out again only when the view changed
 				if (labelsStale()) labelRenderer.render(scene, camera)
 			}
@@ -1793,7 +1821,7 @@
 			interior.resize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { glints, traffic, interior, metroCars, monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, inventory, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { prof, glints, traffic, interior, metroCars, monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, inventory, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>

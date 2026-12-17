@@ -98,6 +98,7 @@ export function buildTraffic(roadsDoc, proj, { elev = null, signalNodes = null, 
 		poolAt = [cx, cz]
 	}
 	function spawn(c, cx, cz, ahead = null) {
+		if (!pool.length) return false // no roads within reach (out over the sea, or far off the map)
 		for (let tries = 0; tries < 12; tries++) {
 			const t = rnd() * pool.total
 			let lo = 0, hi = pool.length - 1
