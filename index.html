@@ -669,6 +669,10 @@
 		const GBA_URL = new URL('./data/buildings_gba.json?v=14', location.href).href
 		let gbaWorker = null
 		try { gbaWorker = new Worker(new URL('./src/gbaWorker.mjs?v=9', location.href), { type: 'module' }); gbaWorker.postMessage({ fetch: GBA_URL }) } catch (e) { gbaWorker = null }
+		// the bus lane worker (laneWorker.mjs), started now so it has loaded by the time it gets the roads: a
+		// worker's script loads through this thread, which is then busy building the city for seconds
+		let laneWorker = null
+		try { laneWorker = new Worker(new URL('./src/laneWorker.mjs?v=1', location.href), { type: 'module' }); laneWorker.onerror = e => { laneWorker.failed = e.message || 'worker error' } } catch (e) { laneWorker = null }
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, treesBuf, inventoryDoc] = await Promise.all([
 			must('./data/buildings.json?v=28'),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
@@ -952,6 +956,20 @@
 		// bridges: decks by OSM layer, ramps down the approaches; streets, lamps, trees and buses follow
 		const elev = buildElevation(roadsDoc, proj)
 		scene.add(elev.mesh)
+		// the buses' kerb lanes: fitted in a worker while the rest builds (laneWorker.mjs, ~2-3 s), collected
+		// where the buses are made; if it fails they are fitted here as before
+		const lanesReq = new Promise(res => {
+			try {
+				const w = laneWorker
+				if (!w || w.failed) throw new Error(w ? w.failed : 'no worker')
+				const done = d => { clearTimeout(late); res(d); w.terminate() }, late = setTimeout(() => done({ error: 'no answer in 20 s' }), 20000)
+				w.onmessage = e => done(e.data)
+				w.onerror = e => done({ error: e.message || 'worker error' })
+				w.postMessage({ routesUrl: new URL('./data/bus_routes.json', location.href).href, routesFallback: new URL('./data/bus_routes_osm.json?v=2', location.href).href,
+					LON0, LAT0, KX, KY, tunnels: roadsDoc.tunnels || [], minor: (roadsDoc.minor || []).map(w => ({ p: w.p })),
+					roads: roadsDoc.roads.map(r => ({ ...r, hw: hwOf(r), lo: kerbLaneOf(r), elevated: !!elev?.of(r) })) }) // whole roads: the gores read their class and one-way flags
+			} catch (e) { res({ error: String(e) }) }
+		})
 		// the Old City paved in limestone setts inside its fortress wall (closed along the south, where it is gone)
 		{ const w = (detailDoc.walls || []).find(w => w.k === 'fortress'); if (w) roadsDoc.oldCity = [...w.p, w.p[0]] }
 		const streetSurf = buildStreets(roadsDoc, proj, elev)
@@ -1208,8 +1226,22 @@
 		attachSignals(net, signals.nodes, proj, { cycle: SIG_CYCLE, green: SIG_GREEN })
 		// buses drive in the kerb lane of the carriageway under them (drawn widths), not on the centre line,
 		// and are hidden in tunnels
-		attachLanes(net, [...roadsDoc.roads.map(r => ({ p: r.p, hw: hwOf(r), lo: kerbLaneOf(r) })), ...(roadsDoc.minor || []).map(m => ({ p: m.p, hw: 2.2 }))], proj,
-			{ tunnels: roadsDoc.tunnels || [], areas: junctionAsphalt(roadsDoc.roads.filter(r => r.p.length > 1 && !elev?.of(r)), proj, hwOf, roadsDoc.minor || [], kerbLaneOf) })
+		{
+			const lanes = await lanesReq, dirs = net.routes.flatMap(r => r.dirs.map(d => [r, d]))
+			const fits = !lanes.error && lanes.dirs.length === dirs.length && dirs.every(([r, d], i) => !lanes.dirs[i] || (lanes.dirs[i].id === r.id && lanes.dirs[i].n === d.pts.length))
+			if (fits) dirs.forEach(([, d], i) => {
+				const L = lanes.dirs[i]
+				if (!L) return
+				d.lane = Array.from({ length: L.lane.length / 2 }, (_, j) => [L.lane[j * 2], L.lane[j * 2 + 1]])
+				d.laneD = Array.from(L.laneD)
+				if (L.under) d.under = L.under
+			})
+			else {
+				console.warn('bus lanes: fitted on the main thread', lanes.error || 'the worker\'s routes differ')
+				attachLanes(net, [...roadsDoc.roads.map(r => ({ p: r.p, hw: hwOf(r), lo: kerbLaneOf(r) })), ...(roadsDoc.minor || []).map(m => ({ p: m.p, hw: 2.2 }))], proj,
+					{ tunnels: roadsDoc.tunnels || [], areas: junctionAsphalt(roadsDoc.roads.filter(r => r.p.length > 1 && !elev?.of(r)), proj, hwOf, roadsDoc.minor || [], kerbLaneOf) })
+			}
+		}
 		// tunnel mouths where a tunnel meets a street at grade
 		{
 			const portals = buildTunnelPortals(roadsDoc.tunnels || [], roadsDoc.roads, proj, uNight, r => !!elev?.of(r))
