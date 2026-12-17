@@ -490,8 +490,8 @@
 		renderer.toneMappingExposure = 0.9
 		renderer.shadowMap.enabled = true
 		renderer.shadowMap.type = THREE.PCFSoftShadowMap
-		// the sun's shadow camera is fixed over the city, so the map doesn't depend on the view: tick() redraws it
-		// only when the casters change or a few times a second (sun, boats), not every frame (~10M vertices)
+		// the sun's shadow map is redrawn only when the casters change, the shadow camera moves (it follows the
+		// view in steps: followShadow) or a few times a second (sun, boats), not every frame (~10M vertices)
 		renderer.shadowMap.autoUpdate = false
 		document.getElementById('app').appendChild(renderer.domElement)
 		// bloom: windows, lamps, trains and the Flame Towers bleed light at night
@@ -539,7 +539,29 @@
 		sun.shadow.camera.left = -3600; sun.shadow.camera.right = 3600
 		sun.shadow.camera.top = 3600; sun.shadow.camera.bottom = -3600
 		sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.8
-		scene.add(sun)
+		scene.add(sun, sun.target)
+		// The shadow camera covers a square in front of the camera, sized by its height (1.4 km across at street
+		// level, the whole 7.2 km of the old fixed one from high above), so casters out of sight are left out
+		// of the shadow pass by three.js's own culling, and near shadows are sharper. It moves in steps of an
+		// eighth of its size, each step a redraw; between steps the map and its matrix stay as drawn.
+		const sunDir = new THREE.Vector3(-1, 1, 1).normalize(), shadowAt3 = new THREE.Vector3(), camFwd = new THREE.Vector3()
+		let shadowKey = ''
+		function followShadow() {
+			const c = camera.position, h = Math.max(0, c.y - ground(c.x, c.z))
+			const H = Math.min(3600, Math.max(700, Math.round((500 + 1.6 * h) / 100) * 100))
+			camera.getWorldDirection(camFwd)
+			const fl = Math.hypot(camFwd.x, camFwd.z), ahead = fl > 0.05 ? H * 0.55 / fl : 0
+			const step = H / 8, x = Math.round((c.x + camFwd.x * ahead) / step) * step, z = Math.round((c.z + camFwd.z * ahead) / step) * step
+			const key = H + ',' + x + ',' + z + ',' + sunDir.x.toFixed(4) + ',' + sunDir.y.toFixed(4)
+			if (key === shadowKey) return false
+			shadowKey = key
+			const sc = sun.shadow.camera
+			sc.left = sc.bottom = -H; sc.right = sc.top = H; sc.updateProjectionMatrix()
+			shadowAt3.set(x, ground(x, z), z)
+			sun.target.position.copy(shadowAt3); sun.position.copy(shadowAt3).addScaledVector(sunDir, 10000)
+			sun.target.updateMatrixWorld(); sun.updateMatrixWorld()
+			return true
+		}
 		const hemi = new THREE.HemisphereLight(0x9fc2ff, 0x202833, 0.6)
 		scene.add(hemi)
 		const ambient = new THREE.AmbientLight(0x4a5a70, 0.4)
@@ -554,7 +576,8 @@
 			const sx = Math.sin(bearingN), sz = -Math.cos(bearingN)
 			const dir = new THREE.Vector3(Math.cos(alt) * sx, Math.sin(alt), Math.cos(alt) * sz)
 			sky.material.uniforms.sunPosition.value.copy(dir)
-			sun.position.copy(dir).multiplyScalar(10000)
+			sunDir.copy(dir)
+			sun.position.copy(sun.target.position).addScaledVector(dir, 10000)
 
 			const day = Math.max(0, Math.sin(alt))          // 0 at/below horizon, 1 overhead
 			const night = alt < -0.1
@@ -1793,7 +1816,8 @@
 			if (oilTanks) oilTanks.userData.night(uNight.value)
 			if (groundLod) groundLod.update(camera.position)
 			const castersChanged = balconies.update(camera.position) | streetTrees.update(camera.position) | parkedCars.update(camera.position) | (parkDetail ? parkDetail.update(camera.position, uNight.value) : false) | parkTrees.update(camera.position) | (inventory ? inventory.update(camera.position) : false) | (gbaLod ? gbaLod.update(camera.position) : false)
-			if (castersChanged || speed > 1 || now - shadowAt > 250) { renderer.shadowMap.needsUpdate = true; shadowAt = now }
+			const shadowMoved = sun.castShadow && followShadow()
+			if (castersChanged || shadowMoved || speed > 1 || now - shadowAt > 250) { renderer.shadowMap.needsUpdate = true; shadowAt = now }
 			streets.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
 			if (parkLamps) parkLamps.update(uNight.value, renderer.domElement.height / renderer.getPixelRatio())
 			if (uNight.value > 0.01) glints.update(camera.position, uTime.value)
