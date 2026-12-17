@@ -3,6 +3,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 export const loadGLB = url => new Promise(res => loader.load(String(url), g => res(fixNormals(g.scene)), undefined, e => { console.warn('model failed', String(url), e); res(null) }))
@@ -69,4 +70,56 @@ export function placeModel(holder, model, { pivot = [0, 0], front = [0, 1], bear
 	turn.add(model)
 	holder.add(turn)
 	return turn
+}
+
+// one mesh per material: a downloaded model comes as hundreds or thousands of parts (one per SketchUp face
+// group), each its own draw call, in the main view and again in the shadow map. Parts sharing a material (and
+// the same attributes) are baked into the model's own space and joined; instanced, skinned, morphing and
+// multi-material parts stay as they are. Run after anything that works on the parts (lit windows, the Flame
+// Towers' show): those patch materials and add per-vertex attributes, which the join keeps.
+export function mergeByMaterial(root) {
+	root.updateMatrixWorld(true)
+	const inv = root.matrixWorld.clone().invert(), groups = new Map(), kept = new Set()
+	root.traverse(o => {
+		if (!o.isMesh) return
+		const g = o.geometry
+		if (o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || Object.keys(g.morphAttributes).length || !g.attributes.position) { kept.add(g); return }
+		const names = Object.keys(g.attributes).sort()
+		const key = o.material.uuid + '|' + names.map(n => n + g.attributes[n].itemSize).join(',')
+		let e = groups.get(key)
+		if (!e) groups.set(key, e = { material: o.material, cast: o.castShadow, receive: o.receiveShadow, order: o.renderOrder, parts: [] })
+		e.parts.push([o, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)])
+	})
+	const used = new Set()
+	for (const e of groups.values()) {
+		if (e.parts.length < 2) { for (const [o] of e.parts) kept.add(o.geometry); continue }
+		const geos = e.parts.map(([o, M]) => bake(o.geometry, M))
+		const merged = mergeGeometries(geos, false)
+		if (!merged) { for (const [o] of e.parts) kept.add(o.geometry); continue } // attributes would not join: leave them
+		for (const [o] of e.parts) { used.add(o.geometry); o.parent.remove(o) }
+		const m = new THREE.Mesh(merged, e.material)
+		m.castShadow = e.cast; m.receiveShadow = e.receive; m.renderOrder = e.order
+		root.add(m)
+	}
+	for (const g of used) if (!kept.has(g)) g.dispose()
+	return root
+}
+
+// a part's geometry in float attributes (meshopt leaves them quantised, which a transform would overflow),
+// indexed, moved by M; a mirrored M turns its triangles back round
+function bake(g, M) {
+	const out = new THREE.BufferGeometry()
+	for (const [name, a] of Object.entries(g.attributes)) {
+		const n = a.count, k = a.itemSize, f = new Float32Array(n * k)
+		const get = [a.getX, a.getY, a.getZ, a.getW] // interleaved attributes have no getComponent (three r160)
+		for (let i = 0; i < n; i++) for (let j = 0; j < k; j++) f[i * k + j] = get[j].call(a, i)
+		out.setAttribute(name, new THREE.BufferAttribute(f, k))
+	}
+	const n = g.attributes.position.count
+	let idx = g.index ? Uint32Array.from(g.index.array.subarray(0, g.index.count)) : Uint32Array.from({ length: n }, (_, i) => i)
+	if (g.drawRange.count !== Infinity || g.drawRange.start) idx = idx.slice(g.drawRange.start, g.drawRange.start + Math.min(g.drawRange.count, idx.length))
+	if (M.determinant() < 0) for (let i = 0; i + 2 < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t }
+	out.setIndex(new THREE.BufferAttribute(idx, 1))
+	out.applyMatrix4(M)
+	return out
 }

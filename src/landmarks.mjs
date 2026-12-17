@@ -12,7 +12,7 @@ import { conventionCenter } from './conventionCenter.mjs?v=3'
 import { heydarMosque } from './heydarMosque.mjs?v=2'
 import { tazaPir, jumaMosque, bibiHeybat } from './mosques.mjs?v=1'
 import { gymnasticsArena } from './arenas.mjs?v=1'
-import { loadGLB, solidify, placeModel } from './glb.mjs?v=4'
+import { loadGLB, solidify, placeModel, mergeByMaterial } from './glb.mjs?v=5'
 import { flagSquare, FLAG_BASE } from './flagSquare.mjs?v=4'
 import { hilton, parkBulvar } from './boulevard.mjs?v=4'
 
@@ -1042,7 +1042,7 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 		// a holder with no geometry yet: the grounding pass lifts it, the model drops in when it has loaded
 		const s = doc.oldStation, holder = new THREE.Group(), [x, z] = proj(...s.at)
 		holder.position.set(x, 0, z)
-		loadGLB(new URL('../data/models/old_station.glb?v=1', import.meta.url)).then(m => { if (m) { placeModel(holder, solidify(m), s); terrainMode(holder, 'off') } })
+		loadGLB(new URL('../data/models/old_station.glb?v=1', import.meta.url)).then(m => { if (m) { placeModel(holder, mergeByMaterial(solidify(m)), s); terrainMode(holder, 'off') } })
 		group.add(holder)
 	}
 	// 3D Warehouse models: georeferenced (origin at their lon/lat, north -Z, metres), base already at y = 0
@@ -1091,7 +1091,7 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 			for (let i = 0; i < whQueue.length; i++) { const q = whQueue[i], d = (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2; if (d < bd) { bd = d; best = i } }
 			const { w, holder } = whQueue.splice(best, 1)[0]
 			whBusy++
-			loadGLB(new URL(`../${w.file}?v=4`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); if (w.name === 'flame_towers') flameModel(m); if (FLOODLIT.has(w.name)) floodlit(m, uNight); if (w.win) litWindows(m, uNight, w.win); terrainMode(holder, 'off'); copyBlocks(w, m) } }).finally(() => whBusy--)
+			loadGLB(new URL(`../${w.file}?v=4`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); if (w.name === 'flame_towers') flameModel(m); if (FLOODLIT.has(w.name)) floodlit(m, uNight); if (w.win) litWindows(m, uNight, w.win); mergeByMaterial(m); terrainMode(holder, 'off'); copyBlocks(w, m) } }).finally(() => whBusy--)
 		}
 	}
 	if (doc.flamePodium && ground) group.add(flamePodium(doc.flamePodium, proj, uNight, ground))
