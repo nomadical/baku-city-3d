@@ -2,7 +2,7 @@
 
 MetaBaku is a 3D model of Baku on the real clock and the real weather: sun, sky, rain, lit windows at night, the Flame Towers' LED show, and buses, metro and suburban trains moving on their real routes.
 
-**Live demo:** https://nomadical.github.io/baku-city-3d/
+**Live demo:** https://nomadical.github.io/metabaku/
 
 ![The Seaside Boulevard, House of Government and Port Baku towers](docs/skyline.png)
 
