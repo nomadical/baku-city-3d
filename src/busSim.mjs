@@ -713,6 +713,7 @@ function kept(keep, route, dir, headway, dep, k) {
 	return v
 }
 
+const RING = 128
 // what a live trip keeps between frames: its id, the bus object handed out (updated in place each frame)
 // and where it was on its timeline and polyline last time (time mostly moves forward a little)
 function liveTrip(route, dir, k) {
@@ -809,7 +810,9 @@ function placeAlong(dir, frac, c) {
 // keep(route, departureSec, k): optional filter applied per trip at departure, so thinning the
 // timetable never removes a bus mid-route.
 // The bus objects are the trip's own, updated in place each call (same id, same object).
-export function busesForRoute(route, nowSec, headwayMin, keep, out = []) {
+// lazy(bus): optional; true when this bus's position may stay as it was last frame (off screen, say). Its
+// distance and progress still move on; lon, lat and bearing catch up on the next frame it is not lazy.
+export function busesForRoute(route, nowSec, headwayMin, keep, out = [], lazy = null) {
 	const headway = headwayMin * 60
 	route.dirs.forEach((dir, di) => {
 		// offset each direction, plus a per-route phase, so nothing departs in lockstep
@@ -821,14 +824,24 @@ export function busesForRoute(route, nowSec, headwayMin, keep, out = []) {
 		for (let k = kMin; k <= kMax; k++) {
 			const elapsed = nowSec - (k * headway + phase)
 			if (elapsed < 0 || elapsed >= life) continue
-			if (!kept(keep, route, dir, headway, k * headway + phase, k)) continue
-			const dep = k * headway + phase, c = liveTrip(route, dir, k)
-			const dist = dir.plan
-				? distanceOnTimelineAt(timeline(route.network, dir, dep, c.key), elapsed, c)
-				: distanceAtElapsed(dir, elapsed, route.durSec)
+			// the trip's slot: k's place in a small ring (a direction has far fewer live trips than its size), holding
+			// whether the timetable keeps it and, once it runs, its state; two Map lookups a trip a frame before
+			const ring = dir._ring || (dir._ring = new Array(RING))
+			let slot = ring[k & (RING - 1)]
+			if (!slot || slot.k !== k || slot.headway !== headway) ring[k & (RING - 1)] = slot = { k, headway, keep: kept(keep, route, dir, headway, k * headway + phase, k), c: null }
+			if (!slot.keep) continue
+			const dep = k * headway + phase, c = slot.c || (slot.c = liveTrip(route, dir, k))
+			let dist
+			if (dir.plan) {
+				// a finished timeline does not change: kept on the trip, it saves the lookup and the check each frame
+				let s = c.s
+				if (!s || c.dep !== dep) { s = timeline(route.network, dir, dep, c.key); if (s.ei >= dir.plan.events.length && s.ds[s.ds.length - 1] === dir.total) { c.s = s; c.dep = dep } }
+				dist = distanceOnTimelineAt(s, elapsed, c)
+			} else dist = distanceAtElapsed(dir, elapsed, route.durSec)
 			if (dir.plan && elapsed >= route.durSec && dist >= dir.total) continue
 			const frac = dist / dir.total
-			const bus = placeAlong(dir, frac, c)
+			const bus = c.placed && lazy && lazy(c.bus) ? c.bus : placeAlong(dir, frac, c)
+			c.placed = true
 			bus.progress = frac
 			bus.dist = dist // metres along `path`; with path, lets a renderer draw the road behind the bus
 			bus.under = dir.under ? underground(dir, dist) : false // in a tunnel (attachLanes)
@@ -875,7 +888,7 @@ export function busesAt(network, date = new Date(), opts = {}) {
 	const all = []
 	for (const r of network.routes) {
 		const headwayMin = typeof hw === 'function' ? hw(r) : hw
-		busesForRoute(r, nowSec, headwayMin, opts.keep, all)
+		busesForRoute(r, nowSec, headwayMin, opts.keep, all, opts.lazy)
 	}
 	return all
 }

@@ -45,9 +45,14 @@ export function createTrails(proj, maxQuads = 60000) {
 		const P = xz(path, proj), cum = path.laneD || path.cum
 		const d1 = v.dist, d0 = Math.max(0, d1 - length)
 		if (d1 - d0 < 1) return
-		// binary search: last vertex at or before d1
-		let lo = 0, hi = cum.length - 1
-		while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= d1) lo = m; else hi = m }
+		// last vertex at or before d1: where it was last frame or the next, else a binary search
+		let lo = v._tlo | 0
+		const top = cum.length - 1
+		if (!(lo < top && cum[lo] <= d1 && cum[lo + 1] > d1)) {
+			if (lo + 1 < top && cum[lo + 1] <= d1 && cum[lo + 2] > d1) lo++
+			else { lo = 0; let hi = top; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= d1) lo = m; else hi = m } }
+		}
+		v._tlo = lo
 		let col = colour
 		if (!colour.isColor) { col = parsed.get(colour); if (!col) parsed.set(colour, col = new THREE.Color(colour)) }
 		const cr = col.r, cg = col.g, cb = col.b, hw = width / 2

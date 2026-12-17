@@ -353,7 +353,7 @@
 		import { Sky } from './src/sky160.mjs?v=2'
 		import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
-		import { buildNetwork, busesAt, attachSignals, attachLanes } from './src/busSim.mjs?v=15'
+		import { buildNetwork, busesAt, attachSignals, attachLanes } from './src/busSim.mjs?v=16'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
 		import { buildGbaTiles, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=12'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
@@ -396,7 +396,7 @@
 		import { littleVenice, boulevardRail } from './src/boulevard.mjs?v=4'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=34'
 		import { createWeather } from './src/weather.mjs?v=2'
-		import { createTrails } from './src/trails.mjs?v=7'
+		import { createTrails } from './src/trails.mjs?v=8'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, NOISE } from './src/surfaceDetail.mjs?v=20'
 		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=23'
 		import { buildTunnelPortals } from './src/tunnels.mjs?v=3'
@@ -1223,6 +1223,17 @@
 		// within BUS_NEAR of the camera a bus is drawn as the modelled bus instead (busModel.mjs); the box
 		// is already at real size there, so the swap doesn't jump
 		const BUS_NEAR = 140, MAXN = 400
+		// buses out of view (last frame's camera, with a margin for their trails): not drawn, no trail, and their
+		// position worked out only every fourth frame (busesAt's lazy), so one coming into view is at most 3 frames stale
+		const busView = new THREE.Frustum(), busViewM = new THREE.Matrix4(), busSphere = new THREE.Sphere()
+		let busFrame = 0
+		const busInView = (x, z) => { busSphere.center.set(x, ground(x, z) + 4, z); busSphere.radius = 150; return busView.intersectsSphere(busSphere) }
+		const busLazy = b => {
+			if (b._h === undefined) { let h = 0; for (let i = 0; i < b.id.length; i++) h = (h * 31 + b.id.charCodeAt(i)) | 0; b._h = h & 3 }
+			if (((busFrame + b._h) & 3) === 0) return false
+			const [x, z] = proj(b.lon, b.lat)
+			return !busInView(x, z)
+		}
 		const busNear = buildBusModel(MAXN, uNight)
 		busNear.mesh.count = 1 // one instance far below ground, so warmUp draws (and finishes) its shaders
 		busNear.mesh.instanceMatrix.array[13] = -1e4
@@ -1748,15 +1759,18 @@
 			if (now - lastEnv > (speed > 1 ? 400 : 15000)) { refreshEnv(); lastEnv = now } // sky changes fast in time-lapse
 			prof.mark('sun, weather')
 
-			const list = busesAt(net, date, { headwayMin: 6, keep: keepTrip })
+			busFrame++
+			busView.setFromProjectionMatrix(busViewM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth)
+			const list = busesAt(net, date, { headwayMin: 6, keep: keepTrip, lazy: busLazy })
 			const n = Math.min(list.length, MAX)
 			const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z
 			let nf = 0, nn = 0
 			for (let i = 0; i < n; i++) {
 				const b = list[i]
-				if (b.under) continue // in a tunnel: not drawn
-				const rad = b.bearing * Math.PI / 180
 				const [x, z] = proj(b.lon, b.lat)
+				b.shown = busInView(x, z) // its trail too
+				if (!b.shown || b.under) continue // out of view, or in a tunnel: not drawn
+				const rad = b.bearing * Math.PI / 180
 				// on a bridge or ramp: ride the deck, pitched along the slope
 				const h = elev.along(b.path, b.dist), h2 = elev.along(b.path, b.dist + 4)
 				const dx = x - cx, dz = z - cz
@@ -1818,7 +1832,7 @@
 			// metro runs underground: its trail is a thin line of light on the street, faint by day
 			for (let i = 0; i < nt; i++) trails.add(tl[i], 320, 5, 0.35, tl[i].colour, (0.12 + 1.2 * uNight.value) * 1.3)
 			for (let i = 0; i < nr; i++) trails.add(rl[i], 400, 9, 2.4, rl[i].colour, glow * 1.2)
-			for (let i = 0; i < n; i++) trails.add(list[i], 130, 4, 1.4, routeColor(list[i].route), glow, elev.along)
+			for (let i = 0; i < n; i++) if (list[i].shown) trails.add(list[i], 130, 4, 1.4, routeColor(list[i].route), glow, elev.along)
 			prof.mark('trails')
 			detail.update(virtual / 1000)
 			fireSights.update(uNight.value)
