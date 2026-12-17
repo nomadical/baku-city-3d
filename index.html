@@ -409,6 +409,7 @@
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=34'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=8'
+		import { createTinyCull } from './src/tinyCull.mjs?v=1'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, NOISE } from './src/surfaceDetail.mjs?v=20'
 		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=23'
 		import { buildTunnelPortals } from './src/tunnels.mjs?v=3'
@@ -900,6 +901,7 @@
 			}
 		}
 		scene.add(landmarks.group)
+		const landmarkTiny = createTinyCull(landmarks.group) // parts a few pixels across are not drawn
 		landmarks.onFlameModel = () => { flames.group.visible = false } // the downloaded towers took over
 		scene.add(landmarks.reuse)
 		// Baku Funicular, its two cars on the virtual clock
@@ -1889,6 +1891,7 @@
 			// lights follow the virtual clock the buses obey; in time-lapse they run at real speed instead of flickering
 			uSig.value = speed === 1 ? (virtual / 1000) % SIG_CYCLE : (uSig.value + dtSec) % SIG_CYCLE
 			landmarks.update(camera.position)
+			landmarkTiny.update(camera, renderer.domElement.clientHeight)
 			fountains.update(uNight.value); monuments.update(uNight.value)
 			if (oilTanks) oilTanks.userData.night(uNight.value)
 			prof.mark('landmarks, fountains')
@@ -1931,7 +1934,7 @@
 			interior.resize(innerWidth, innerHeight)
 		})
 		function date0() { return new Date(virtual) }
-		window.__scene = { prof, dpr, glints, traffic, pedestrians, interior, metroCars, monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, inventory, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
+		window.__scene = { prof, landmarkTiny, dpr, glints, traffic, pedestrians, interior, metroCars, monuments, parkDetail, batching, parkTrees, gbaForce: v => gbaLod && gbaLod.force(v), groundLod, ground, terrain, elev, streetTrees, parkedCars, treeFit, inventory, balconies, setSpeed, cine, camera, controls, renderer, bloom, streets, flames, landmarks, weather, updateSun, refreshEnv, setTime: t => { virtual = t }, scene, THREE, get fleet() { return fleet } }
 	</script>
 </body>
 </html>
