@@ -5,7 +5,8 @@
 // Each entrance goes to its station (the nearest stop in data/metro.json, within 400 m). On or inside a building
 // outline it is a door of the station's pavilion (kind 'door', turned to face out of that wall, snapped onto it);
 // out in the open it is an underpass stair (kind 'stair'), its flight running along the nearest street.
-// Output: { entrances: [{ lon, lat, a: angle (rad, the way out / the flight's downhill direction), k, st, c: line colours }] }
+// Output: { entrances: [{ lon, lat, a: angle (rad, the way out / the flight's downhill direction), k, st, c: line colours,
+//   m: 0 on a door of a downloaded station model, which has its own signs }] }
 import fs from 'fs'
 
 const RAW = 'raw/metro_entrances.geojsonseq'
@@ -48,6 +49,10 @@ for (const r of [...roadsDoc.roads, ...(roadsDoc.minor || []), ...(roadsDoc.path
 	}
 }
 const around = (m, x, z) => { const out = []; const gx = Math.floor(x / CELL), gz = Math.floor(z / CELL); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) out.push(...(m.get((gx + i) + ',' + (gz + j)) || [])); return out }
+
+// the downloaded station models (data/warehouse.json) carry their own signs: a door on one gets no M of ours
+const models = JSON.parse(fs.readFileSync('data/warehouse.json')).models.flatMap(w => (w.rings || [w.ring]).filter(Boolean)).map(r => r.map(p => proj(...p)))
+const onModel = p => models.some(R => inside(p, R) || R.some((a, i) => i + 1 < R.length && Math.hypot(...[0, 1].map(k => closest(p, a, R[i + 1])[k] - p[k])) < 4))
 
 const out = [], seen = []
 let doors = 0, stairs = 0, far = 0
@@ -93,7 +98,9 @@ for (const line of fs.readFileSync(RAW, 'utf8').split('\n')) {
 		e = { k: 'stair', p, a: Math.atan2(dx, dz) }; stairs++
 	}
 	const [lon, lat] = unproj(e.p)
-	out.push({ lon: +lon.toFixed(6), lat: +lat.toFixed(6), a: +e.a.toFixed(3), k: e.k, st: st.name, c: st.c })
+	const o = { lon: +lon.toFixed(6), lat: +lat.toFixed(6), a: +e.a.toFixed(3), k: e.k, st: st.name, c: st.c }
+	if (e.k === 'door' && onModel(e.p)) o.m = 0
+	out.push(o)
 }
 fs.writeFileSync('data/metro_entrances.json', JSON.stringify({ source: 'OpenStreetMap contributors (ODbL)', entrances: out }))
 console.log(`${out.length} entrances: ${doors} pavilion doors, ${stairs} underpass stairs; ${far} too far from any station`)

@@ -1,7 +1,7 @@
 // Metro entrances at street level (data/metro_entrances.json, scripts/build_metro_entrances.mjs): where the
 // simulated trains stop, the city shows the way down. Underpass stairs: the flight sunk into the pavement
 // behind a low granite parapet on three sides, a glass canopy on steel posts over it, lit below at night.
-// Pavilion doors: a red M on the wall over the door. Every entrance has an M totem, its sign box lit at night.
+// Pavilion doors: a red M on the wall over the door (not on a downloaded station model, which has its own signs). Every entrance has an M totem, its sign box lit at night.
 import * as THREE from 'three'
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 import { terrainMode } from './terrain.mjs?v=6'
@@ -69,8 +69,10 @@ export function buildMetroEntrances(doc, proj, ground, uNight) {
 			// a pavilion door: the M on the wall over it, and a totem out in front, to one side
 			const y = ground(x, z)
 			M.compose(new THREE.Vector3(x, y, z), Q.setFromAxisAngle(up, e.a), one)
-			signs.push(new THREE.PlaneGeometry(1.5, 1.5).translate(0, 3.6, 0.12).applyMatrix4(M))
-			steel.push(box(1.7, 1.7, 0.1, 0, 3.6, 0.05, M))
+			if (e.m !== 0) { // (a downloaded station model has its own)
+				signs.push(new THREE.PlaneGeometry(1.5, 1.5).translate(0, 3.6, 0.12).applyMatrix4(M))
+				steel.push(box(1.7, 1.7, 0.1, 0, 3.6, 0.05, M))
+			}
 			totem(x + fx * 4 + fz * 2.5, z + fz * 4 - fx * 2.5, e.a)
 		}
 	}

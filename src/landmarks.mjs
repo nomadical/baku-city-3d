@@ -1084,6 +1084,12 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 		})
 		terrainMode(reuse, 'off')
 	}
+	// a model's glazing drawn as a matte photo of the glass (the İçərişəhər pyramid): make it glass, so it meets the
+	// model's clear glass as glass and catches the sky
+	const glassy = (m, names) => m.traverse(o => {
+		if (!o.isMesh || !names.includes(o.material.name)) return
+		Object.assign(o.material, { metalness: 0.45, roughness: 0.15, envMapIntensity: 0.55 })
+	})
 	let whBusy = 0
 	const whPump = cam => {
 		while (whBusy < 3 && whQueue.length) {
@@ -1091,7 +1097,7 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 			for (let i = 0; i < whQueue.length; i++) { const q = whQueue[i], d = (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2; if (d < bd) { bd = d; best = i } }
 			const { w, holder } = whQueue.splice(best, 1)[0]
 			whBusy++
-			loadGLB(new URL(`../${w.file}?v=4`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); if (w.name === 'flame_towers') flameModel(m); if (FLOODLIT.has(w.name)) floodlit(m, uNight); if (w.win) litWindows(m, uNight, w.win); mergeByMaterial(m); terrainMode(holder, 'off'); copyBlocks(w, m) } }).finally(() => whBusy--)
+			loadGLB(new URL(`../${w.file}?v=4`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); if (w.name === 'flame_towers') flameModel(m); if (FLOODLIT.has(w.name)) floodlit(m, uNight); if (w.win) litWindows(m, uNight, w.win); if (w.glass) glassy(m, w.glass); mergeByMaterial(m); terrainMode(holder, 'off'); copyBlocks(w, m) } }).finally(() => whBusy--)
 		}
 	}
 	if (doc.flamePodium && ground) group.add(flamePodium(doc.flamePodium, proj, uNight, ground))
