@@ -358,9 +358,9 @@
 		import { buildGbaTiles, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=12'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
 		import { buildMetro, trainsAt } from './src/metroSim.mjs?v=6'
-		import { createMetroCars } from './src/metroCars.mjs?v=8'
+		import { createMetroCars } from './src/metroCars.mjs?v=9'
 		import { createCinematic } from './src/cinematic.mjs?v=11'
-		import { createMetroInterior } from './src/metroInterior.mjs?v=14'
+		import { createMetroInterior } from './src/metroInterior.mjs?v=15'
 		import { buildMetroEntrances } from './src/metroEntrances.mjs?v=6'
 		import { createWalk } from './src/walk.mjs?v=7'
 		import { createNav } from './src/nav.mjs?v=1'
@@ -380,7 +380,7 @@
 		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=3'
 		import { buildInventoryTrees, treeCard } from './src/inventoryTrees.mjs?v=4'
 		import { buildFountains } from './src/fountains.mjs?v=4'
-		import { buildMonuments } from './src/monuments.mjs?v=8'
+		import { buildMonuments } from './src/monuments.mjs?v=9'
 		import { buildParkDetail } from './src/parkDetail.mjs?v=4'
 		import { buildBusModel } from './src/busModel.mjs?v=1'
 		import { bakuSeconds } from './src/metroSim.mjs?v=6'
@@ -388,10 +388,10 @@
 		import { podiumTop } from './src/flamePodium.mjs?v=1'
 		import { buildFunicular } from './src/funicular.mjs?v=2'
 		import { buildMartyrsLane } from './src/martyrsLane.mjs?v=1'
-		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=82'
+		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=83'
 		import { buildBayilCastle, onBayilIsland } from './src/bayilCastle.mjs?v=3'
 		import { buildOutlyingSights } from './src/outlyingSights.mjs?v=2'
-		import { setModelDay } from './src/glb.mjs?v=5'
+		import { setModelDay, setModelRenderer } from './src/glb.mjs?v=6'
 		import { littleVenice, boulevardRail } from './src/boulevard.mjs?v=4'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=34'
 		import { createWeather } from './src/weather.mjs?v=2'
@@ -489,6 +489,7 @@
 		renderer.toneMapping = THREE.ACESFilmicToneMapping
 		renderer.toneMappingExposure = 0.9
 		renderer.shadowMap.enabled = true
+		setModelRenderer(renderer) // downloaded models upload their texture arrays as they are built (glb.mjs)
 		renderer.shadowMap.type = THREE.PCFSoftShadowMap
 		// the sun's shadow map is redrawn only when the casters change, the shadow camera moves (it follows the
 		// view in steps: followShadow) or a few times a second (sun, boats), not every frame (~10M vertices)
@@ -1581,6 +1582,8 @@
 				else camera.position.set(tx + v.dx, g + v.dy, tz + v.dz)
 				controls.update()
 			}
+			// the downloaded models loaded and switched over first (they load nearest the camera first)
+			for (let t = 0; t < 240 && landmarks.busy(); t++) await new Promise(r => setTimeout(r, 500))
 			const results = await prof.bench(views, go)
 			window.__benchResult = { readyMs: Math.round(readyMs), userAgent: navigator.userAgent, results }
 		}, 3000)

@@ -123,3 +123,140 @@ function bake(g, M) {
 	out.applyMatrix4(M)
 	return out
 }
+
+// one material per size of texture: after mergeByMaterial a model still draws once per material, and nearly
+// every SketchUp material has a texture of its own (2,256 of the models' 2,585 meshes). Its textures go into
+// texture arrays, one per size (64, 128, 256, 512 px; each scaled down to the size at or below its own, 512 at most), a layer each; its
+// parts are joined per array, each vertex carrying its layer, its texture coordinates (with the texture's own
+// offset and repeat baked in) and its material's colour. Plain colours join the 64 px array on a white
+// layer. Materials the shader would not reproduce (other maps, vertex colours, transmission, clamped textures
+// read outside their edge) stay as they are. The readback of the textures is spread over frames; the model
+// shows as merged by material meanwhile. Resolves when the model has switched over.
+const SIZES = [64, 128, 256, 512]
+let renderer = null, pending = 0
+export const setModelRenderer = r => { renderer = r } // to upload each array as soon as it is built
+export const atlasPending = () => pending // models still being switched over
+const OTHER_MAPS = ['normalMap', 'bumpMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'lightMap', 'alphaMap', 'displacementMap', 'clearcoatMap', 'transmissionMap', 'sheenColorMap', 'specularIntensityMap', 'specularColorMap', 'iridescenceMap', 'thicknessMap', 'anisotropyMap']
+const KEEP_ATTRS = new Set(['position', 'normal', 'uv', 'uv1', 'uv2', 'tangent'])
+let pixCanvas = null
+function pixels(img, S) {
+	if (!pixCanvas) { pixCanvas = new OffscreenCanvas(S, S); pixCanvas.ctx = pixCanvas.getContext('2d', { willReadFrequently: true }) }
+	if (pixCanvas.width !== S) { pixCanvas.width = pixCanvas.height = S }
+	const g = pixCanvas.ctx
+	g.clearRect(0, 0, S, S); g.drawImage(img, 0, 0, S, S)
+	return g.getImageData(0, 0, S, S).data
+}
+const imgOf = t => t && t.image && (t.image.width || t.image.videoWidth) ? t.image : null
+function atlasable(o) {
+	const m = o.material, g = o.geometry
+	if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(m) || !m.isMeshStandardMaterial || m.vertexColors) return false
+	if (Object.keys(g.morphAttributes).length || !g.attributes.position || !g.attributes.normal) return false
+	if (Object.keys(g.attributes).some(n => !KEEP_ATTRS.has(n))) return false // a patch's own attributes
+	if (OTHER_MAPS.some(k => m[k])) return false
+	if (m.transmission > 0 || m.clearcoat > 0 || m.sheen > 0 || m.iridescence > 0) return false
+	if (m.emissiveMap && m.emissiveMap !== m.map) return false
+	if (!m.map) return true
+	if (!imgOf(m.map) || m.map.channel !== 0 || !g.attributes.uv) return false
+	if (m.map.wrapS !== THREE.RepeatWrapping || m.map.wrapT !== THREE.RepeatWrapping) {
+		const uv = g.attributes.uv
+		for (let i = 0; i < uv.count; i++) { const u = uv.getX(i), v = uv.getY(i); if (u < -0.01 || u > 1.01 || v < -0.01 || v > 1.01) return false }
+	}
+	return true
+}
+const frame = () => new Promise(r => requestAnimationFrame(() => r()))
+
+export async function atlasModel(root, opts) {
+	pending++
+	try { return await atlas(root, opts) } finally { pending-- }
+}
+async function atlas(root, { budget = 6 } = {}) {
+	root.updateMatrixWorld(true)
+	const inv = root.matrixWorld.clone().invert(), parts = []
+	root.traverse(o => { if (atlasable(o)) parts.push(o) })
+	if (parts.length < 2) return root
+	// groups: everything the shader keeps per material, but the texture and the colour
+	const groups = new Map()
+	for (const o of parts) {
+		const m = o.material, img = imgOf(m.map)
+		const S = img ? SIZES.findLast(s => s <= Math.max(img.width, img.height)) ?? 64 : 64
+		const key = [m.type, S, m.side, m.transparent, m.opacity.toFixed(2), m.alphaTest, m.depthWrite, m.metalness.toFixed(2), m.roughness.toFixed(2), m.envMapIntensity.toFixed(2),
+			m.emissive.getHex() === 0 ? 0 : 1, lifted.has(m), m.polygonOffset, m.flatShading, m.customProgramCacheKey === THREE.Material.prototype.customProgramCacheKey ? '' : m.customProgramCacheKey(), o.castShadow, o.receiveShadow, o.renderOrder].join('|')
+		let e = groups.get(key)
+		if (!e) groups.set(key, e = { S, rep: m, rep3d: o, parts: [], layers: new Map() })
+		e.parts.push(o)
+		const t = img ? m.map : null
+		if (!e.layers.has(t)) e.layers.set(t, e.layers.size)
+	}
+	const used = new Set(), oldMats = new Set()
+	for (const e of groups.values()) {
+		if (e.parts.length < 2) continue
+		// the layers, read back a few at a time between frames
+		const { S } = e, L = e.layers.size, data = new Uint8Array(S * S * 4 * L)
+		let t0 = performance.now()
+		for (const [t, i] of e.layers) {
+			if (t) data.set(pixels(imgOf(t), S), i * S * S * 4)
+			else data.fill(255, i * S * S * 4, (i + 1) * S * S * 4)
+			if (performance.now() - t0 > budget) { await frame(); t0 = performance.now() }
+		}
+		const tex = new THREE.DataArrayTexture(data, S, S, L)
+		Object.assign(tex, { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, colorSpace: THREE.SRGBColorSpace, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping,
+			magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 4 })
+		tex.needsUpdate = true
+		tex.onUpdate = () => { tex.image.data = null } // uploaded: the GPU has it
+		if (renderer) { renderer.initTexture(tex); await frame() } // now, not when first in view, so the pixels can go
+		// the joined geometry: position, normal, colour (the material's), aAtlas (u, v, layer)
+		const geos = [], uvm = new THREE.Matrix3()
+		for (const o of e.parts) {
+			const m = o.material, g = bake(o.geometry, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)), n = g.attributes.position.count
+			const out = new THREE.BufferGeometry()
+			out.setAttribute('position', g.attributes.position); out.setAttribute('normal', g.attributes.normal); out.setIndex(g.index)
+			const col = new Float32Array(n * 3), at = new Float32Array(n * 3), layer = e.layers.get(m.map && imgOf(m.map) ? m.map : null)
+			const uv = g.attributes.uv
+			if (m.map) { m.map.updateMatrix(); uvm.copy(m.map.matrix) }
+			for (let i = 0; i < n; i++) {
+				col[i * 3] = m.color.r; col[i * 3 + 1] = m.color.g; col[i * 3 + 2] = m.color.b
+				if (m.map) { const u = uv.getX(i), v = uv.getY(i), E = uvm.elements; at[i * 3] = E[0] * u + E[3] * v + E[6]; at[i * 3 + 1] = E[1] * u + E[4] * v + E[7] } else { at[i * 3] = at[i * 3 + 1] = 0.5 }
+				at[i * 3 + 2] = layer
+			}
+			out.setAttribute('color', new THREE.BufferAttribute(col, 3)); out.setAttribute('aAtlas', new THREE.BufferAttribute(at, 3))
+			geos.push(out)
+			g.dispose()
+		}
+		const merged = mergeGeometries(geos, false)
+		if (!merged) { tex.dispose(); continue }
+		// the material: the group's first one, its texture swapped for the array, its patches kept
+		const r = e.rep, mat = r.clone()
+		mat.map = null; mat.emissiveMap = null; mat.vertexColors = true; mat.color.setRGB(1, 1, 1)
+		if (r.emissive.getHex() !== 0) mat.emissive.setRGB(1, 1, 1)
+		mat.defines = { ...r.defines }
+		const prev = r.onBeforeCompile, prevKey = r.customProgramCacheKey === THREE.Material.prototype.customProgramCacheKey ? '' : r.customProgramCacheKey()
+		mat.onBeforeCompile = (sh, rr) => {
+			prev?.call(mat, sh, rr)
+			sh.uniforms.uAtlas = { value: tex }
+			sh.vertexShader = sh.vertexShader
+				.replace('#include <common>', '#include <common>\nattribute vec3 aAtlas;\nvarying vec3 vAtlas;')
+				.replace('#include <begin_vertex>', '#include <begin_vertex>\nvAtlas = aAtlas;')
+			sh.fragmentShader = sh.fragmentShader
+				.replace('#include <common>', '#include <common>\nuniform highp sampler2DArray uAtlas;\nvarying vec3 vAtlas;\nvec4 atlasTexel;')
+				.replace('#include <map_fragment>', 'atlasTexel = texture(uAtlas, vec3(vAtlas.xy, floor(vAtlas.z + 0.5)));\ndiffuseColor *= atlasTexel;')
+				.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= atlasTexel.rgb * vColor.rgb;')
+		}
+		mat.customProgramCacheKey = () => prevKey + '|atlas'
+		if (lifted.has(r)) lifted.add(mat)
+		const mesh = new THREE.Mesh(merged, mat)
+		mesh.castShadow = e.rep3d.castShadow; mesh.receiveShadow = e.rep3d.receiveShadow; mesh.renderOrder = e.rep3d.renderOrder
+		for (const o of e.parts) { used.add(o); oldMats.add(o.material) }
+		root.add(mesh)
+	}
+	// the parts and their textures go
+	for (const o of used) { o.parent.remove(o); o.geometry.dispose() }
+	const still = new Set() // materials and textures parts left as they were still use
+	root.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) { still.add(m); for (const k of ['map', 'emissiveMap', ...OTHER_MAPS]) if (m[k]) still.add(m[k]) } })
+	for (const m of oldMats) {
+		if (still.has(m)) continue
+		lifted.delete(m)
+		for (const t of new Set([m.map, m.emissiveMap])) if (t && !still.has(t)) { t.dispose(); if (t.image?.close) t.image.close() }
+		m.dispose()
+	}
+	return root
+}

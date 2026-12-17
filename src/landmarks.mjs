@@ -12,7 +12,7 @@ import { conventionCenter } from './conventionCenter.mjs?v=3'
 import { heydarMosque } from './heydarMosque.mjs?v=2'
 import { tazaPir, jumaMosque, bibiHeybat } from './mosques.mjs?v=1'
 import { gymnasticsArena } from './arenas.mjs?v=1'
-import { loadGLB, solidify, placeModel, mergeByMaterial } from './glb.mjs?v=5'
+import { loadGLB, solidify, placeModel, mergeByMaterial, atlasModel, atlasPending } from './glb.mjs?v=6'
 import { flagSquare, FLAG_BASE } from './flagSquare.mjs?v=4'
 import { hilton, parkBulvar } from './boulevard.mjs?v=4'
 
@@ -1091,13 +1091,14 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 		Object.assign(o.material, { metalness: 0.45, roughness: 0.15, envMapIntensity: 0.55 })
 	})
 	let whBusy = 0
+	const NO_ATLAS = /[?&]noatlas\b/.test(location.search) // for comparing: the models merged by material only
 	const whPump = cam => {
 		while (whBusy < 3 && whQueue.length) {
 			let best = 0, bd = Infinity
 			for (let i = 0; i < whQueue.length; i++) { const q = whQueue[i], d = (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2; if (d < bd) { bd = d; best = i } }
 			const { w, holder } = whQueue.splice(best, 1)[0]
 			whBusy++
-			loadGLB(new URL(`../${w.file}?v=4`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); if (w.name === 'flame_towers') flameModel(m); if (FLOODLIT.has(w.name)) floodlit(m, uNight); if (w.win) litWindows(m, uNight, w.win); if (w.glass) glassy(m, w.glass); mergeByMaterial(m); terrainMode(holder, 'off'); copyBlocks(w, m) } }).finally(() => whBusy--)
+			loadGLB(new URL(`../${w.file}?v=4`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); if (w.name === 'flame_towers') flameModel(m); if (FLOODLIT.has(w.name)) floodlit(m, uNight); if (w.win) litWindows(m, uNight, w.win); if (w.glass) glassy(m, w.glass); mergeByMaterial(m); terrainMode(holder, 'off'); const done = () => { terrainMode(holder, 'off'); copyBlocks(w, m) }; if (w.name === 'flame_towers' || NO_ATLAS) done(); else atlasModel(m).then(done, e => { console.warn('atlas', w.name, e); done() }) } }).finally(() => whBusy--)
 		}
 	}
 	if (doc.flamePodium && ground) group.add(flamePodium(doc.flamePodium, proj, uNight, ground))
@@ -1131,6 +1132,6 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 		api.onFlameModel?.()
 	}
 
-	const api = { group, reuse, lights: av.obj, setWind: fp.setWind, onFlameModel: null, update(cam) { fp.update(); eye.update(); av.update(uTime.value); if (cam && whQueue.length) whPump(cam) } }
+	const api = { group, reuse, lights: av.obj, setWind: fp.setWind, onFlameModel: null, busy: () => whQueue.length + whBusy + atlasPending(), update(cam) { fp.update(); eye.update(); av.update(uTime.value); if (cam && whQueue.length) whPump(cam) } }
 	return api
 }

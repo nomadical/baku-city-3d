@@ -13,7 +13,7 @@
 import { spawn, execSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, dirname } from 'node:path'
+import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -89,7 +89,7 @@ const file = join('bench', `${result.date.slice(0, 10)}-${result.commit}${result
 writeFileSync(join(root, file), JSON.stringify(result, null, 1))
 
 // summary
-const old = compare ? JSON.parse(readFileSync(join(root, compare), 'utf8')) : null
+const old = compare ? JSON.parse(readFileSync(resolve(root, compare), "utf8")) : null
 const k = x => x >= 1e6 ? (x / 1e6).toFixed(2) + 'M' : x >= 1e3 ? (x / 1e3).toFixed(1) + 'k' : String(Math.round(x))
 const f = (x, d = 1) => x == null ? '–' : x.toFixed(d)
 const delta = (a, b) => b == null || a == null || !b ? '' : ` (${a >= b ? '+' : ''}${Math.round((a - b) / b * 100)}%)`
