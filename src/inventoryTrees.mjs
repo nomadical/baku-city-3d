@@ -98,8 +98,9 @@ function formGeometry(form) {
 	const g = BufferGeometryUtils.mergeGeometries(PARTS[form](), false)
 	g.computeVertexNormals()
 	const [r, ry, y] = LODS[form]
-	return { near: g, far: paint(new THREE.OctahedronGeometry(1, 0).scale(r, ry, r).translate(0, y, 0), LEAF) }
+	return { near: g, far: paint(new THREE.OctahedronGeometry(1, 0).scale(r, ry, r).translate(0, y, 0), LEAF), farMatrix: new THREE.Matrix4().makeTranslation(0, y, 0).scale(new THREE.Vector3(r, ry, r)) }
 }
+const UNIT_FAR = paint(new THREE.OctahedronGeometry(1, 0), LEAF)
 
 const hash = n => { const v = Math.sin(n * 12.9898) * 43758.5453; return v - Math.floor(v) }
 const AILING = /unsatisf/i
@@ -137,7 +138,7 @@ export function buildInventoryTrees(doc, proj, ground, { fit = null, lodDist = 1
 	const group = new THREE.Group(), sets = [], tileTrees = [], TILE = 500
 	const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0)
 	for (const [form, list] of Object.entries(byForm)) {
-		const { near, far: lodGeometry } = formGeometry(form)
+		const { near, far: lodGeometry, farMatrix } = formGeometry(form)
 		const mesh = new THREE.InstancedMesh(near, material, list.length)
 		list.forEach((t, i) => {
 			const k = hash(t.x + t.z * 1.7)
@@ -149,16 +150,70 @@ export function buildInventoryTrees(doc, proj, ground, { fit = null, lodDist = 1
 			mesh.setColorAt(i, c)
 		})
 		mesh.castShadow = mesh.receiveShadow = true
-		const set = tileInstances(mesh, { size: TILE, lodGeometry, lodDist, far, shadowDist })
+		// coarse 1: no far blocks per form; the far meshes of all forms are joined below, blocks included
+		const set = tileInstances(mesh, { size: TILE, lodGeometry, lodDist, far, shadowDist, coarse: 1 })
+		set.farMatrix = farMatrix
 		sets.push(set); group.add(set.group)
 		// each tile's trees, in the order of its instances (tileInstances keeps the mesh's order)
 		const byTile = new Map(), tileKey = (x, z) => Math.floor(x / TILE) + ',' + Math.floor(z / TILE)
 		for (const t of list) { const k = tileKey(Math.fround(t.x), Math.fround(t.z)); let a = byTile.get(k); if (!a) byTile.set(k, a = []); a.push(t) }
 		for (const t of set.tiles) tileTrees.push([t.near, byTile.get(t.tx + ',' + t.tz)])
 	}
+	// Far off every form is the same octahedron, only scaled: one far mesh per tile for all forms (the form's
+	// scale in each instance's matrix) instead of one per form, and one per block of 4 x 4 tiles drawn when
+	// all its tiles are far. The forms' own far meshes keep their LOD state but no longer draw.
+	// In the overview: ~255 far draws -> ~45.
+	const farTiles = new Map(), farBlocks = new Map(), BLOCK = 4
+	for (const st of sets) for (const t of st.tiles) {
+		if (!t.lod) continue
+		const k = t.tx + ',' + t.tz
+		let ft = farTiles.get(k); if (!ft) farTiles.set(k, ft = { srcs: [], tx: t.tx, tz: t.tz }); ft.srcs.push([t.lod, st.farMatrix])
+	}
+	const joined = srcs => {
+		const n = srcs.reduce((a, [l]) => a + l.count, 0)
+		const jm = new THREE.InstancedMesh(UNIT_FAR, material, n)
+		jm.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3)
+		jm.receiveShadow = true; jm.visible = false; jm.userData.srcs = srcs
+		fill(jm); group.add(jm)
+		// now, before fitting: a tree it drops gets a zero matrix (at the origin), which would stretch the
+		// sphere across the city; fitting only removes and shrinks, so this one stays a bound
+		jm.computeBoundingSphere()
+		return jm
+	}
+	function fill(jm) {
+		let j = 0
+		for (const [l, fm] of jm.userData.srcs) for (let i = 0; i < l.count; i++, j++) {
+			l.getMatrixAt(i, m); jm.setMatrixAt(j, m.multiply(fm))
+			l.getColorAt(i, c); jm.setColorAt(j, c)
+		}
+		jm.instanceMatrix.needsUpdate = true; jm.instanceColor.needsUpdate = true
+	}
+	for (const ft of farTiles.values()) {
+		ft.mesh = joined(ft.srcs)
+		const k = Math.floor(ft.tx / BLOCK) + ',' + Math.floor(ft.tz / BLOCK)
+		let b = farBlocks.get(k); if (!b) farBlocks.set(k, b = { tiles: [] }); b.tiles.push(ft)
+	}
+	for (const b of farBlocks.values()) if (b.tiles.length > 1) b.mesh = joined(b.tiles.flatMap(ft => ft.srcs))
+	function update(cam) {
+		const changed = sets.reduce((ch, st) => st.update(cam) || ch, false)
+		for (const ft of farTiles.values()) {
+			ft.far = ft.srcs.some(([l]) => l.visible)
+			for (const [l] of ft.srcs) l.visible = false
+			ft.mesh.visible = ft.far
+		}
+		for (const b of farBlocks.values()) {
+			if (!b.mesh) continue
+			b.mesh.visible = b.tiles.every(ft => ft.far)
+			if (b.mesh.visible) for (const ft of b.tiles) ft.mesh.visible = false
+		}
+		return changed
+	}
+
 	// after fitTreesToHouses edited the tiles: the trees it dropped can't be clicked, trimmed crowns have their new radius
 	function refresh() {
 		for (const s of sets) s.refresh()
+		for (const ft of farTiles.values()) fill(ft.mesh)
+		for (const b of farBlocks.values()) if (b.mesh) fill(b.mesh)
 		for (const [mesh, list] of tileTrees) {
 			const e = mesh.instanceMatrix.array
 			list.forEach((t, j) => { t.r = Math.hypot(e[j * 16], e[j * 16 + 2]); t.hidden = t.r === 0 })
@@ -185,7 +240,7 @@ export function buildInventoryTrees(doc, proj, ground, { fit = null, lodDist = 1
 		}
 		return best
 	}
-	return { group, trees, fitted, count: trees.length, at, tiles: sets.flatMap(s => s.tiles), refresh, update: cam => sets.reduce((ch, st) => st.update(cam) || ch, false) }
+	return { group, trees, fitted, count: trees.length, at, tiles: sets.flatMap(s => s.tiles), refresh, update }
 }
 
 // the card's rows: only what the register says
