@@ -90,7 +90,14 @@ export function buildTraffic(roadsDoc, proj, { elev = null, signalNodes = null, 
 	let pool = [], poolAt = null
 	function refreshPool(cx, cz) {
 		const out = [], r = Math.ceil(radius / CELL), gx = Math.floor(cx / CELL), gz = Math.floor(cz / CELL), seen = new Set()
-		for (let i = gx - r; i <= gx + r; i++) for (let j = gz - r; j <= gz + r; j++) for (const id of cells.get(i + ',' + j) || []) if (!seen.has(id)) { seen.add(id); out.push(id) }
+		// only ways that come within reach (the cells' corners lie beyond it): else, out over the bay with roads only
+		// in the corners, every spawn misses and is tried again for every idle car, every frame
+		const R2 = radius * radius
+		for (let i = gx - r; i <= gx + r; i++) for (let j = gz - r; j <= gz + r; j++) for (const id of cells.get(i + ',' + j) || []) {
+			if (seen.has(id)) continue
+			seen.add(id)
+			if (ways[id].P.some(([x, z]) => (x - cx) ** 2 + (z - cz) ** 2 < R2)) out.push(id)
+		}
 		// weight: expected cars on it
 		let sum = 0
 		pool = out.map(id => { const w = ways[id], m = w.L * (w.one ? w.per : 2 * w.per) * DENSITY[w.k] / 100; sum += m; return { id, cum: sum } })
@@ -191,10 +198,11 @@ export function buildTraffic(roadsDoc, proj, { elev = null, signalNodes = null, 
 		const h0 = Math.floor(mod(hour, 24)), f = mod(hour, 1)
 		const share = DAY[h0] + (DAY[(h0 + 1) % 24] - DAY[h0]) * f
 		const want = Math.min(capacity, Math.round(pool.total * share * (cam.y > 600 ? 0.5 : 1)))
-		let active = 0
+		let active = 0, misses = 0
 		for (const c of cars) if (c.on) active++
 		for (const c of cars) {
-			if (active < want && !c.on) { if (spawn(c, cx, cz)) active++ }
+			// a few misses and the rest wait for the next frame (a long way only partly within reach misses often)
+			if (active < want && !c.on) { if (misses < 24) { if (spawn(c, cx, cz)) active++; else misses++ } }
 			else if (active > want && c.on && rnd() < 0.02) { c.on = false; active-- }
 		}
 		// order each lane, then move: follow the car ahead, stop at red lights
