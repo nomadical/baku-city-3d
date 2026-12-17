@@ -353,7 +353,7 @@
 		import { Sky } from './src/sky160.mjs?v=2'
 		import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
-		import { buildNetwork, busesAt, attachSignals, attachLanes } from './src/busSim.mjs?v=16'
+		import { buildNetwork, busesAt, attachSignals, attachLanes } from './src/busSim.mjs?v=17'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
 		import { buildGbaTiles, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=12'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
@@ -1223,16 +1223,20 @@
 		// within BUS_NEAR of the camera a bus is drawn as the modelled bus instead (busModel.mjs); the box
 		// is already at real size there, so the swap doesn't jump
 		const BUS_NEAR = 140, MAXN = 400
-		// buses out of view (last frame's camera, with a margin for their trails): not drawn, no trail, and their
-		// position worked out only every fourth frame (busesAt's lazy), so one coming into view is at most 3 frames stale
+		// buses out of view (last frame's camera, with a margin for their trails): not drawn and no trail. A bus is
+		// moved (busesAt's lazy) every frame within 600 m of the camera, every second frame to 1.5 km and every fourth
+		// beyond that or out of view: at most 3 frames stale, under a metre at bus speeds, where it is a few pixels
 		const busView = new THREE.Frustum(), busViewM = new THREE.Matrix4(), busSphere = new THREE.Sphere()
 		let busFrame = 0
 		const busInView = (x, z) => { busSphere.center.set(x, ground(x, z) + 4, z); busSphere.radius = 150; return busView.intersectsSphere(busSphere) }
 		const busLazy = b => {
 			if (b._h === undefined) { let h = 0; for (let i = 0; i < b.id.length; i++) h = (h * 31 + b.id.charCodeAt(i)) | 0; b._h = h & 3 }
-			if (((busFrame + b._h) & 3) === 0) return false
+			const f = busFrame + b._h
+			if ((f & 3) === 0) return false
 			const [x, z] = proj(b.lon, b.lat)
-			return !busInView(x, z)
+			if (!busInView(x, z)) return true
+			const d = Math.hypot(x - camera.position.x, z - camera.position.z, camera.position.y)
+			return d < 600 ? false : d < 1500 ? (f & 1) !== 0 : true
 		}
 		const busNear = buildBusModel(MAXN, uNight)
 		busNear.mesh.count = 1 // one instance far below ground, so warmUp draws (and finishes) its shaders

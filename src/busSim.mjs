@@ -810,8 +810,8 @@ function placeAlong(dir, frac, c) {
 // keep(route, departureSec, k): optional filter applied per trip at departure, so thinning the
 // timetable never removes a bus mid-route.
 // The bus objects are the trip's own, updated in place each call (same id, same object).
-// lazy(bus): optional; true when this bus's position may stay as it was last frame (off screen, say). Its
-// distance and progress still move on; lon, lat and bearing catch up on the next frame it is not lazy.
+// lazy(bus): optional; true when this bus may stay as it was last frame (off screen or far, say): it is handed
+// out unchanged, and catches up (distance, progress, position, heading) on the next frame it is not lazy.
 export function busesForRoute(route, nowSec, headwayMin, keep, out = [], lazy = null) {
 	const headway = headwayMin * 60
 	route.dirs.forEach((dir, di) => {
@@ -831,6 +831,7 @@ export function busesForRoute(route, nowSec, headwayMin, keep, out = [], lazy = 
 			if (!slot || slot.k !== k || slot.headway !== headway) ring[k & (RING - 1)] = slot = { k, headway, keep: kept(keep, route, dir, headway, k * headway + phase, k), c: null }
 			if (!slot.keep) continue
 			const dep = k * headway + phase, c = slot.c || (slot.c = liveTrip(route, dir, k))
+			if (c.placed && lazy && lazy(c.bus)) { out.push(c.bus); continue }
 			let dist
 			if (dir.plan) {
 				// a finished timeline does not change: kept on the trip, it saves the lookup and the check each frame
@@ -840,7 +841,7 @@ export function busesForRoute(route, nowSec, headwayMin, keep, out = [], lazy = 
 			} else dist = distanceAtElapsed(dir, elapsed, route.durSec)
 			if (dir.plan && elapsed >= route.durSec && dist >= dir.total) continue
 			const frac = dist / dir.total
-			const bus = c.placed && lazy && lazy(c.bus) ? c.bus : placeAlong(dir, frac, c)
+			const bus = placeAlong(dir, frac, c)
 			c.placed = true
 			bus.progress = frac
 			bus.dist = dist // metres along `path`; with path, lets a renderer draw the road behind the bus
