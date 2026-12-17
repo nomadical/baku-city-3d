@@ -3,12 +3,13 @@
 // Messages in: { fetch: url } (start downloading at once), then { proj, terrain, pitched } (build).
 // Message out: buildGbaTiles' { houses, near, far } with every array transferred, or null if the file failed.
 import { buildGbaTiles } from './gbaCore.mjs?v=5'
+import { fetchGba } from './packed.mjs?v=1'
 import { makeGround } from './groundSample.mjs?v=1'
 import { makePalette, Rgb } from './palette.mjs?v=5'
 
 let doc = null
 onmessage = async ({ data: m }) => {
-	if (m.fetch) { doc = fetch(m.fetch).then(r => (r.ok ? r.json() : null)).catch(() => null); return }
+	if (m.fetch) { doc = fetchGba(m.fetch); return } // the binary file, or the JSON (packed.mjs)
 	const d = await doc
 	if (!d) { postMessage(null); return }
 	const { KX, KY, LON0, LAT0 } = m.proj

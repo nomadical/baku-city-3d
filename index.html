@@ -410,6 +410,7 @@
 		import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 		import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 		import { adaptiveResolution } from './src/adaptiveRes.mjs?v=4'
+		import { fetchJSON, fetchGba } from './src/packed.mjs?v=1'
 		import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 
 		const LON0 = 49.85, LAT0 = 40.375
@@ -628,26 +629,28 @@
 		}
 
 		// --- load data, build geometry ---
+		// the big coordinate files come packed for the wire (packed.mjs; scripts/pack_data.mjs), decoded here
+		const must = url => fetchJSON(url).then(d => d || Promise.reject(new Error(`${url} failed to load`)))
 		// GlobalBuildingAtlas houses OSM lacks (optional): fetched alongside, built after the city is on screen
-		const parkDetailReq = fetch('./data/park_detail.json?v=3').then(r => r.ok ? r.json() : null).catch(() => null)
+		const parkDetailReq = fetchJSON('./data/park_detail.json?v=4')
 		const monumentsReq = fetch('./data/monuments.json?v=7').then(r => r.ok ? r.json() : {}).catch(() => ({}))
 		const terrainReq = loadTerrain(new URLSearchParams(location.search).has('flat') ? null : './data/terrain') // ?flat: the old flat city, for comparison
 		// the GBA houses: downloaded, parsed and built into tiles by a worker (gbaWorker.mjs), started now
-		const GBA_URL = new URL('./data/buildings_gba.json?v=13', location.href).href
+		const GBA_URL = new URL('./data/buildings_gba.json?v=14', location.href).href
 		let gbaWorker = null
-		try { gbaWorker = new Worker(new URL('./src/gbaWorker.mjs?v=8', location.href), { type: 'module' }); gbaWorker.postMessage({ fetch: GBA_URL }) } catch (e) { gbaWorker = null }
+		try { gbaWorker = new Worker(new URL('./src/gbaWorker.mjs?v=9', location.href), { type: 'module' }); gbaWorker.postMessage({ fetch: GBA_URL }) } catch (e) { gbaWorker = null }
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, treesBuf, inventoryDoc] = await Promise.all([
-			fetch('./data/buildings.json?v=27').then(r => r.json()),
+			must('./data/buildings.json?v=28'),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
 			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
-				.catch(() => fetch('./data/bus_routes_osm.json').then(r => r.ok ? r.json() : { routes: [] }))
+				.catch(() => fetchJSON('./data/bus_routes_osm.json?v=2').then(d => d || { routes: [] }))
 				.catch(() => ({ routes: [] })),
-			fetch('./data/water.json?v=2').then(r => r.json()),
+			must('./data/water.json?v=3'),
 			fetch('./data/metro.json').then(r => r.json()),
-			fetch('./data/roads.json?v=12').then(r => r.json()),
-			fetch('./data/green.json?v=4').then(r => r.json()),
+			must('./data/roads.json?v=13'),
+			must('./data/green.json?v=5'),
 			fetch('./data/landmarks.json?v=26').then(r => r.json()).then(d => fetch('./data/warehouse.json?v=20').then(r => r.json()).then(w => fetch('./data/block_reuse.json?v=2').then(r => r.ok ? r.json() : { copies: [] }).catch(() => ({ copies: [] })).then(c => ({ ...d, warehouse: w.models, blockReuse: c.copies })))),
-			fetch('./data/rail.json').then(r => r.json()),
+			must('./data/rail.json?v=2'),
 			fetch('./data/piers.json?v=2').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
 			fetch('./data/city_detail.json?v=23').then(r => r.ok ? r.json() : {}).catch(() => ({})),
 			// the city's tree register (inventoryTrees.mjs), plus the canopy map's trees in the woods it skips
@@ -665,7 +668,7 @@
 		function buildHouses() {
 			const pitched = !SMALL
 			// on this thread, the same code, if there's no worker (or it fails)
-			const here = () => fetch(GBA_URL).then(r => (r.ok ? r.json() : null)).catch(() => null)
+			const here = () => fetchGba(GBA_URL)
 				.then(doc => doc && buildGbaTiles(doc, proj, ground, makePalette(THREE.Color), pitched))
 			if (!gbaWorker) return here()
 			return new Promise(resolve => {
