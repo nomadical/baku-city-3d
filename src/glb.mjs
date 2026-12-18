@@ -68,6 +68,23 @@ export function solidify(obj) {
 	return obj
 }
 
+// a restyled model (scripts/restyle_warehouse.mjs: flat colours, no photos) lit as the city's own buildings are
+// (index.html buildingMat): no daytime lift, which on a flat colour only washes the shaded sides out, the same
+// faint emissive, roughness and share of the sky. Glass (the model's `glass` list) is set afterwards.
+export function cityLike(obj) {
+	obj.traverse(o => {
+		if (!o.isMesh) return
+		for (const m of [].concat(o.material)) {
+			lifted.delete(m)
+			if (m.emissive) { m.emissive.setHex(0x0b1018); m.emissiveMap = null; m.emissiveIntensity = 0.3 }
+			Object.assign(m, { roughness: 0.86, metalness: 0.05, envMapIntensity: 0.35 })
+			m.userData.city = true
+			m.needsUpdate = true
+		}
+	})
+	return obj
+}
+
 // world placement of a model: its own point `pivot` ([x, z], model units) goes to (x, z); its own direction
 // `front` ([x, z]) turns to the compass bearing `bearing`; uniform `scale`. Base at y = 0 of the holder.
 export function placeModel(holder, model, { pivot = [0, 0], front = [0, 1], bearing = 0, scale = 1 }) {
@@ -237,7 +254,8 @@ async function atlas(root, { budget = 6 } = {}) {
 		// the material: the group's first one, its texture swapped for the array, its patches kept
 		const r = e.rep, mat = r.clone()
 		mat.map = null; mat.emissiveMap = null; mat.vertexColors = true; mat.color.setRGB(1, 1, 1)
-		if (r.emissive.getHex() !== 0) mat.emissive.setRGB(1, 1, 1)
+		const lift = r.emissive.getHex() !== 0 && !r.userData.city // emissive per part (its texture and colour); a city-like model keeps its plain one
+		if (lift) mat.emissive.setRGB(1, 1, 1)
 		mat.defines = { ...r.defines }
 		const prev = r.onBeforeCompile, prevKey = r.customProgramCacheKey === THREE.Material.prototype.customProgramCacheKey ? '' : r.customProgramCacheKey()
 		mat.onBeforeCompile = (sh, rr) => {
@@ -249,9 +267,9 @@ async function atlas(root, { budget = 6 } = {}) {
 			sh.fragmentShader = sh.fragmentShader
 				.replace('#include <common>', '#include <common>\nuniform highp sampler2DArray uAtlas;\nvarying vec3 vAtlas;\nvec4 atlasTexel;')
 				.replace('#include <map_fragment>', 'atlasTexel = texture(uAtlas, vec3(vAtlas.xy, floor(vAtlas.z + 0.5)));\ndiffuseColor *= atlasTexel;')
-				.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= atlasTexel.rgb * vColor.rgb;')
+				.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + (lift ? 'totalEmissiveRadiance *= atlasTexel.rgb * vColor.rgb;' : ''))
 		}
-		mat.customProgramCacheKey = () => prevKey + '|atlas'
+		mat.customProgramCacheKey = () => prevKey + '|atlas' + (lift ? '' : '0')
 		if (lifted.has(r)) lifted.add(mat)
 		const mesh = new THREE.Mesh(merged, mat)
 		mesh.castShadow = e.rep3d.castShadow; mesh.receiveShadow = e.rep3d.receiveShadow; mesh.renderOrder = e.rep3d.renderOrder

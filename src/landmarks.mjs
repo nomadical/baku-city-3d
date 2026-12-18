@@ -12,7 +12,7 @@ import { conventionCenter } from './conventionCenter.mjs?v=3'
 import { heydarMosque } from './heydarMosque.mjs?v=2'
 import { tazaPir, jumaMosque, bibiHeybat } from './mosques.mjs?v=1'
 import { gymnasticsArena } from './arenas.mjs?v=1'
-import { loadGLB, solidify, placeModel, mergeByMaterial, atlasModel, atlasPending, singlePass } from './glb.mjs?v=7'
+import { loadGLB, solidify, cityLike, placeModel, mergeByMaterial, atlasModel, atlasPending, singlePass } from './glb.mjs?v=9'
 import { flagSquare, FLAG_BASE } from './flagSquare.mjs?v=4'
 import { hilton, parkBulvar } from './boulevard.mjs?v=4'
 
@@ -1111,7 +1111,7 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 			for (let i = 0; i < whQueue.length; i++) { const q = whQueue[i], d = (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2; if (d < bd) { bd = d; best = i } }
 			const { w, holder } = whQueue.splice(best, 1)[0]
 			whBusy++
-			loadGLB(new URL(`../${w.file}?v=4`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); if (w.name === 'flame_towers') flameModel(m); if (FLOODLIT.has(w.name)) floodlit(m, uNight); if (w.win) litWindows(m, uNight, w.win); if (w.glass) glassy(m, w.glass); mergeByMaterial(m); terrainMode(holder, 'off'); const done = () => { terrainMode(holder, 'off'); copyBlocks(w, m); settle(m) }; if (w.name === 'flame_towers' || NO_ATLAS) done(); else atlasModel(m).then(done, e => { console.warn('atlas', w.name, e); done() }) } }).finally(() => whBusy--)
+			loadGLB(new URL(`../${w.file}?v=5`, import.meta.url)).then(m => { if (m) { holder.add(solidify(m)); if (w.style) cityLike(m); if (w.name === 'flame_towers') flameModel(m); if (FLOODLIT.has(w.name)) floodlit(m, uNight); if (w.win) litWindows(m, uNight, w.win); if (w.glass) glassy(m, w.glass); mergeByMaterial(m); terrainMode(holder, 'off'); const done = () => { terrainMode(holder, 'off'); copyBlocks(w, m); settle(m) }; if (w.name === 'flame_towers' || NO_ATLAS) done(); else atlasModel(m).then(done, e => { console.warn('atlas', w.name, e); done() }) } }).finally(() => whBusy--)
 		}
 	}
 	if (doc.flamePodium && ground) group.add(flamePodium(doc.flamePodium, proj, uNight, ground))
