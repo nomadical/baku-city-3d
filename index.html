@@ -672,9 +672,10 @@
 		// worker's script loads through this thread, which is then busy building the city for seconds
 		// the streets' geometry, built by a worker from the start (streetWorker.mjs): it reads the roads itself
 		const ROADS_URL = './data/roads.json?v=13', DETAIL_URL = './data/city_detail.json?v=23'
+		let streetWorker = null
 		const streetsReq = new Promise(res => {
 			try {
-				const w = new Worker(new URL('./src/streetWorker.mjs?v=1', location.href), { type: 'module' })
+				const w = streetWorker = new Worker(new URL('./src/streetWorker.mjs?v=2', location.href), { type: 'module' })
 				const done = d => { clearTimeout(late); res(d); w.terminate() }, late = setTimeout(() => done({ error: 'no answer in 30 s' }), 30000)
 				w.onmessage = e => done(e.data)
 				w.onerror = e => { e.preventDefault(); done({ error: e.message || 'worker error' }) }
@@ -705,6 +706,8 @@
 		let gbaLod = null; const GBA_FAR = 3500 // houses: roofs standing in for them beyond this (m, + half the camera height)
 		// topography: heights go on in the vertex shader (terrain.mjs); ground(x, z) is the same lookup on the CPU
 		const terrain = await terrainReq
+		// the street worker drapes the streets itself (as drapeFine below)
+		streetWorker?.postMessage({ terrain: { on: terrain.on, grid: terrain.grid, data: terrain.data, tol: SMALL ? 0.05 : 0.02, farTol: 0.25 } })
 		installTerrain(terrain)
 		const ground = terrain.ground
 		// the house build needs the ground under each footprint: start it now, alongside the rest of the loading
@@ -1635,8 +1638,10 @@
 		const elClock = document.getElementById('clock'), elCount = document.getElementById('count'), elSun = document.getElementById('sun'), elTrains = document.getElementById('trains'), elRail = document.getElementById('rail')
 
 		// the streets from their worker, or built here if it failed
+		let streetsDraped = false
 		{
 			const got = await streetsReq
+			streetsDraped = !got.error && got.draped
 			if (got.error) console.warn('streets: built on the main thread', got.error)
 			const near = got.error ? buildStreets(roadsDoc, proj, elev, { mats: streetSurf }) : streetMeshes(got.near, { mats: streetSurf })
 			streetSurf.group.add(...near.group.children)
@@ -1645,10 +1650,10 @@
 		// draped overlays split where the ground curves, so centimetre-thin layers keep their order on slopes;
 		// the street lamps' own point shader gets the lookup; culling bounds move up onto the ground
 		if (terrain.on) {
-			for (const o of [streetSurf.group, green.mesh, parkDetail && parkDetail.surfaces, elev.mesh, metroGroup, railGroup, streets.group, lines].filter(Boolean)) drapeFine(o, terrain, SMALL ? 0.05 : 0.02) // ~0.9 s on a laptop
+			for (const o of [!streetsDraped && streetSurf.group, green.mesh, parkDetail && parkDetail.surfaces, elev.mesh, metroGroup, railGroup, streets.group, lines].filter(Boolean)) drapeFine(o, terrain, SMALL ? 0.05 : 0.02) // ~0.9 s on a laptop
 			if (lakesMesh) drapeFine(lakesMesh, terrain, 0.15, 6) // lakes sit 0.3 m over the ground: a coarser drape keeps them above it
 			// far streets only lie over coarse ground, which sits >= 0.3 m under the fine surface: a coarser drape will do
-			if (streetsFar) drapeFine(streetsFar.group, terrain, 0.25)
+			if (streetsFar && !streetsDraped) drapeFine(streetsFar.group, terrain, 0.25)
 			streets.group.traverse(o => {
 				const m = o.material
 				if (!m || !m.isShaderMaterial || !m.vertexShader.includes('vec4 mv = modelViewMatrix * vec4(position, 1.0);')) return

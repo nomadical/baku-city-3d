@@ -8,6 +8,7 @@
 // ground(x, z) on the CPU is the same bilinear lookup as the shader's, for cameras, labels and picking.
 import * as THREE from 'three'
 import { makeGround } from './groundSample.mjs?v=1'
+import { curvature, tessellateArrays } from './drapeCore.mjs?v=1'
 
 const GLSL_COMMON = `
 uniform highp sampler2D uTerrain;
@@ -211,98 +212,15 @@ export function drapeFine(obj, t, tol = 0.02, minLen = 2) {
 		if (g) o.geometry = g
 	})
 }
-// max |second difference| / step^2 around each sample (a bound on the bilinear surface's curvature)
-function curvature(t) {
-	const { w, h, step } = t.grid, H = t.uniforms.uTerrain.value.image.data, K = new Float32Array(w * h)
-	const c = new Float32Array(w * h)
-	for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) {
-		const q = j * w + i
-		c[q] = Math.max(Math.abs(H[q - 1] + H[q + 1] - 2 * H[q]), Math.abs(H[q - w] + H[q + w] - 2 * H[q]), Math.abs(H[q - w - 1] + H[q + w + 1] - H[q - w + 1] - H[q + w - 1]) / 2) / (step * step)
-	}
-	for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-		let m = 0
-		for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const jj = j + dj, ii = i + di; if (jj >= 0 && ii >= 0 && jj < h && ii < w) m = Math.max(m, c[jj * w + ii]) }
-		K[j * w + i] = m * 1.5
-	}
-	return K
-}
 function tessellate(geo, mw, t, K, tol, minLen, lines) {
-	const ground = t.ground, { x0, z0, step, w, h } = t.grid
-	const kAt = (x, z) => { const i = Math.round((x - x0) / step), j = Math.round((z - z0) / step); return i < 0 || j < 0 || i >= w || j >= h ? 0 : K[j * w + i] }
 	const names = Object.keys(geo.attributes)
 	if (names.some(n => geo.attributes[n].isInterleavedBufferAttribute)) return null
-	const pos = geo.attributes.position.array, n0 = geo.attributes.position.count
-	const e = mw.elements
-	const X = i => e[0] * pos[i * 3] + e[4] * pos[i * 3 + 1] + e[8] * pos[i * 3 + 2] + e[12]
-	const Z = i => e[2] * pos[i * 3] + e[6] * pos[i * 3 + 1] + e[10] * pos[i * 3 + 2] + e[14]
-	// edge length if it must be split, else 0 (positions of new vertices are read from the grown arrays)
-	let P = pos
-	const XP = i => e[0] * P[i * 3] + e[4] * P[i * 3 + 1] + e[8] * P[i * 3 + 2] + e[12]
-	const ZP = i => e[2] * P[i * 3] + e[6] * P[i * 3 + 1] + e[10] * P[i * 3 + 2] + e[14]
-	const need = (a, b) => {
-		const ax = XP(a), az = ZP(a), bx = XP(b), bz = ZP(b), L2 = (bx - ax) ** 2 + (bz - az) ** 2
-		if (L2 < minLen * minLen) return 0
-		const mx = (ax + bx) / 2, mz = (az + bz) / 2
-		if (L2 / 8 * Math.max(kAt(ax, az), kAt(mx, mz), kAt(bx, bz)) <= tol && L2 < 4 * step * step) return 0
-		return Math.abs(ground(mx, mz) - (ground(ax, az) + ground(bx, bz)) / 2) > tol ? Math.sqrt(L2) : 0
-	}
-	// quick pass: anything to split at all?
-	const src = geo.index ? geo.index.array : null, ni = src ? src.length : n0
-	const I = q => src ? src[q] : q
-	let any = false
-	const per = lines ? 2 : 3
-	for (let q = 0; q + per - 1 < ni && !any; q += per) {
-		if (need(I(q), I(q + 1))) any = true
-		else if (!lines && (need(I(q + 1), I(q + 2)) || need(I(q + 2), I(q)))) any = true
-	}
-	if (!any) return null
-	// growable copies of every attribute
-	let cap = Math.ceil(n0 * 1.25) + 64, count = n0
-	const attrs = names.map(n => { const A = geo.attributes[n]; const arr = new A.array.constructor(cap * A.itemSize); arr.set(A.array.subarray(0, n0 * A.itemSize)); return { n, A, s: A.itemSize, arr } })
-	const pa = attrs.find(a => a.n === 'position')
-	P = pa.arr
-	const grow = () => {
-		cap = Math.ceil(cap * 1.5)
-		for (const a of attrs) { const arr = new a.arr.constructor(cap * a.s); arr.set(a.arr); a.arr = arr }
-		P = pa.arr
-	}
-	const mids = new Map()
-	const mid = (a, b) => {
-		const key = a < b ? a * 67108864 + b : b * 67108864 + a
-		let m = mids.get(key)
-		if (m !== undefined) return m
-		if (count >= cap) grow()
-		m = count++
-		for (const at of attrs) { const s = at.s, d = at.arr; for (let c = 0; c < s; c++) d[m * s + c] = (d[a * s + c] + d[b * s + c]) / 2 }
-		mids.set(key, m)
-		return m
-	}
-	let out = new Uint32Array(Math.ceil(ni * 1.3) + 64), no = 0
-	const push = (...v) => { if (no + v.length > out.length) { const o2 = new Uint32Array(out.length * 2); o2.set(out); out = o2 } for (const x of v) out[no++] = x }
-	const stack = []
-	for (let q = 0; q + per - 1 < ni; q += per) {
-		if (lines) {
-			stack.push(I(q), I(q + 1), 0)
-			while (stack.length) {
-				const d = stack.pop(), b = stack.pop(), a = stack.pop()
-				if (d < 10 && need(a, b)) { const m = mid(a, b); stack.push(a, m, d + 1, m, b, d + 1) } else push(a, b)
-			}
-		} else {
-			stack.push(I(q), I(q + 1), I(q + 2), 0)
-			while (stack.length) {
-				const d = stack.pop(), c = stack.pop(), b = stack.pop(), a = stack.pop()
-				if (d >= 12) { push(a, b, c); continue }
-				const la = need(a, b), lb = need(b, c), lc = need(c, a)
-				if (!la && !lb && !lc) { push(a, b, c); continue }
-				if (la >= lb && la >= lc) { const m = mid(a, b); stack.push(a, m, c, d + 1, m, b, c, d + 1) }
-				else if (lb >= lc) { const m = mid(b, c); stack.push(a, b, m, d + 1, a, m, c, d + 1) }
-				else { const m = mid(c, a); stack.push(a, b, m, d + 1, m, b, c, d + 1) }
-			}
-		}
-	}
+	const plain = { attributes: Object.fromEntries(names.map(n => { const A = geo.attributes[n]; return [n, { array: A.array.subarray(0, A.count * A.itemSize), itemSize: A.itemSize, normalized: A.normalized }] })), index: geo.index ? geo.index.array : null }
+	const r = tessellateArrays(plain, mw.elements, t.ground, t.grid, K, tol, minLen, lines)
+	if (!r) return null
 	const g = new THREE.BufferGeometry()
-	for (const a of attrs) g.setAttribute(a.n, new THREE.BufferAttribute(a.arr.slice(0, count * a.s), a.s, a.A.normalized))
-	g.setIndex(new THREE.BufferAttribute(count > 65535 ? out.slice(0, no) : Uint16Array.from(out.subarray(0, no)), 1))
+	for (const n of names) { const A = r.attributes[n]; g.setAttribute(n, new THREE.BufferAttribute(A.array, A.itemSize, A.normalized)) }
+	g.setIndex(new THREE.BufferAttribute(r.index, 1))
 	g.userData = geo.userData
 	return g
 }
