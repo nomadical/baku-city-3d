@@ -1,0 +1,1669 @@
+{
+ "readyMs": 4525,
+ "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+ "results": [
+  {
+   "view": "street-day",
+   "fps": 59.97340091806231,
+   "cpuFrameMs": 4.2862499982118605,
+   "cpuFrameP95": 5,
+   "renderCpuMs": 2.4904166678587596,
+   "gpuMs": 6.480602233333334,
+   "programs": 367,
+   "geometries": 668,
+   "textures": 308,
+   "heapMB": 2574,
+   "pixelRatio": 1.5,
+   "size": [
+    1440,
+    723
+   ],
+   "sections": {
+    "render": 2.49,
+    "buses": 0.8,
+    "landmarks, fountains": 0.25,
+    "traffic": 0.23,
+    "near detail lods": 0.14,
+    "trails": 0.08,
+    "pedestrians": 0.07,
+    "metro": 0.06,
+    "detail (boats, flags…)": 0.05,
+    "camera": 0.05,
+    "sun, weather": 0.03,
+    "rail, funicular": 0.02,
+    "ground lod": 0.01,
+    "labels": 0.01,
+    "lamps, glints": 0,
+    "(before render)": 0
+   },
+   "calls": 229,
+   "shCalls": 213,
+   "tris": 3614998,
+   "shTris": 2043542,
+   "systems": [
+    {
+     "label": "if (inventory) scene.add(inventory.group)  :1070",
+     "calls": 52,
+     "shCalls": 96,
+     "tris": 289238,
+     "shTris": 888470
+    },
+    {
+     "label": "scene.add(landmarks.group)  :920",
+     "calls": 15,
+     "shCalls": 65,
+     "tris": 18610,
+     "shTris": 96128
+    },
+    {
+     "label": "scene.add(buildingMesh)  :888",
+     "calls": 30,
+     "shCalls": 9,
+     "tris": 324520,
+     "shTris": 173167
+    },
+    {
+     "label": "if (parkDetail) scene.add(parkDetail.group), freeze(parkDetail.group)  :1017",
+     "calls": 29,
+     "shCalls": 3,
+     "tris": 180132,
+     "shTris": 76872
+    },
+    {
+     "label": "scene.add(landmarks.reuse)  :923",
+     "calls": 10,
+     "shCalls": 10,
+     "tris": 357706,
+     "shTris": 357706
+    },
+    {
+     "label": "scene.add(parkedCars.mesh)  :1064",
+     "calls": 15,
+     "shCalls": 3,
+     "tris": 72330,
+     "shTris": 16680
+    },
+    {
+     "label": "scene.add(metroGroup)  :1331",
+     "calls": 14,
+     "shCalls": 0,
+     "tris": 14238,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(detail.group)  :941",
+     "calls": 3,
+     "shCalls": 5,
+     "tris": 38350,
+     "shTris": 39146
+    },
+    {
+     "label": "scene.add(fountains.group)  :1068",
+     "calls": 6,
+     "shCalls": 2,
+     "tris": 66423,
+     "shTris": 28010
+    },
+    {
+     "label": "scene.add(signals.group)  :997",
+     "calls": 4,
+     "shCalls": 3,
+     "tris": 63614,
+     "shTris": 34244
+    },
+    {
+     "label": ".then(d => { if (d) scene.add(buildMetroEntrances(d, proj, ground, …",
+     "calls": 5,
+     "shCalls": 2,
+     "tris": 17864,
+     "shTris": 16272
+    },
+    {
+     "label": "scene.add(traffic.group)  :1060",
+     "calls": 3,
+     "shCalls": 3,
+     "tris": 38700,
+     "shTris": 38700
+    },
+    {
+     "label": "scene.add(pedestrians.group)  :1063",
+     "calls": 3,
+     "shCalls": 3,
+     "tris": 0,
+     "shTris": 0
+    },
+    {
+     "label": "fetch('./data/oil_tanks.json?v=2').then(r => r.ok ? r.json() : null…",
+     "calls": 3,
+     "shCalls": 3,
+     "tris": 44184,
+     "shTris": 44184
+    },
+    {
+     "label": "scene.add(monuments.group)  :1004",
+     "calls": 2,
+     "shCalls": 2,
+     "tris": 52188,
+     "shTris": 52188
+    },
+    {
+     "label": "scene.add(parkTrees.group)  :1069",
+     "calls": 4,
+     "shCalls": 0,
+     "tris": 6776,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(railGroup)  :1387",
+     "calls": 3,
+     "shCalls": 1,
+     "tris": 40087,
+     "shTris": 14664
+    },
+    {
+     "label": "scene.add(metroCars.group)  :1431",
+     "calls": 4,
+     "shCalls": 0,
+     "tris": 19530,
+     "shTris": 0
+    },
+    {
+     "label": "if (portals) { freeze(portals); scene.add(portals) }  :1262",
+     "calls": 2,
+     "shCalls": 1,
+     "tris": 26112,
+     "shTris": 22576
+    },
+    {
+     "label": "scene.add(gbaMesh, gbaFar)  :1756",
+     "calls": 2,
+     "shCalls": 0,
+     "tris": 471110,
+     "shTris": 0
+    },
+    {
+     "label": "if (landmarksDoc.boulevardRail) scene.add(boulevardRail(landmarksDo…",
+     "calls": 1,
+     "shCalls": 1,
+     "tris": 53508,
+     "shTris": 53508
+    },
+    {
+     "label": "scene.add(elev.mesh)  :971",
+     "calls": 1,
+     "shCalls": 1,
+     "tris": 91027,
+     "shTris": 91027
+    },
+    {
+     "label": "scene.add(streetSurf.group)  :991",
+     "calls": 2,
+     "shCalls": 0,
+     "tris": 676815,
+     "shTris": 0
+    },
+    {
+     "label": "if (streetsFar) scene.add(streetsFar.group)  :993",
+     "calls": 2,
+     "shCalls": 0,
+     "tris": 188668,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(sea)  :1099",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 4099,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(sky)  :548",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 12,
+     "shTris": 0
+    },
+    {
+     "label": "if (groundLod) scene.add(groundLod.group)  :961",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 49920,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(groundPlane)  :957",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 2,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(green.mesh)  :1000",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 59457,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(lakesMesh)  :1114",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 40904,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(isl)  :1123",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 702,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(piers)  :1192",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 1304,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(busNear.mesh)  :1310",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 1620,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(lines)  :1237",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 172372,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(streets.group)  :1419",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 131784,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(trails.mesh)  :1435",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 1087,
+     "shTris": 0
+    },
+    {
+     "label": "weather.mjs:77",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 2,
+     "shTris": 0
+    },
+    {
+     "label": "post / overlays",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 3,
+     "shTris": 0
+    }
+   ]
+  },
+  {
+   "view": "overview-day",
+   "fps": 59.997489644784736,
+   "cpuFrameMs": 6.181666669249535,
+   "cpuFrameP95": 7.100000023841858,
+   "renderCpuMs": 4.34249999721845,
+   "gpuMs": 10.875034266666667,
+   "programs": 371,
+   "geometries": 779,
+   "textures": 312,
+   "heapMB": 2575,
+   "pixelRatio": 1.5,
+   "size": [
+    1440,
+    723
+   ],
+   "sections": {
+    "render": 4.35,
+    "buses": 0.91,
+    "trails": 0.38,
+    "landmarks, fountains": 0.19,
+    "near detail lods": 0.11,
+    "pedestrians": 0.06,
+    "metro": 0.05,
+    "detail (boats, flags…)": 0.03,
+    "camera": 0.03,
+    "sun, weather": 0.02,
+    "ground lod": 0.02,
+    "rail, funicular": 0.01,
+    "traffic": 0.01,
+    "lamps, glints": 0,
+    "(before render)": 0,
+    "labels": 0
+   },
+   "calls": 791,
+   "shCalls": 362,
+   "tris": 5959435,
+   "shTris": 1870220,
+   "systems": [
+    {
+     "label": "scene.add(landmarks.group)  :920",
+     "calls": 335,
+     "shCalls": 238,
+     "tris": 1099755,
+     "shTris": 611879
+    },
+    {
+     "label": "if (inventory) scene.add(inventory.group)  :1070",
+     "calls": 107,
+     "shCalls": 13,
+     "tris": 622994,
+     "shTris": 48338
+    },
+    {
+     "label": "if (parkDetail) scene.add(parkDetail.group), freeze(parkDetail.group)  :1017",
+     "calls": 88,
+     "shCalls": 1,
+     "tris": 571596,
+     "shTris": 74280
+    },
+    {
+     "label": "scene.add(buildingMesh)  :888",
+     "calls": 36,
+     "shCalls": 33,
+     "tris": 348600,
+     "shTris": 329688
+    },
+    {
+     "label": "if (funicular) scene.add(funicular.group)  :926",
+     "calls": 27,
+     "shCalls": 27,
+     "tris": 3786,
+     "shTris": 3786
+    },
+    {
+     "label": "scene.add(parkedCars.mesh)  :1064",
+     "calls": 42,
+     "shCalls": 0,
+     "tris": 103650,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(detail.group)  :941",
+     "calls": 30,
+     "shCalls": 6,
+     "tris": 53178,
+     "shTris": 51194
+    },
+    {
+     "label": "scene.add(metroGroup)  :1331",
+     "calls": 33,
+     "shCalls": 0,
+     "tris": 17327,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(landmarks.reuse)  :923",
+     "calls": 10,
+     "shCalls": 10,
+     "tris": 357706,
+     "shTris": 357706
+    },
+    {
+     "label": "scene.add(parkTrees.group)  :1069",
+     "calls": 15,
+     "shCalls": 0,
+     "tris": 23480,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(monuments.group)  :1004",
+     "calls": 2,
+     "shCalls": 9,
+     "tris": 52188,
+     "shTris": 65992
+    },
+    {
+     "label": "scene.add(fountains.group)  :1068",
+     "calls": 6,
+     "shCalls": 2,
+     "tris": 66423,
+     "shTris": 28010
+    },
+    {
+     "label": "scene.add(signals.group)  :997",
+     "calls": 4,
+     "shCalls": 3,
+     "tris": 63614,
+     "shTris": 34244
+    },
+    {
+     "label": ".then(d => { if (d) scene.add(buildMetroEntrances(d, proj, ground, …",
+     "calls": 5,
+     "shCalls": 2,
+     "tris": 17864,
+     "shTris": 16272
+    },
+    {
+     "label": "if (landmarksDoc.martyrsLane) scene.add(buildMartyrsLane(landmarksD…",
+     "calls": 4,
+     "shCalls": 3,
+     "tris": 19536,
+     "shTris": 19008
+    },
+    {
+     "label": "scene.add(traffic.group)  :1060",
+     "calls": 3,
+     "shCalls": 3,
+     "tris": 0,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(pedestrians.group)  :1063",
+     "calls": 3,
+     "shCalls": 3,
+     "tris": 0,
+     "shTris": 0
+    },
+    {
+     "label": "fetch('./data/oil_tanks.json?v=2').then(r => r.ok ? r.json() : null…",
+     "calls": 3,
+     "shCalls": 3,
+     "tris": 44184,
+     "shTris": 44184
+    },
+    {
+     "label": "scene.add(railGroup)  :1387",
+     "calls": 3,
+     "shCalls": 1,
+     "tris": 40087,
+     "shTris": 14664
+    },
+    {
+     "label": "scene.add(metroCars.group)  :1431",
+     "calls": 4,
+     "shCalls": 0,
+     "tris": 0,
+     "shTris": 0
+    },
+    {
+     "label": "if (portals) { freeze(portals); scene.add(portals) }  :1262",
+     "calls": 2,
+     "shCalls": 1,
+     "tris": 26112,
+     "shTris": 22576
+    },
+    {
+     "label": "if (landmarksDoc.littleVenice) scene.add(littleVenice(landmarksDoc.…",
+     "calls": 2,
+     "shCalls": 1,
+     "tris": 336,
+     "shTris": 324
+    },
+    {
+     "label": "scene.add(buildBayilCastle(proj))  :1126",
+     "calls": 2,
+     "shCalls": 1,
+     "tris": 148,
+     "shTris": 3540
+    },
+    {
+     "label": "scene.add(gbaMesh, gbaFar)  :1756",
+     "calls": 2,
+     "shCalls": 0,
+     "tris": 550839,
+     "shTris": 0
+    },
+    {
+     "label": "if (landmarksDoc.boulevardRail) scene.add(boulevardRail(landmarksDo…",
+     "calls": 1,
+     "shCalls": 1,
+     "tris": 53508,
+     "shTris": 53508
+    },
+    {
+     "label": "scene.add(elev.mesh)  :971",
+     "calls": 1,
+     "shCalls": 1,
+     "tris": 91027,
+     "shTris": 91027
+    },
+    {
+     "label": "scene.add(streetSurf.group)  :991",
+     "calls": 2,
+     "shCalls": 0,
+     "tris": 1021398,
+     "shTris": 0
+    },
+    {
+     "label": "if (streetsFar) scene.add(streetsFar.group)  :993",
+     "calls": 2,
+     "shCalls": 0,
+     "tris": 132869,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(sea)  :1099",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 4099,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(sky)  :548",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 12,
+     "shTris": 0
+    },
+    {
+     "label": "if (groundLod) scene.add(groundLod.group)  :961",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 115232,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(groundPlane)  :957",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 2,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(green.mesh)  :1000",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 99607,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(lakesMesh)  :1114",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 40904,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(isl)  :1123",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 702,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(piers)  :1192",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 1304,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(buses)  :1282",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 7120,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(busNear.mesh)  :1310",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 0,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(railTrains)  :1415",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 36,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(trains)  :1428",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 324,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(lines)  :1237",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 172372,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(streets.group)  :1419",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 131784,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(trails.mesh)  :1435",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 3729,
+     "shTris": 0
+    },
+    {
+     "label": "weather.mjs:77",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 2,
+     "shTris": 0
+    },
+    {
+     "label": "post / overlays",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 1,
+     "shTris": 0
+    }
+   ]
+  },
+  {
+   "view": "bay-night",
+   "fps": 59.9869484456452,
+   "cpuFrameMs": 5.3420833349227905,
+   "cpuFrameP95": 5.799999952316284,
+   "renderCpuMs": 3.028750002880891,
+   "gpuMs": 7.01121895,
+   "programs": 390,
+   "geometries": 779,
+   "textures": 311,
+   "heapMB": 2624,
+   "pixelRatio": 1.5,
+   "size": [
+    1440,
+    723
+   ],
+   "sections": {
+    "render": 3.03,
+    "buses": 1.14,
+    "trails": 0.57,
+    "landmarks, fountains": 0.22,
+    "near detail lods": 0.11,
+    "pedestrians": 0.07,
+    "metro": 0.04,
+    "detail (boats, flags…)": 0.04,
+    "sun, weather": 0.03,
+    "camera": 0.03,
+    "lamps, glints": 0.02,
+    "rail, funicular": 0.01,
+    "ground lod": 0.01,
+    "traffic": 0.01,
+    "(before render)": 0,
+    "labels": 0
+   },
+   "calls": 482,
+   "shCalls": 362,
+   "tris": 4411734,
+   "shTris": 1870220,
+   "systems": [
+    {
+     "label": "scene.add(landmarks.group)  :920",
+     "calls": 217,
+     "shCalls": 238,
+     "tris": 781279,
+     "shTris": 611879
+    },
+    {
+     "label": "scene.add(buildingMesh)  :888",
+     "calls": 29,
+     "shCalls": 33,
+     "tris": 245253,
+     "shTris": 329688
+    },
+    {
+     "label": "if (funicular) scene.add(funicular.group)  :926",
+     "calls": 27,
+     "shCalls": 27,
+     "tris": 3786,
+     "shTris": 3786
+    },
+    {
+     "label": "if (inventory) scene.add(inventory.group)  :1070",
+     "calls": 40,
+     "shCalls": 13,
+     "tris": 329122,
+     "shTris": 48338
+    },
+    {
+     "label": "scene.add(detail.group)  :941",
+     "calls": 31,
+     "shCalls": 6,
+     "tris": 52412,
+     "shTris": 51194
+    },
+    {
+     "label": "scene.add(metroGroup)  :1331",
+     "calls": 21,
+     "shCalls": 0,
+     "tris": 14982,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(landmarks.reuse)  :923",
+     "calls": 10,
+     "shCalls": 10,
+     "tris": 357706,
+     "shTris": 357706
+    },
+    {
+     "label": "if (parkDetail) scene.add(parkDetail.group), freeze(parkDetail.group)  :1017",
+     "calls": 15,
+     "shCalls": 1,
+     "tris": 158284,
+     "shTris": 74280
+    },
+    {
+     "label": "post / overlays",
+     "calls": 14,
+     "shCalls": 0,
+     "tris": 14,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(monuments.group)  :1004",
+     "calls": 2,
+     "shCalls": 9,
+     "tris": 52188,
+     "shTris": 65992
+    },
+    {
+     "label": "scene.add(parkTrees.group)  :1069",
+     "calls": 10,
+     "shCalls": 0,
+     "tris": 13264,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(fountains.group)  :1068",
+     "calls": 6,
+     "shCalls": 2,
+     "tris": 66423,
+     "shTris": 28010
+    },
+    {
+     "label": "scene.add(signals.group)  :997",
+     "calls": 4,
+     "shCalls": 3,
+     "tris": 63614,
+     "shTris": 34244
+    },
+    {
+     "label": "scene.add(traffic.group)  :1060",
+     "calls": 4,
+     "shCalls": 3,
+     "tris": 0,
+     "shTris": 0
+    },
+    {
+     "label": "fetch('./data/oil_tanks.json?v=2').then(r => r.ok ? r.json() : null…",
+     "calls": 4,
+     "shCalls": 3,
+     "tris": 44549,
+     "shTris": 44184
+    },
+    {
+     "label": ".then(d => { if (d) scene.add(buildMetroEntrances(d, proj, ground, …",
+     "calls": 5,
+     "shCalls": 2,
+     "tris": 17864,
+     "shTris": 16272
+    },
+    {
+     "label": "if (landmarksDoc.martyrsLane) scene.add(buildMartyrsLane(landmarksD…",
+     "calls": 4,
+     "shCalls": 3,
+     "tris": 19536,
+     "shTris": 19008
+    },
+    {
+     "label": "scene.add(pedestrians.group)  :1063",
+     "calls": 3,
+     "shCalls": 3,
+     "tris": 0,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(buildBayilCastle(proj))  :1126",
+     "calls": 4,
+     "shCalls": 1,
+     "tris": 3700,
+     "shTris": 3540
+    },
+    {
+     "label": "scene.add(metroCars.group)  :1431",
+     "calls": 4,
+     "shCalls": 0,
+     "tris": 0,
+     "shTris": 0
+    },
+    {
+     "label": "if (portals) { freeze(portals); scene.add(portals) }  :1262",
+     "calls": 2,
+     "shCalls": 1,
+     "tris": 26112,
+     "shTris": 22576
+    },
+    {
+     "label": "scene.add(railGroup)  :1387",
+     "calls": 2,
+     "shCalls": 1,
+     "tris": 25423,
+     "shTris": 14664
+    },
+    {
+     "label": "if (landmarksDoc.littleVenice) scene.add(littleVenice(landmarksDoc.…",
+     "calls": 2,
+     "shCalls": 1,
+     "tris": 336,
+     "shTris": 324
+    },
+    {
+     "label": "scene.add(gbaMesh, gbaFar)  :1756",
+     "calls": 2,
+     "shCalls": 0,
+     "tris": 417139,
+     "shTris": 0
+    },
+    {
+     "label": "if (landmarksDoc.boulevardRail) scene.add(boulevardRail(landmarksDo…",
+     "calls": 1,
+     "shCalls": 1,
+     "tris": 53508,
+     "shTris": 53508
+    },
+    {
+     "label": "scene.add(elev.mesh)  :971",
+     "calls": 1,
+     "shCalls": 1,
+     "tris": 91027,
+     "shTris": 91027
+    },
+    {
+     "label": "scene.add(streetSurf.group)  :991",
+     "calls": 2,
+     "shCalls": 0,
+     "tris": 852361,
+     "shTris": 0
+    },
+    {
+     "label": "if (streetsFar) scene.add(streetsFar.group)  :993",
+     "calls": 2,
+     "shCalls": 0,
+     "tris": 88703,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(streets.group)  :1419",
+     "calls": 2,
+     "shCalls": 0,
+     "tris": 204711,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(sea)  :1099",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 4099,
+     "shTris": 0
+    },
+    {
+     "label": "if (groundLod) scene.add(groundLod.group)  :961",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 116512,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(groundPlane)  :957",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 2,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(green.mesh)  :1000",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 80385,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(lakesMesh)  :1114",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 40904,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(isl)  :1123",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 702,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(piers)  :1192",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 1304,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(busNear.mesh)  :1310",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 0,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(lines)  :1237",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 172372,
+     "shTris": 0
+    },
+    {
+     "label": "if (parkLamps) scene.add(parkLamps.points)  :1020",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 7361,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(trails.mesh)  :1435",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 4795,
+     "shTris": 0
+    },
+    {
+     "label": "weather.mjs:77",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 2,
+     "shTris": 0
+    }
+   ]
+  },
+  {
+   "view": "centre-night",
+   "fps": 59.9794212857028,
+   "cpuFrameMs": 5.720416667560737,
+   "cpuFrameP95": 6.200000047683716,
+   "renderCpuMs": 3.318333335717519,
+   "gpuMs": 8.273402333333335,
+   "programs": 393,
+   "geometries": 779,
+   "textures": 311,
+   "heapMB": 2646,
+   "pixelRatio": 1.5,
+   "size": [
+    1440,
+    723
+   ],
+   "sections": {
+    "render": 3.32,
+    "buses": 1.16,
+    "trails": 0.61,
+    "landmarks, fountains": 0.2,
+    "near detail lods": 0.1,
+    "pedestrians": 0.08,
+    "traffic": 0.07,
+    "metro": 0.04,
+    "detail (boats, flags…)": 0.04,
+    "camera": 0.03,
+    "sun, weather": 0.02,
+    "lamps, glints": 0.02,
+    "rail, funicular": 0.01,
+    "ground lod": 0.01,
+    "(before render)": 0,
+    "labels": 0
+   },
+   "calls": 610,
+   "shCalls": 362,
+   "tris": 5464742,
+   "shTris": 1870220,
+   "systems": [
+    {
+     "label": "scene.add(landmarks.group)  :920",
+     "calls": 246,
+     "shCalls": 238,
+     "tris": 821587,
+     "shTris": 611879
+    },
+    {
+     "label": "if (inventory) scene.add(inventory.group)  :1070",
+     "calls": 115,
+     "shCalls": 13,
+     "tris": 916860,
+     "shTris": 48338
+    },
+    {
+     "label": "scene.add(buildingMesh)  :888",
+     "calls": 30,
+     "shCalls": 33,
+     "tris": 306581,
+     "shTris": 329688
+    },
+    {
+     "label": "if (parkDetail) scene.add(parkDetail.group), freeze(parkDetail.group)  :1017",
+     "calls": 47,
+     "shCalls": 1,
+     "tris": 376348,
+     "shTris": 74280
+    },
+    {
+     "label": "scene.add(detail.group)  :941",
+     "calls": 30,
+     "shCalls": 6,
+     "tris": 53178,
+     "shTris": 51194
+    },
+    {
+     "label": "scene.add(metroGroup)  :1331",
+     "calls": 30,
+     "shCalls": 0,
+     "tris": 17135,
+     "shTris": 0
+    },
+    {
+     "label": "if (funicular) scene.add(funicular.group)  :926",
+     "calls": 0,
+     "shCalls": 27,
+     "tris": 0,
+     "shTris": 3786
+    },
+    {
+     "label": "scene.add(parkedCars.mesh)  :1064",
+     "calls": 20,
+     "shCalls": 0,
+     "tris": 71400,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(landmarks.reuse)  :923",
+     "calls": 10,
+     "shCalls": 10,
+     "tris": 357706,
+     "shTris": 357706
+    },
+    {
+     "label": "post / overlays",
+     "calls": 14,
+     "shCalls": 0,
+     "tris": 14,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(monuments.group)  :1004",
+     "calls": 2,
+     "shCalls": 9,
+     "tris": 52188,
+     "shTris": 65992
+    },
+    {
+     "label": "scene.add(fountains.group)  :1068",
+     "calls": 6,
+     "shCalls": 2,
+     "tris": 66423,
+     "shTris": 28010
+    },
+    {
+     "label": "scene.add(signals.group)  :997",
+     "calls": 4,
+     "shCalls": 3,
+     "tris": 63614,
+     "shTris": 34244
+    },
+    {
+     "label": "scene.add(traffic.group)  :1060",
+     "calls": 4,
+     "shCalls": 3,
+     "tris": 10496,
+     "shTris": 0
+    },
+    {
+     "label": "fetch('./data/oil_tanks.json?v=2').then(r => r.ok ? r.json() : null…",
+     "calls": 4,
+     "shCalls": 3,
+     "tris": 44549,
+     "shTris": 44184
+    },
+    {
+     "label": ".then(d => { if (d) scene.add(buildMetroEntrances(d, proj, ground, …",
+     "calls": 5,
+     "shCalls": 2,
+     "tris": 17864,
+     "shTris": 16272
+    },
+    {
+     "label": "scene.add(parkTrees.group)  :1069",
+     "calls": 6,
+     "shCalls": 0,
+     "tris": 17528,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(pedestrians.group)  :1063",
+     "calls": 3,
+     "shCalls": 3,
+     "tris": 0,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(railGroup)  :1387",
+     "calls": 3,
+     "shCalls": 1,
+     "tris": 40087,
+     "shTris": 14664
+    },
+    {
+     "label": "scene.add(metroCars.group)  :1431",
+     "calls": 4,
+     "shCalls": 0,
+     "tris": 0,
+     "shTris": 0
+    },
+    {
+     "label": "if (portals) { freeze(portals); scene.add(portals) }  :1262",
+     "calls": 2,
+     "shCalls": 1,
+     "tris": 26112,
+     "shTris": 22576
+    },
+    {
+     "label": "if (landmarksDoc.martyrsLane) scene.add(buildMartyrsLane(landmarksD…",
+     "calls": 0,
+     "shCalls": 3,
+     "tris": 0,
+     "shTris": 19008
+    },
+    {
+     "label": "scene.add(gbaMesh, gbaFar)  :1756",
+     "calls": 2,
+     "shCalls": 0,
+     "tris": 407905,
+     "shTris": 0
+    },
+    {
+     "label": "if (landmarksDoc.boulevardRail) scene.add(boulevardRail(landmarksDo…",
+     "calls": 1,
+     "shCalls": 1,
+     "tris": 53508,
+     "shTris": 53508
+    },
+    {
+     "label": "scene.add(elev.mesh)  :971",
+     "calls": 1,
+     "shCalls": 1,
+     "tris": 91027,
+     "shTris": 91027
+    },
+    {
+     "label": "scene.add(streetSurf.group)  :991",
+     "calls": 2,
+     "shCalls": 0,
+     "tris": 906935,
+     "shTris": 0
+    },
+    {
+     "label": "if (streetsFar) scene.add(streetsFar.group)  :993",
+     "calls": 2,
+     "shCalls": 0,
+     "tris": 113136,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(streets.group)  :1419",
+     "calls": 2,
+     "shCalls": 0,
+     "tris": 204711,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(sea)  :1099",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 4099,
+     "shTris": 0
+    },
+    {
+     "label": "if (groundLod) scene.add(groundLod.group)  :961",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 103616,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(groundPlane)  :957",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 2,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(green.mesh)  :1000",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 77135,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(lakesMesh)  :1114",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 40904,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(isl)  :1123",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 702,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(piers)  :1192",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 1304,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(buses)  :1282",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 13792,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(busNear.mesh)  :1310",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 0,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(railTrains)  :1415",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 36,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(trains)  :1428",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 324,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(lines)  :1237",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 172372,
+     "shTris": 0
+    },
+    {
+     "label": "if (parkLamps) scene.add(parkLamps.points)  :1020",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 7361,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(trails.mesh)  :1435",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 6201,
+     "shTris": 0
+    },
+    {
+     "label": "weather.mjs:77",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 2,
+     "shTris": 0
+    },
+    {
+     "label": "if (landmarksDoc.littleVenice) scene.add(littleVenice(landmarksDoc.…",
+     "calls": 0,
+     "shCalls": 1,
+     "tris": 0,
+     "shTris": 324
+    },
+    {
+     "label": "scene.add(buildBayilCastle(proj))  :1126",
+     "calls": 0,
+     "shCalls": 1,
+     "tris": 0,
+     "shTris": 3540
+    }
+   ]
+  },
+  {
+   "view": "boulevard-day",
+   "fps": 59.97791608003163,
+   "cpuFrameMs": 3.629166669646899,
+   "cpuFrameP95": 4.299999952316284,
+   "renderCpuMs": 2.025416670739651,
+   "gpuMs": 7.596353683333336,
+   "programs": 399,
+   "geometries": 779,
+   "textures": 312,
+   "heapMB": 2644,
+   "pixelRatio": 1.5,
+   "size": [
+    1440,
+    723
+   ],
+   "sections": {
+    "render": 2.03,
+    "buses": 0.76,
+    "landmarks, fountains": 0.25,
+    "traffic": 0.13,
+    "near detail lods": 0.12,
+    "pedestrians": 0.09,
+    "trails": 0.06,
+    "metro": 0.05,
+    "camera": 0.05,
+    "detail (boats, flags…)": 0.04,
+    "sun, weather": 0.02,
+    "rail, funicular": 0.02,
+    "ground lod": 0.01,
+    "lamps, glints": 0,
+    "(before render)": 0,
+    "labels": 0
+   },
+   "calls": 146,
+   "shCalls": 213,
+   "tris": 2712765,
+   "shTris": 2296299,
+   "systems": [
+    {
+     "label": "if (inventory) scene.add(inventory.group)  :1070",
+     "calls": 22,
+     "shCalls": 84,
+     "tris": 560398,
+     "shTris": 1091992
+    },
+    {
+     "label": "scene.add(landmarks.group)  :920",
+     "calls": 11,
+     "shCalls": 76,
+     "tris": 9866,
+     "shTris": 129870
+    },
+    {
+     "label": "scene.add(buildingMesh)  :888",
+     "calls": 17,
+     "shCalls": 9,
+     "tris": 129621,
+     "shTris": 147704
+    },
+    {
+     "label": "scene.add(landmarks.reuse)  :923",
+     "calls": 10,
+     "shCalls": 10,
+     "tris": 357706,
+     "shTris": 357706
+    },
+    {
+     "label": "if (parkDetail) scene.add(parkDetail.group), freeze(parkDetail.group)  :1017",
+     "calls": 10,
+     "shCalls": 2,
+     "tris": 170036,
+     "shTris": 93480
+    },
+    {
+     "label": "scene.add(detail.group)  :941",
+     "calls": 3,
+     "shCalls": 6,
+     "tris": 38350,
+     "shTris": 51194
+    },
+    {
+     "label": "scene.add(parkedCars.mesh)  :1064",
+     "calls": 6,
+     "shCalls": 3,
+     "tris": 40500,
+     "shTris": 20520
+    },
+    {
+     "label": "scene.add(metroGroup)  :1331",
+     "calls": 9,
+     "shCalls": 0,
+     "tris": 12341,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(fountains.group)  :1068",
+     "calls": 6,
+     "shCalls": 2,
+     "tris": 66423,
+     "shTris": 28010
+    },
+    {
+     "label": "scene.add(signals.group)  :997",
+     "calls": 4,
+     "shCalls": 3,
+     "tris": 63614,
+     "shTris": 34244
+    },
+    {
+     "label": ".then(d => { if (d) scene.add(buildMetroEntrances(d, proj, ground, …",
+     "calls": 5,
+     "shCalls": 2,
+     "tris": 17864,
+     "shTris": 16272
+    },
+    {
+     "label": "scene.add(traffic.group)  :1060",
+     "calls": 3,
+     "shCalls": 3,
+     "tris": 22980,
+     "shTris": 22980
+    },
+    {
+     "label": "scene.add(pedestrians.group)  :1063",
+     "calls": 3,
+     "shCalls": 3,
+     "tris": 20640,
+     "shTris": 20640
+    },
+    {
+     "label": "fetch('./data/oil_tanks.json?v=2').then(r => r.ok ? r.json() : null…",
+     "calls": 3,
+     "shCalls": 3,
+     "tris": 44184,
+     "shTris": 44184
+    },
+    {
+     "label": "scene.add(monuments.group)  :1004",
+     "calls": 2,
+     "shCalls": 2,
+     "tris": 52188,
+     "shTris": 52188
+    },
+    {
+     "label": "scene.add(metroCars.group)  :1431",
+     "calls": 4,
+     "shCalls": 0,
+     "tris": 0,
+     "shTris": 0
+    },
+    {
+     "label": "if (portals) { freeze(portals); scene.add(portals) }  :1262",
+     "calls": 2,
+     "shCalls": 1,
+     "tris": 26112,
+     "shTris": 22576
+    },
+    {
+     "label": "scene.add(railGroup)  :1387",
+     "calls": 2,
+     "shCalls": 1,
+     "tris": 25423,
+     "shTris": 14664
+    },
+    {
+     "label": "scene.add(buildBayilCastle(proj))  :1126",
+     "calls": 2,
+     "shCalls": 1,
+     "tris": 148,
+     "shTris": 3540
+    },
+    {
+     "label": "scene.add(gbaMesh, gbaFar)  :1756",
+     "calls": 2,
+     "shCalls": 0,
+     "tris": 133971,
+     "shTris": 0
+    },
+    {
+     "label": "if (landmarksDoc.boulevardRail) scene.add(boulevardRail(landmarksDo…",
+     "calls": 1,
+     "shCalls": 1,
+     "tris": 53508,
+     "shTris": 53508
+    },
+    {
+     "label": "scene.add(elev.mesh)  :971",
+     "calls": 1,
+     "shCalls": 1,
+     "tris": 91027,
+     "shTris": 91027
+    },
+    {
+     "label": "scene.add(streetSurf.group)  :991",
+     "calls": 2,
+     "shCalls": 0,
+     "tris": 351943,
+     "shTris": 0
+    },
+    {
+     "label": "if (streetsFar) scene.add(streetsFar.group)  :993",
+     "calls": 2,
+     "shCalls": 0,
+     "tris": 9602,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(sea)  :1099",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 4099,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(sky)  :548",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 12,
+     "shTris": 0
+    },
+    {
+     "label": "if (groundLod) scene.add(groundLod.group)  :961",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 29424,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(groundPlane)  :957",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 2,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(green.mesh)  :1000",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 33433,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(lakesMesh)  :1114",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 40904,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(isl)  :1123",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 702,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(piers)  :1192",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 1304,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(busNear.mesh)  :1310",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 0,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(lines)  :1237",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 172372,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(streets.group)  :1419",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 131784,
+     "shTris": 0
+    },
+    {
+     "label": "scene.add(trails.mesh)  :1435",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 281,
+     "shTris": 0
+    },
+    {
+     "label": "weather.mjs:77",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 2,
+     "shTris": 0
+    },
+    {
+     "label": "post / overlays",
+     "calls": 1,
+     "shCalls": 0,
+     "tris": 1,
+     "shTris": 0
+    }
+   ]
+  }
+ ],
+ "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)",
+ "liveHeapMB": 1106,
+ "commit": "8520b56",
+ "dirty": false,
+ "date": "2026-12-18T11:40:08.119Z",
+ "loadAvg": [
+  5.49,
+  5.68
+ ]
+}
