@@ -395,7 +395,8 @@ export function attachSignals(network, nodes, proj, { cycle = 60, green = 27, bu
 // keeps to the kerb lane on its right: every few metres along the route the parallel carriageway it runs
 // along is looked up (carriageways: [{ p: [[lon, lat]...], hw }], hw = drawn half width), and the bus
 // centre goes lo (the kerb lane's middle; default hw - laneW / 2) right of that carriageway's centre line.
-// dir.lane is that offset polyline, dir.laneD the route distance of each of its points: distances along
+// dir.lane is that offset polyline, flat (lon0, lat0, lon1, lat1, ...: an array a point costs four times
+// as much), dir.laneD the route distance of each of its points: distances along
 // (signals, stops, elevation, trails) stay the route's.
 // tunnels: [{ p }] centre lines of drivable tunnels; route stretches running along one go to dir.under
 // ([[d0, d1]...]) and buses there get bus.under = true (the renderer hides them, like the metro).
@@ -643,8 +644,9 @@ export function attachLanes(network, carriageways, proj, { laneW = 3.4, near = 1
 			laneD.push(p.d)
 		}
 		if (fitTurns) ({ XZ, laneD } = fitTurnsXZ(XZ, laneD))
-		dir.lane = XZ.map(([x, z]) => [o[0] + (x - p0[0]) / sx, o[1] + (z - p0[1]) / sz])
-		dir.laneD = laneD
+		const lane = dir.lane = new Float64Array(XZ.length * 2)
+		XZ.forEach(([x, z], j) => { lane[j * 2] = o[0] + (x - p0[0]) / sx; lane[j * 2 + 1] = o[1] + (z - p0[1]) / sz })
+		dir.laneD = Float64Array.from(laneD)
 	}
 	return total ? matched / total : 0
 }
@@ -660,11 +662,13 @@ export function underground(dir, d) {
 
 // point on a direction's lane (or its centre line without lanes) at distance d along the route
 function laneAt(dir, d) {
-	const D = dir.laneD || dir.cum, pts = dir.lane || dir.pts, last = D.length - 1
+	const D = dir.laneD || dir.cum, last = D.length - 1
 	d = Math.min(Math.max(d, 0), dir.total)
 	let lo = 1, hi = last
 	while (lo < hi) { const mid = (lo + hi) >> 1; if (D[mid] < d) lo = mid + 1; else hi = mid }
-	const t = (d - D[lo - 1]) / (D[lo] - D[lo - 1] || 1), a = pts[lo - 1], b = pts[lo]
+	const t = (d - D[lo - 1]) / (D[lo] - D[lo - 1] || 1)
+	if (dir.lane) { const L = dir.lane, a = lo * 2 - 2; return [L[a] + (L[a + 2] - L[a]) * t, L[a + 1] + (L[a + 3] - L[a + 1]) * t] }
+	const a = dir.pts[lo - 1], b = dir.pts[lo]
 	return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
 }
 // heading of a bus centred at d on its lane: along the chord between its axles, so it swings through
@@ -774,14 +778,14 @@ function placeAlong(dir, frac, c) {
 		// segment or two from where they were last frame; the heading over 6 m is the flat-map one
 		const D = dir.laneD || dir.cum, P = dir.lane, tot = dir.total, bus = c.bus
 		const i = c.lseg = laneSeg(D, target, c.lseg)
-		let t = (target - D[i - 1]) / (D[i] - D[i - 1] || 1)
-		bus.lon = P[i - 1][0] + (P[i][0] - P[i - 1][0]) * t; bus.lat = P[i - 1][1] + (P[i][1] - P[i - 1][1]) * t
+		let t = (target - D[i - 1]) / (D[i] - D[i - 1] || 1), k = i * 2 - 2
+		bus.lon = P[k] + (P[k + 2] - P[k]) * t; bus.lat = P[k + 1] + (P[k + 3] - P[k + 1]) * t
 		const da = Math.max(target - AXLE_HALF, 0), db = Math.min(target + AXLE_HALF, tot)
 		const ia = laneSeg(D, da, i), ib = laneSeg(D, db, i)
-		t = (da - D[ia - 1]) / (D[ia] - D[ia - 1] || 1)
-		const ax = P[ia - 1][0] + (P[ia][0] - P[ia - 1][0]) * t, ay = P[ia - 1][1] + (P[ia][1] - P[ia - 1][1]) * t
-		t = (db - D[ib - 1]) / (D[ib] - D[ib - 1] || 1)
-		const bx = P[ib - 1][0] + (P[ib][0] - P[ib - 1][0]) * t, by = P[ib - 1][1] + (P[ib][1] - P[ib - 1][1]) * t
+		t = (da - D[ia - 1]) / (D[ia] - D[ia - 1] || 1); k = ia * 2 - 2
+		const ax = P[k] + (P[k + 2] - P[k]) * t, ay = P[k + 1] + (P[k + 3] - P[k + 1]) * t
+		t = (db - D[ib - 1]) / (D[ib] - D[ib - 1] || 1); k = ib * 2 - 2
+		const bx = P[k] + (P[k + 2] - P[k]) * t, by = P[k + 1] + (P[k + 3] - P[k + 1]) * t
 		bus.bearing = (Math.atan2((bx - ax) * Math.cos(ay * DEG), by - ay) / DEG + 360) % 360
 		return bus
 	}

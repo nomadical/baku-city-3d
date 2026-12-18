@@ -132,6 +132,9 @@ export class BuildingWriter {
 		g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3))
 		g.setAttribute('aB', new THREE.Float32BufferAttribute(this.ab, 3))
 		g.setAttribute('aTBase', new THREE.Float32BufferAttribute(this.tb, 1))
+		// the typed arrays hold it all now: the plain arrays (~230 MB for the city) are dropped, since the
+		// writer itself may live on in its caller's scope
+		this.pos = []; this.nrm = []; this.col = []; this.ab = []; this.tb = []
 		return g
 	}
 }

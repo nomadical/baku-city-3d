@@ -131,6 +131,7 @@ export function buildInventoryTrees(doc, proj, ground, { fit = null, lodDist = 1
 			}
 			if (fitted.inWall(t.x, t.z)) { t.hidden = true; fitted.inWalls++ } else fitted.onRoad++
 		})
+		delete fitted.free; delete fitted.inWall // they hold the fit's road and wall grids: only the counts are kept
 	}
 	const drawn = trees.filter(t => !t.hidden)
 	for (const t of drawn) (byForm[t.look.form] ||= []).push(t)

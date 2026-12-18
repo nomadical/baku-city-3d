@@ -3,7 +3,7 @@
 // worked out (streets.mjs needs three.js, which a worker can't import by name) and the projection;
 // the routes are read again here (the page's request has just filled the cache). The answer: per route
 // direction, in buildNetwork's order, its lane (flat lon, lat), laneD and under, for the page's own network.
-import { buildNetwork, attachLanes } from './busSim.mjs?v=17'
+import { buildNetwork, attachLanes } from './busSim.mjs?v=18'
 import { junctionAsphalt } from './gores.mjs?v=4'
 
 const json = url => fetch(url).then(r => r.ok ? r.json() : Promise.reject(new Error(url + ' ' + r.status)))
@@ -19,8 +19,7 @@ self.onmessage = async ({ data: m }) => {
 		const dirs = [], transfer = []
 		for (const route of net.routes) for (const dir of route.dirs) {
 			if (!dir.lane) { dirs.push(null); continue }
-			const lane = new Float64Array(dir.lane.length * 2), laneD = Float64Array.from(dir.laneD)
-			dir.lane.forEach(([lon, lat], i) => { lane[i * 2] = lon; lane[i * 2 + 1] = lat })
+			const lane = dir.lane, laneD = dir.laneD // flat Float64Arrays (busSim.attachLanes)
 			dirs.push({ id: route.id, n: dir.pts.length, lane, laneD, under: dir.under || null })
 			transfer.push(lane.buffer, laneD.buffer)
 		}

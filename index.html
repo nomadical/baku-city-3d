@@ -364,7 +364,7 @@
 		import { Sky } from './src/sky160.mjs?v=2'
 		import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
-		import { buildNetwork, busesAt, attachSignals, attachLanes } from './src/busSim.mjs?v=17'
+		import { buildNetwork, busesAt, attachSignals, attachLanes } from './src/busSim.mjs?v=18'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
 		import { buildGbaTiles, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=12'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
@@ -390,7 +390,7 @@
 		import { installProfiler } from './src/profiler.mjs?v=4'
 		import { seaGlints, flameTowerLights } from './src/seaGlints.mjs?v=5'
 		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=4'
-		import { buildInventoryTrees, treeCard } from './src/inventoryTrees.mjs?v=6'
+		import { buildInventoryTrees, treeCard } from './src/inventoryTrees.mjs?v=7'
 		import { buildFountains } from './src/fountains.mjs?v=4'
 		import { buildMonuments } from './src/monuments.mjs?v=9'
 		import { buildParkDetail } from './src/parkDetail.mjs?v=4'
@@ -407,7 +407,7 @@
 		import { littleVenice, boulevardRail } from './src/boulevard.mjs?v=4'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=35'
 		import { createWeather } from './src/weather.mjs?v=2'
-		import { createTrails } from './src/trails.mjs?v=8'
+		import { createTrails } from './src/trails.mjs?v=9'
 		import { createTinyCull } from './src/tinyCull.mjs?v=1'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, NOISE } from './src/surfaceDetail.mjs?v=20'
 		import { buildStreets, streetMeshes, streetMaterials, hwOf, kerbLaneOf } from './src/streets.mjs?v=24'
@@ -415,7 +415,7 @@
 		import { junctionAsphalt } from './src/gores.mjs?v=4'
 		import { buildElevation } from './src/elevation.mjs?v=12'
 		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=14'
-		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots, sovietType, SOV_WW } from './src/buildingGeo.mjs?v=11'
+		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots, sovietType, SOV_WW } from './src/buildingGeo.mjs?v=12'
 		import { standOn } from './src/stand.mjs?v=1'
 		import { buildBalconies } from './src/balconies.mjs?v=2'
 		import { loadTerrain, installTerrain, terrainMode, baseOf, FootprintIndex, baseFromFootprints, baseConstant, drapeFine, liftBounds } from './src/terrain.mjs?v=7'
@@ -683,7 +683,7 @@
 			} catch (e) { res({ error: String(e) }) }
 		})
 		let laneWorker = null
-		try { laneWorker = new Worker(new URL('./src/laneWorker.mjs?v=1', location.href), { type: 'module' }); laneWorker.onerror = e => { laneWorker.failed = e.message || 'worker error' } } catch (e) { laneWorker = null }
+		try { laneWorker = new Worker(new URL('./src/laneWorker.mjs?v=2', location.href), { type: 'module' }); laneWorker.onerror = e => { laneWorker.failed = e.message || 'worker error' } } catch (e) { laneWorker = null }
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, treesBuf, inventoryDoc] = await Promise.all([
 			must('./data/buildings.json?v=29'),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
@@ -1048,6 +1048,7 @@
 		const rowAt = canopyTest({ n: rowSpots.length, x: rowSpots.map(s => s[0]), z: rowSpots.map(s => s[1]), h: rowSpots.map(() => 0), r: [] }, { near: 4 })
 		// every other crown, but on phones only the larger ones
 		const trees = buildTrees(treeDoc, i => !treeFit.drop[i] && !nearMonument(treeDoc.x[i], treeDoc.z[i]) && !onPitch(treeDoc.x[i], treeDoc.z[i], treeDoc.r[i]) && !rowAt(treeDoc.x[i], treeDoc.z[i]) && (!SMALL || treeDoc.h[i] >= 12 || treeDoc.r[i] >= 5)), treeLod = treeLodGeometry()
+		delete treeFit.free; delete treeFit.inWall // they hold the fit's road and wall grids (tens of MB): only drop is kept
 		// in 500 m tiles: octahedra beyond ~1.2 km, none beyond ~3.5 km (under a pixel; the parks' green stays), shadows within 1.5 km
 		const parkTrees = tileInstances(trees.mesh, { lodGeometry: treeLod, lodDist: 1200, far: 3500, shadowDist: 1500 })
 		const streetTrees = buildStreetTrees(rowSpots, trees.mesh.geometry, trees.mesh.material, treeLod)
@@ -1246,8 +1247,7 @@
 			if (fits) dirs.forEach(([, d], i) => {
 				const L = lanes.dirs[i]
 				if (!L) return
-				d.lane = Array.from({ length: L.lane.length / 2 }, (_, j) => [L.lane[j * 2], L.lane[j * 2 + 1]])
-				d.laneD = Array.from(L.laneD)
+				d.lane = L.lane; d.laneD = L.laneD // flat Float64Arrays, as busSim keeps them
 				if (L.under) d.under = L.under
 			})
 			else {

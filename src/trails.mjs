@@ -4,11 +4,16 @@
 // after load, after scrubbing and in time-lapse.
 import * as THREE from 'three'
 
-// projected copy of a path's points, cached on the path object (a bus route's lane when it has one:
-// busSim.attachLanes, with laneD the route distance of each lane point)
+// projected copy of a path's points, flat (x0, z0, x1, z1, ...), cached on the path object (a bus route's
+// lane when it has one: busSim.attachLanes, flat lon, lat, with laneD the route distance of each lane point)
 function xz(path, proj) {
-	if (!path._trailXz) path._trailXz = (path.lane || path.pts).map(([lon, lat]) => proj(lon, lat))
-	return path._trailXz
+	if (path._trailXz) return path._trailXz
+	const L = path.lane, n = L ? L.length / 2 : path.pts.length, P = path._trailXz = new Float32Array(n * 2)
+	for (let i = 0; i < n; i++) {
+		const [x, z] = L ? proj(L[i * 2], L[i * 2 + 1]) : proj(path.pts[i][0], path.pts[i][1])
+		P[i * 2] = x; P[i * 2 + 1] = z
+	}
+	return P
 }
 
 export function createTrails(proj, maxQuads = 60000) {
@@ -58,7 +63,7 @@ export function createTrails(proj, maxQuads = 60000) {
 		const cr = col.r, cg = col.g, cb = col.b, hw = width / 2
 		// head point: on segment lo at d1
 		let s = cum[lo + 1] - cum[lo] || 1, t = Math.min(Math.max((d1 - cum[lo]) / s, 0), 1)
-		let hx = P[lo][0] + (P[lo + 1][0] - P[lo][0]) * t, hz = P[lo][1] + (P[lo + 1][1] - P[lo][1]) * t, dHead = d1
+		let hx = P[lo * 2] + (P[lo * 2 + 2] - P[lo * 2]) * t, hz = P[lo * 2 + 1] + (P[lo * 2 + 3] - P[lo * 2 + 1]) * t, dHead = d1
 		let yH = lift ? y + lift(path, dHead) : y
 		let minStep = 0
 		if (view) {
@@ -77,8 +82,8 @@ export function createTrails(proj, maxQuads = 60000) {
 				continue
 			}
 			let tx, tz
-			if (dTail === cum[i]) { tx = P[i][0]; tz = P[i][1] }
-			else { s = cum[i + 1] - cum[i] || 1; t = Math.min(Math.max((dTail - cum[i]) / s, 0), 1); tx = P[i][0] + (P[i + 1][0] - P[i][0]) * t; tz = P[i][1] + (P[i + 1][1] - P[i][1]) * t }
+			if (dTail === cum[i]) { tx = P[i * 2]; tz = P[i * 2 + 1] }
+			else { s = cum[i + 1] - cum[i] || 1; t = Math.min(Math.max((dTail - cum[i]) / s, 0), 1); tx = P[i * 2] + (P[i * 2 + 2] - P[i * 2]) * t; tz = P[i * 2 + 1] + (P[i * 2 + 3] - P[i * 2 + 1]) * t }
 			const dx = hx - tx, dz = hz - tz, L = Math.hypot(dx, dz)
 			const yT = lift ? y + lift(path, dTail) : y
 			if (L > 0.01) {
