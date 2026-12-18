@@ -7,6 +7,7 @@
 import * as THREE from 'three'
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 import { tileInstances } from './tiles.mjs?v=8'
+import { batchTiles } from './batch.mjs?v=4'
 
 // full: height (m) of a full-grown city tree; r0 + r1 x trunk cm: crown radius (m); hsl: foliage
 const FORMS = {
@@ -162,41 +163,60 @@ export function buildInventoryTrees(doc, proj, ground, { fit = null, lodDist = 1
 		for (const t of list) { const k = tileKey(Math.fround(t.x), Math.fround(t.z)); let a = byTile.get(k); if (!a) byTile.set(k, a = []); a.push(t) }
 		for (const t of set.tiles) tileTrees.push([t.near, byTile.get(t.tx + ',' + t.tz)])
 	}
-	// Far off every form is the same octahedron, only scaled: one far mesh per tile for all forms (the form's
-	// scale in each instance's matrix) instead of one per form, and one per block of 4 x 4 tiles drawn when
-	// all its tiles are far. The forms' own far meshes keep their LOD state but no longer draw.
-	// In the overview: ~255 far draws -> ~45.
-	const farTiles = new Map(), farBlocks = new Map(), BLOCK = 4
+	// Far off every form is the same octahedron, only scaled, and a tree is 8 triangles: each tile's far trees,
+	// all forms, are baked into plain geometry (matrix, form scale, colour and the ground under the tree), and
+	// all tiles are drawn as one batch (batch.mjs: a multi-draw of the tiles whose trees are far and in view).
+	// The forms' own far meshes keep their LOD state but no longer draw. In the overview ~57 far draws -> 1.
+	const farTiles = new Map()
 	for (const st of sets) for (const t of st.tiles) {
 		if (!t.lod) continue
 		const k = t.tx + ',' + t.tz
-		let ft = farTiles.get(k); if (!ft) farTiles.set(k, ft = { srcs: [], tx: t.tx, tz: t.tz }); ft.srcs.push([t.lod, st.farMatrix])
+		let ft = farTiles.get(k); if (!ft) farTiles.set(k, ft = { srcs: [], tx: t.tx, tz: t.tz, far: false }); ft.srcs.push([t.lod, st.farMatrix])
 	}
-	const joined = srcs => {
-		const n = srcs.reduce((a, [l]) => a + l.count, 0)
-		const jm = new THREE.InstancedMesh(UNIT_FAR, material, n)
-		jm.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3)
-		jm.receiveShadow = true; jm.visible = false; jm.userData.srcs = srcs
-		fill(jm); group.add(jm)
-		// now, before fitting: a tree it drops gets a zero matrix (at the origin), which would stretch the
-		// sphere across the city; fitting only removes and shrinks, so this one stays a bound
-		jm.computeBoundingSphere()
-		return jm
-	}
-	function fill(jm) {
-		let j = 0
-		for (const [l, fm] of jm.userData.srcs) for (let i = 0; i < l.count; i++, j++) {
-			l.getMatrixAt(i, m); jm.setMatrixAt(j, m.multiply(fm))
-			l.getColorAt(i, c); jm.setColorAt(j, c)
+	const farMat = material.clone() // its own: TERRAIN_OFF (the ground is baked in); the near trees' stays instanced
+	farMat.defines = { TERRAIN_OFF: '' }
+	const FP = UNIT_FAR.attributes.position.array, FN = UNIT_FAR.attributes.normal.array, FI = UNIT_FAR.index ? UNIT_FAR.index.array : null, FV = FP.length / 3
+	const nm = new THREE.Matrix3(), p3 = new THREE.Vector3()
+	let farBatch = null
+	function bakeFar() {
+		if (farBatch) { farBatch.removeFromParent(); farBatch.geometry.dispose() }
+		const tiles = []
+		for (const ft of farTiles.values()) {
+			if (ft.mesh) ft.mesh.removeFromParent()
+			let n = 0
+			for (const [l] of ft.srcs) for (let i = 0; i < l.count; i++) { l.getMatrixAt(i, m); if (m.elements[0] || m.elements[2]) n++ } // dropped trees (a zero matrix) left out
+			const pos = new Float32Array(n * FV * 3), nrm = new Float32Array(n * FV * 3), col = new Float32Array(n * FV * 3)
+			const idx = new Uint32Array(n * (FI ? FI.length : FV))
+			let j = 0
+			for (const [l, fm] of ft.srcs) for (let i = 0; i < l.count; i++) {
+				l.getMatrixAt(i, m)
+				if (!m.elements[0] && !m.elements[2]) continue
+				const gy = ground(m.elements[12], m.elements[14])
+				m.multiply(fm); nm.getNormalMatrix(m); l.getColorAt(i, c)
+				for (let k = 0; k < FV; k++) {
+					const o = (j * FV + k) * 3
+					p3.fromArray(FP, k * 3).applyMatrix4(m); pos[o] = p3.x; pos[o + 1] = p3.y + gy; pos[o + 2] = p3.z
+					p3.fromArray(FN, k * 3).applyMatrix3(nm).normalize(); nrm[o] = p3.x; nrm[o + 1] = p3.y; nrm[o + 2] = p3.z
+					col[o] = c.r; col[o + 1] = c.g; col[o + 2] = c.b
+				}
+				const base = j * FV, io = j * (FI ? FI.length : FV)
+				if (FI) for (let k = 0; k < FI.length; k++) idx[io + k] = base + FI[k]
+				else for (let k = 0; k < FV; k++) idx[io + k] = base + k
+				j++
+			}
+			const g = new THREE.BufferGeometry()
+			g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+			g.setIndex(new THREE.BufferAttribute(idx, 1))
+			g.computeBoundingSphere()
+			const mesh = new THREE.Mesh(g, farMat)
+			mesh.receiveShadow = true; mesh.visible = ft.far; mesh.matrixAutoUpdate = false
+			ft.mesh = mesh
+			if (n) { group.add(mesh); mesh.updateMatrixWorld(true); tiles.push(mesh) } // a tile whose trees all went draws nothing
 		}
-		jm.instanceMatrix.needsUpdate = true; jm.instanceColor.needsUpdate = true
+		farBatch = batchTiles(tiles)[0] || null
+		if (farBatch) farBatch.matrixAutoUpdate = false
 	}
-	for (const ft of farTiles.values()) {
-		ft.mesh = joined(ft.srcs)
-		const k = Math.floor(ft.tx / BLOCK) + ',' + Math.floor(ft.tz / BLOCK)
-		let b = farBlocks.get(k); if (!b) farBlocks.set(k, b = { tiles: [] }); b.tiles.push(ft)
-	}
-	for (const b of farBlocks.values()) if (b.tiles.length > 1) b.mesh = joined(b.tiles.flatMap(ft => ft.srcs))
+	bakeFar()
 	function update(cam) {
 		const changed = sets.reduce((ch, st) => st.update(cam) || ch, false)
 		for (const ft of farTiles.values()) {
@@ -204,19 +224,13 @@ export function buildInventoryTrees(doc, proj, ground, { fit = null, lodDist = 1
 			for (const [l] of ft.srcs) l.visible = false
 			ft.mesh.visible = ft.far
 		}
-		for (const b of farBlocks.values()) {
-			if (!b.mesh) continue
-			b.mesh.visible = b.tiles.every(ft => ft.far)
-			if (b.mesh.visible) for (const ft of b.tiles) ft.mesh.visible = false
-		}
 		return changed
 	}
 
 	// after fitTreesToHouses edited the tiles: the trees it dropped can't be clicked, trimmed crowns have their new radius
 	function refresh() {
 		for (const s of sets) s.refresh()
-		for (const ft of farTiles.values()) fill(ft.mesh)
-		for (const b of farBlocks.values()) if (b.mesh) fill(b.mesh)
+		bakeFar() // without the dropped trees, trimmed crowns at their new size
 		for (const [mesh, list] of tileTrees) {
 			const e = mesh.instanceMatrix.array
 			list.forEach((t, j) => { t.r = Math.hypot(e[j * 16], e[j * 16 + 2]); t.hidden = t.r === 0 })

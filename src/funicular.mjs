@@ -6,6 +6,7 @@
 import * as THREE from 'three'
 import { terrainMode } from './terrain.mjs?v=7'
 import { bakuSeconds } from './metroSim.mjs?v=6'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 const HEADWAY = 600, TRIP = 240, HOURS = [[10, 13], [14, 20]]
 
@@ -97,19 +98,24 @@ function carModel(uNight, slope) {
 	glass.onBeforeCompile = sh => { sh.uniforms.uNight = uNight; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = vec3(1.0, 0.85, 0.6) * uNight * 0.9;') }
 	const under = new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.7 })
 	const LEN = 12, STEPS = 4, seg = LEN / STEPS
+	// the boxes joined per material: three draws a car (and three in the shadow pass) instead of thirteen
+	const parts = new Map([[body, []], [glass, []], [under, []]])
+	const box = (w, h, d, mat, x, y, z, rx = 0) => { const b = new THREE.BoxGeometry(w, h, d); if (rx) b.rotateX(rx); parts.get(mat).push(b.translate(x, y, z)) }
 	for (let k = 0; k < STEPS; k++) {
 		// each compartment's floor level: the car faces downhill (+z), so the track falls slope * z along
 		// it; the compartments step down with it
 		const z = -LEN / 2 + seg * (k + 0.5), dy = -slope * z
-		const lower = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.0, seg - 0.05), body); lower.position.set(0, dy + 0.5, z)
-		const win = new THREE.Mesh(new THREE.BoxGeometry(2.62, 1.2, seg - 0.25), glass); win.position.set(0, dy + 1.6, z)
-		const roof = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.35, seg - 0.05), body); roof.position.set(0, dy + 2.37, z)
-		g.add(lower, win, roof)
+		box(2.6, 1.0, seg - 0.05, body, 0, dy + 0.5, z)
+		box(2.62, 1.2, seg - 0.25, glass, 0, dy + 1.6, z)
+		box(2.6, 0.35, seg - 0.05, body, 0, dy + 2.37, z)
 	}
-	const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, LEN - 0.6), under)
-	chassis.position.set(0, -0.25, 0); chassis.rotation.x = Math.atan(slope)
-	g.add(chassis)
-	g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true } })
+	box(2.2, 0.5, LEN - 0.6, under, 0, -0.25, 0, Math.atan(slope))
+	for (const [mat, list] of parts) {
+		const m = new THREE.Mesh(mergeGeometries(list, false), mat)
+		m.castShadow = m.receiveShadow = true
+		g.add(m)
+		for (const b of list) b.dispose()
+	}
 	return g
 }
 
