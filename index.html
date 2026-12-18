@@ -238,7 +238,6 @@
 				<li>Office building: <a href="https://3dwarehouse.sketchup.com/model/ua1d8d1e7-dab1-46c1-8edf-bffe8d2b4f69" target="_blank" rel="noopener">Fuad K.</a> (3D Warehouse)</li>
 				<li>Baku International Bus Terminal: <a href="https://3dwarehouse.sketchup.com/model/df81db47-c142-4e8b-a623-7346e83302e4" target="_blank" rel="noopener">Ismayil Z.</a> (3D Warehouse; placed by hand on its OSM outline, cut to the building)</li>
 				<li>Bibi-Heybat Mosque: <a href="https://3dwarehouse.sketchup.com/model/35efd423bc02993628d9312cf8e19ede" target="_blank" rel="noopener">Teymur H.</a> (3D Warehouse)</li>
-				<li>Hajinski House: <a href="https://3dwarehouse.sketchup.com/model/f0fec575-3ee4-47a4-93be-6fcecc17fd97" target="_blank" rel="noopener">Isayeva Naida</a> (3D Warehouse; not geolocated, scaled to life size and placed on its OSM outline)</li>
 				<li>Murad Hotel: <a href="https://3dwarehouse.sketchup.com/model/u3f41b8cd-1150-4ddd-a967-cc186c0a62e8" target="_blank" rel="noopener">Shaig Agayev</a> (3D Warehouse)</li>
 			</ul>
 		</div>
@@ -694,7 +693,7 @@
 			fetch('./data/metro.json').then(r => r.json()),
 			must(ROADS_URL),
 			must('./data/green.json?v=5'),
-			fetch('./data/landmarks.json?v=26').then(r => r.json()).then(d => fetch('./data/warehouse.json?v=20').then(r => r.json()).then(w => fetch('./data/block_reuse.json?v=2').then(r => r.ok ? r.json() : { copies: [] }).catch(() => ({ copies: [] })).then(c => ({ ...d, warehouse: w.models, blockReuse: c.copies })))),
+			fetch('./data/landmarks.json?v=26').then(r => r.json()).then(d => fetch('./data/warehouse.json?v=21').then(r => r.json()).then(w => fetch('./data/block_reuse.json?v=2').then(r => r.ok ? r.json() : { copies: [] }).catch(() => ({ copies: [] })).then(c => ({ ...d, warehouse: w.models, blockReuse: c.copies })))),
 			must('./data/rail.json?v=2'),
 			fetch('./data/piers.json?v=2').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
 			fetch(DETAIL_URL).then(r => r.ok ? r.json() : {}).catch(() => ({})),
