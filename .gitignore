@@ -3,3 +3,4 @@ node_modules/
 raw/
 # third-party bus route data is not redistributed; bring your own
 data/bus_routes.json
+.idea/
