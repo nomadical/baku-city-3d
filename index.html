@@ -400,10 +400,10 @@
 		import { podiumTop } from './src/flamePodium.mjs?v=1'
 		import { buildFunicular } from './src/funicular.mjs?v=2'
 		import { buildMartyrsLane } from './src/martyrsLane.mjs?v=1'
-		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=84'
+		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=85'
 		import { buildBayilCastle, onBayilIsland } from './src/bayilCastle.mjs?v=3'
 		import { buildOutlyingSights } from './src/outlyingSights.mjs?v=2'
-		import { setModelDay, setModelRenderer } from './src/glb.mjs?v=6'
+		import { setModelDay, setModelRenderer, singlePass } from './src/glb.mjs?v=7'
 		import { littleVenice, boulevardRail } from './src/boulevard.mjs?v=4'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=35'
 		import { createWeather } from './src/weather.mjs?v=2'
@@ -1680,6 +1680,7 @@
 			batchTiles(tiles)
 		}
 		freeze(balconies.group, streetTrees.mesh, parkedCars.mesh, parkTrees.group, inventory && inventory.group, groundLod && groundLod.group, streetSurf.group, streetsFar && streetsFar.group, buildingMesh, green.mesh)
+		singlePass(scene)
 		await warmUp()
 		document.getElementById('loading').remove()
 		setTimeout(warmLater, 0) // after the first frame

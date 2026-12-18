@@ -12,7 +12,7 @@ import { conventionCenter } from './conventionCenter.mjs?v=3'
 import { heydarMosque } from './heydarMosque.mjs?v=2'
 import { tazaPir, jumaMosque, bibiHeybat } from './mosques.mjs?v=1'
 import { gymnasticsArena } from './arenas.mjs?v=1'
-import { loadGLB, solidify, placeModel, mergeByMaterial, atlasModel, atlasPending } from './glb.mjs?v=6'
+import { loadGLB, solidify, placeModel, mergeByMaterial, atlasModel, atlasPending, singlePass } from './glb.mjs?v=7'
 import { flagSquare, FLAG_BASE } from './flagSquare.mjs?v=4'
 import { hilton, parkBulvar } from './boulevard.mjs?v=4'
 
@@ -1098,6 +1098,7 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 			if (o !== m && !o.children.length && !o.isMesh && !o.isLine && !o.isPoints && !o.isLight && !o.isCamera && !o.isBone) o.removeFromParent()
 		}
 		prune(m)
+		singlePass(m)
 		m.updateMatrixWorld(true)
 		m.traverse(o => { o.matrixAutoUpdate = false })
 		m.matrixWorldAutoUpdate = false

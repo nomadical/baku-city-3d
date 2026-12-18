@@ -39,6 +39,16 @@ export function setModelDay(day) {
 	for (const m of lifted) m.emissiveIntensity = LIFT * day
 }
 
+// transparent and double-sided materials drawn in one pass: otherwise three.js draws such a material twice a
+// frame, back faces then front, flipping its side and so marking it changed (a program lookup each time).
+// Glass, water and trails are thin enough that the faces' order within one mesh doesn't show.
+export function singlePass(obj) {
+	obj.traverse(o => {
+		if (o.material) for (const m of [].concat(o.material)) if (m.transparent && m.side === THREE.DoubleSide) m.forceSinglePass = true
+	})
+	return obj
+}
+
 // opaque, shadow-casting, sky reflection damped: Sketchfab exports often mark whole materials as blended, which sorts badly in a city
 export function solidify(obj) {
 	obj.traverse(o => {
