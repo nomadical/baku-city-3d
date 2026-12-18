@@ -1300,21 +1300,32 @@
 		// moved (busesAt's lazy) every frame within 600 m of the camera, every second frame to 1.5 km, every fourth
 		// beyond that, and every sixteenth out of view (at most ~4 m behind, 150 m or more outside the view, when it
 		// comes in). Whether it is in view, and how far, is worked out every fourth frame per bus (every frame near the camera) and kept (b._inv,
-		// b._d), for this and for drawing
+		// b._d), for this and for drawing; while the camera holds still, every 64th frame beyond 600 m: a bus covers
+		// at most ~30 m in that time, well inside the 150 m margin
 		const busView = new THREE.Frustum(), busViewM = new THREE.Matrix4(), busSphere = new THREE.Sphere()
-		let busFrame = 0
+		// busCam: counts the times the view changed (b._ce: its value at the bus's last check): the camera moved half a
+		// metre or turned a tenth of a degree from where it was at the last change, or the lens changed. Not exact
+		// equality: the camera can creep by micrometres a frame
+		let busFrame = 0, busCam = 0
+		const busCamPos = new THREE.Vector3(Infinity, 0, 0), busCamQ = new THREE.Quaternion(), busCamP = new Float64Array(16)
+		const busViewChanged = () => {
+			const P = camera.projectionMatrix.elements
+			let lens = false
+			for (let i = 0; i < 16; i++) if (P[i] !== busCamP[i]) { busCamP[i] = P[i]; lens = true }
+			if (!lens && camera.position.distanceToSquared(busCamPos) < 0.25 && Math.abs(camera.quaternion.dot(busCamQ)) > 0.9999998) return false
+			busCamPos.copy(camera.position); busCamQ.copy(camera.quaternion)
+			return true
+		}
 		const busInView = (x, z) => { busSphere.center.set(x, ground(x, z) + 4, z); busSphere.radius = 150; return busView.intersectsSphere(busSphere) }
 		const busSees = b => {
-			if (window.__busT) window.__busT.sees++ // TMP
 			const [x, z] = proj(b.lon, b.lat)
 			b._inv = busInView(x, z)
 			b._d = Math.hypot(x - camera.position.x, z - camera.position.z, camera.position.y)
 		}
-		const busLazy = b => { const __a = performance.now(), __r = busLazy0(b); window.__busT && (window.__busT.lazy = (window.__busT.lazy || 0) + performance.now() - __a); return __r } // TMP
-		const busLazy0 = b => {
+		const busLazy = b => {
 			if (b._h === undefined) { let h = 0; for (let i = 0; i < b.id.length; i++) h = (h * 31 + b.id.charCodeAt(i)) | 0; b._h = h & 15 }
 			const f = busFrame + b._h
-			if ((f & 3) === 0 || b._inv === undefined || b._d < 600) busSees(b) // near ones every frame: no late pop-in as the camera turns
+			if (b._inv === undefined || b._d < 600 || ((f & 3) === 0 && (b._ce !== busCam || (f & 63) === 0))) { busSees(b); b._ce = busCam } // near ones every frame: no late pop-in as the camera turns
 			if ((f & 15) === 0) return false
 			if (!b._inv) return true
 			return b._d < 600 ? false : b._d < 1500 ? (f & 1) !== 0 : (f & 3) !== 0
@@ -1863,9 +1874,8 @@
 
 			busFrame++
 			busView.setFromProjectionMatrix(busViewM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth)
-			const __T = window.__busT ||= { at: 0, loop: 0, f: 0, n: 0, shown: 0, sees: 0 }; let __t0 = performance.now() // TMP
+			if (busViewChanged()) busCam++
 			const list = busesAt(net, date, { headwayMin: 6, keep: keepTrip, lazy: busLazy })
-			let __t1 = performance.now(); __T.at += __t1 - __t0 // TMP
 			const n = Math.min(list.length, MAX)
 			const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z
 			let nf = 0, nn = 0
@@ -1873,24 +1883,29 @@
 				const b = list[i]
 				b.shown = b._inv ?? true // its trail too (busLazy keeps it)
 				if (!b.shown || b.under) continue // out of view, or in a tunnel: not drawn
-				const [x, z] = proj(b.lon, b.lat)
-				const rad = b.bearing * Math.PI / 180
-				// on a bridge or ramp: ride the deck, pitched along the slope
-				const h = elev.along(b.path, b.dist), h2 = elev.along(b.path, b.dist + 4)
+				// its matrix, worked out again only when busesAt has moved it (a lazy bus comes back unchanged)
+				if (b._kd !== b.dist || b._kl !== b.lon) {
+					const [x, z] = proj(b.lon, b.lat)
+					const rad = b.bearing * Math.PI / 180
+					// on a bridge or ramp: ride the deck, pitched along the slope
+					const h = elev.along(b.path, b.dist), h2 = elev.along(b.path, b.dist + 4)
+					facing(b._m ||= new Float32Array(16), 0, x, 3 + h, z, Math.sin(rad), (h2 - h) / 4, -Math.cos(rad))
+					b._kd = b.dist; b._kl = b.lon
+				}
+				const M = b._m, x = M[12], y = M[13], z = M[14]
 				const dx = x - cx, dz = z - cz
 				let near = nn < MAXN && dx * dx + dz * dz < BUS_NEAR * BUS_NEAR
-				if (near) { const dy = 3 + h + ground(x, z) - cy; near = dx * dx + dy * dy + dz * dz < BUS_NEAR * BUS_NEAR }
+				if (near) { const dy = y + ground(x, z) - cy; near = dx * dx + dy * dy + dz * dz < BUS_NEAR * BUS_NEAR }
 				if (near) {
-					facing(busNear.mesh.instanceMatrix.array, nn, x, 3 + h, z, Math.sin(rad), (h2 - h) / 4, -Math.cos(rad))
+					busNear.mesh.instanceMatrix.array.set(M, nn * 16)
 					busNear.setRoute(nn++, b.route)
 				} else {
-					facing(buses.instanceMatrix.array, nf, x, 3 + h, z, Math.sin(rad), (h2 - h) / 4, -Math.cos(rad))
+					buses.instanceMatrix.array.set(M, nf * 16)
 					buses.setColorAt(nf++, routeColor(b.route))
 				}
 			}
 			buses.count = nf
 			busNear.commit(nn)
-			__T.loop += performance.now() - __t1; __T.f++; __T.n += n; __T.shown += nf + nn // TMP
 			prof.mark('buses')
 
 			const tl = trainsAt(metroNet, date)
