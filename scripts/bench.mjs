@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Benchmark: opens the city in headless Chrome with ?bench, which flies to four fixed views (street and overview
-// by day, the bay and the centre at night), lets each settle and samples it (src/profiler.mjs), then writes the
+// Benchmark: opens the city in headless Chrome with ?bench, which flies to five fixed views (street, overview and
+// the boulevard promenade by day, the bay and the centre at night), lets each settle and samples it (src/profiler.mjs), then writes the
 // result to bench/<date>-<commit>.json and prints a summary: frame times, draw calls and triangles (main view and
 // shadow pass), and the systems that draw most.
 //
@@ -9,10 +9,10 @@
 // Needs the site served (any static server) and Chrome; no packages: Chrome is driven over its DevTools protocol
 // with Node's own fetch and WebSocket. CHROME=<path> picks another browser binary. Counts (draws, triangles)
 // are the same on every machine; times depend on the machine and on headless rendering, so compare runs made
-// on the same machine.
+// on the same machine, and not while it is busy: a load average over 4 (before or after the run) is warned about.
 import { spawn, execSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { tmpdir, loadavg } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -24,6 +24,7 @@ const headed = process.argv.includes('--headed')
 const chrome = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const port = 9300 + Math.floor(Math.random() * 600)
 
+const loadBefore = loadavg()[0]
 const profile = mkdtempSync(join(tmpdir(), 'baku-bench-'))
 const proc = spawn(chrome, [
 	...(headed ? [] : ['--headless=new']),
@@ -80,10 +81,15 @@ if (!res) { console.error('no result after 8 minutes'); done(1) }
 const result = JSON.parse(res)
 result.gpu = await evaluate(`(() => { const gl = document.createElement('canvas').getContext('webgl2'); const e = gl && gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : null })()`)
 
+// live heap: after a full collection (the views' heap figures include whatever garbage is waiting)
+await send('HeapProfiler.collectGarbage')
+result.liveHeapMB = await evaluate('performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : null')
+
 const sh = c => { try { return execSync(c, { cwd: root }).toString().trim() } catch { return '' } }
 result.commit = sh('git rev-parse --short HEAD')
 result.dirty = sh('git status --porcelain --untracked-files=no') !== ''
 result.date = new Date().toISOString()
+result.loadAvg = [+loadBefore.toFixed(2), +loadavg()[0].toFixed(2)] // 1-minute load average before and after
 mkdirSync(join(root, 'bench'), { recursive: true })
 const file = join('bench', `${result.date.slice(0, 10)}-${result.commit}${result.dirty ? '-dirty' : ''}.json`)
 writeFileSync(join(root, file), JSON.stringify(result, null, 1))
@@ -93,7 +99,7 @@ const old = compare ? JSON.parse(readFileSync(resolve(root, compare), "utf8")) :
 const k = x => x >= 1e6 ? (x / 1e6).toFixed(2) + 'M' : x >= 1e3 ? (x / 1e3).toFixed(1) + 'k' : String(Math.round(x))
 const f = (x, d = 1) => x == null ? '–' : x.toFixed(d)
 const delta = (a, b) => b == null || a == null || !b ? '' : ` (${a >= b ? '+' : ''}${Math.round((a - b) / b * 100)}%)`
-console.log(`\ncommit ${result.commit}${result.dirty ? ' + uncommitted changes' : ''}   ready in ${(result.readyMs / 1000).toFixed(1)} s   gpu: ${result.gpu || '?'}`)
+console.log(`\ncommit ${result.commit}${result.dirty ? ' + uncommitted changes' : ''}   ready in ${(result.readyMs / 1000).toFixed(1)} s   live heap ${result.liveHeapMB ?? '–'} MB${delta(result.liveHeapMB, old?.liveHeapMB)}   gpu: ${result.gpu || '?'}`)
 for (const v of result.results) {
 	const o = old?.results.find(x => x.view === v.view)
 	console.log(`\n${v.view}`)
@@ -104,6 +110,7 @@ for (const v of result.results) {
 	for (const r of v.systems.slice(0, 5)) console.log(`    ${String(r.calls).padStart(6)} draws ${String(r.shCalls).padStart(6)} shadow ${k(r.tris).padStart(7)} tris   ${r.label}`)
 }
 if (errors.length) console.log(`\npage errors (${errors.length}):\n  ` + [...new Set(errors)].slice(0, 8).join('\n  '))
+if (Math.max(...result.loadAvg) > 4) console.log(`\nwarning: the machine was busy (load average ${result.loadAvg.join(' before, ')} after): times are not comparable, counts are`)
 console.log(`\nwritten ${file}`)
 ws.close()
 done(0)
