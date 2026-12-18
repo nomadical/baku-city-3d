@@ -390,7 +390,7 @@
 		import { Sky } from './src/sky160.mjs?v=2'
 		import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 		import SunCalc from 'https://esm.sh/suncalc@1.9.0'
-		import { buildNetwork, busesAt, attachSignals, attachLanes } from './src/busSim.mjs?v=18'
+		import { buildNetwork, busesAt, attachSignals, attachLanes } from './src/busSim.mjs?v=20'
 		import earcut from 'https://esm.sh/earcut@2.2.4'
 		import { buildGbaTiles, gbaColliders, gbaFarMaterial } from './src/gbaBuildings.mjs?v=12'
 		import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js'
@@ -709,7 +709,7 @@
 			} catch (e) { res({ error: String(e) }) }
 		})
 		let laneWorker = null
-		try { laneWorker = new Worker(new URL('./src/laneWorker.mjs?v=2', location.href), { type: 'module' }); laneWorker.onerror = e => { laneWorker.failed = e.message || 'worker error' } } catch (e) { laneWorker = null }
+		try { laneWorker = new Worker(new URL('./src/laneWorker.mjs?v=4', location.href), { type: 'module' }); laneWorker.onerror = e => { laneWorker.failed = e.message || 'worker error' } } catch (e) { laneWorker = null }
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, treesBuf, inventoryDoc] = await Promise.all([
 			must('./data/buildings.json?v=29'),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
@@ -1311,23 +1311,27 @@
 		const BUS_NEAR = 140, MAXN = 400
 		// buses out of view (last frame's camera, with a margin for their trails): not drawn and no trail. A bus is
 		// moved (busesAt's lazy) every frame within 600 m of the camera, every second frame to 1.5 km, every fourth
-		// beyond that, and every sixteenth out of view (at most ~4 m behind, 150 m or more outside the view, when it
-		// comes in). Whether it is in view, and how far, is worked out every fourth frame per bus (every frame near the camera) and kept (b._inv,
+		// beyond that, and every 64th out of view (~30 m at most: it counts as in view 150 m short of the view, and
+		// moves at least every fourth frame from there, so the catching up happens out of sight). Whether it is in view, and how far, is worked out every fourth frame per bus (every frame near the camera) and kept (b._inv,
 		// b._d), for this and for drawing; while the camera holds still, every 64th frame beyond 600 m: a bus covers
-		// at most ~30 m in that time, well inside the 150 m margin
+		// at most ~30 m in that time, well inside the 150 m margin. busLazy says when it next needs to see each bus, and
+		// busesAt doesn't ask before (busSim.busesForRoute): a bus out of view is looked at every 64th frame, and
+		// when the view changes (busWake: at most every fourth frame while it keeps changing)
 		const busView = new THREE.Frustum(), busViewM = new THREE.Matrix4(), busSphere = new THREE.Sphere()
 		// busCam: counts the times the view changed (b._ce: its value at the bus's last check): the camera moved half a
 		// metre or turned a tenth of a degree from where it was at the last change, or the lens changed. Not exact
-		// equality: the camera can creep by micrometres a frame
-		let busFrame = 0, busCam = 0
-		const busCamPos = new THREE.Vector3(Infinity, 0, 0), busCamQ = new THREE.Quaternion(), busCamP = new Float64Array(16)
+		// equality: the camera can creep by micrometres a frame. Read off the matrices busView is made from (last
+		// frame's, as drawn), not camera.position: a bus looked at on the change must see the view it is about
+		let busFrame = 0, busCam = 0, busWake = 0, busWakeAt = -Infinity, busWakeDue = false
+		const busCamW = new Float64Array(16).fill(Infinity), busCamP = new Float64Array(16)
 		const busViewChanged = () => {
-			const P = camera.projectionMatrix.elements
-			let lens = false
-			for (let i = 0; i < 16; i++) if (P[i] !== busCamP[i]) { busCamP[i] = P[i]; lens = true }
-			if (!lens && camera.position.distanceToSquared(busCamPos) < 0.25 && Math.abs(camera.quaternion.dot(busCamQ)) > 0.9999998) return false
-			busCamPos.copy(camera.position); busCamQ.copy(camera.quaternion)
-			return true
+			const P = camera.projectionMatrix.elements, W = camera.matrixWorld.elements
+			let moved = false
+			for (let i = 0; i < 16; i++) if (P[i] !== busCamP[i]) moved = true
+			if ((W[12] - busCamW[12]) ** 2 + (W[13] - busCamW[13]) ** 2 + (W[14] - busCamW[14]) ** 2 >= 0.25) moved = true
+			for (let i = 0; i < 11 && !moved; i++) if (i % 4 !== 3 && Math.abs(W[i] - busCamW[i]) > 0.0015) moved = true // the axes: ~0.1°
+			if (moved) { busCamP.set(P); busCamW.set(W) }
+			return moved
 		}
 		const busInView = (x, z) => { busSphere.center.set(x, ground(x, z) + 4, z); busSphere.radius = 150; return busView.intersectsSphere(busSphere) }
 		const busSees = b => {
@@ -1336,12 +1340,15 @@
 			b._d = Math.hypot(x - camera.position.x, z - camera.position.z, camera.position.y)
 		}
 		const busLazy = b => {
-			if (b._h === undefined) { let h = 0; for (let i = 0; i < b.id.length; i++) h = (h * 31 + b.id.charCodeAt(i)) | 0; b._h = h & 15 }
+			if (b._h === undefined) { let h = 0; for (let i = 0; i < b.id.length; i++) h = (h * 31 + b.id.charCodeAt(i)) | 0; b._h = h & 63 } // 64 phases: the 64-frame rounds spread over every frame
 			const f = busFrame + b._h
-			if (b._inv === undefined || b._d < 600 || ((f & 3) === 0 && (b._ce !== busCam || (f & 63) === 0))) { busSees(b); b._ce = busCam } // near ones every frame: no late pop-in as the camera turns
-			if ((f & 15) === 0) return false
-			if (!b._inv) return true
-			return b._d < 600 ? false : b._d < 1500 ? (f & 1) !== 0 : (f & 3) !== 0
+			// near ones every frame: no late pop-in as the camera turns; one out of view as soon as the view has changed
+			if (b._inv === undefined || b._d < 600 || (f & 63) === 0 || (b._ce !== busCam && (!b._inv || (f & 3) === 0))) { busSees(b); b._ce = busCam }
+			// busesAt's answer: > 0 leave it, ask again in that many frames; <= 0 move it now, ask again in that many (or the next)
+			if (!b._inv) { const move = (f & 63) === 0; return b._d < 600 ? (move ? 0 : 1) : move ? -64 : 64 - (f & 63) }
+			if (b._d < 600) return 0
+			if (b._d < 1500) return f & 1 ? 1 : -2
+			return f & 3 ? 4 - (f & 3) : -4
 		}
 		const busNear = buildBusModel(MAXN, uNight)
 		busNear.mesh.count = 1 // one instance far below ground, so warmUp draws (and finishes) its shaders
@@ -1886,9 +1893,11 @@
 			prof.mark('sun, weather')
 
 			busFrame++
+			camera.updateMatrixWorld() // as the render will: controls.update's lookAt can leave it half up to date (new position, old turn)
 			busView.setFromProjectionMatrix(busViewM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth)
-			if (busViewChanged()) busCam++
-			const list = busesAt(net, date, { headwayMin: 6, keep: keepTrip, lazy: busLazy })
+			if (busViewChanged()) { busCam++; busWakeDue = true }
+			if (busWakeDue && busFrame - busWakeAt >= 4) { busWake++; busWakeAt = busFrame; busWakeDue = false }
+			const list = busesAt(net, date, { headwayMin: 6, keep: keepTrip, lazy: busLazy, wake: busWake })
 			const n = Math.min(list.length, MAX)
 			const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z
 			let nf = 0, nn = 0
