@@ -233,7 +233,7 @@ export function buildParkDetail(doc, { paths, roads, proj, hwOf, ground, green =
 		}
 	}
 	instance(lamps, lampPost(), mat, { far: 900, shadow: 250 })
-	instance(lamps, lantern(), glowMat, { far: 2500, shadow: 0 })
+	instance(lamps, lantern(), glowMat, { far: 900, shadow: 0 }) // with its post: past that a lantern is under a pixel, and at night the lamp heads (nightLayers.mjs) are the glow
 	instance(benches, bench(), mat, { far: 450, shadow: 150 })
 	instance(bins, bin(), mat, { far: 300, shadow: 0 })
 	instance(posts, fountainPost(), mat, { far: 300, shadow: 0 })
