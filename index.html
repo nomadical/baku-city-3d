@@ -133,13 +133,26 @@
 		// no WebGL (switched off, blocklisted, or turned off by the browser after GPU crashes): the renderer
 		// can't start, so say so instead of leaving the loading screen up forever
 		{
-			const c = document.createElement('canvas')
-			if (!(c.getContext('webgl2') || c.getContext('webgl'))) {
+			const show = (...lines) => {
 				const el = document.getElementById('loading')
+				if (!el || el.dataset.failed) return // loaded already, or the first failure is on screen
+				el.dataset.failed = 1
 				el.style.cssText = 'text-align: center; padding: 0 24px; line-height: 1.5'
-				el.innerHTML = 'MetaBaku needs WebGL, which is off in this browser.<br>'
-					+ 'Turn on hardware/graphics acceleration in its settings, or restart the browser if its graphics crashed.'
+				el.replaceChildren(...lines.flatMap((l, i) => i ? [document.createElement('br'), l] : [l]))
 			}
+			const c = document.createElement('canvas')
+			if (!(c.getContext('webgl2') || c.getContext('webgl')))
+				show('MetaBaku needs WebGL, which is off in this browser.',
+					'Turn on hardware/graphics acceleration in its settings, or restart the browser if its graphics crashed.')
+			// anything else that stops the load (a failed download, a bug): say what, instead of "building Baku…"
+			// forever. Only while the loading screen is up; the city's own code removes it once it shows
+			const fail = what => show('Baku didn’t load: ' + (what || 'unknown error') + '.', 'Reload the page to try again.')
+			addEventListener('error', e => {
+				if (/^(chrome|moz|safari)-extension:/.test(e.filename || '')) return // a browser extension's, not ours
+				if (e.message) fail(e.message)
+				else if (e.target instanceof HTMLScriptElement) fail('a script failed to load (' + (e.target.src || 'inline module: one of its imports') + ')') // other files' errors (images) don't stop the city
+			}, true)
+			addEventListener('unhandledrejection', e => fail(e.reason?.message || String(e.reason)))
 		}
 	</script>
 	<div id="cross" hidden></div>
@@ -1967,9 +1980,11 @@
 			if (pendingFollow) { followVehicle(pendingFollow, { jump: true }); pendingFollow = null }
 			if (cine.mode === 'free') {
 				controls.update()
-				// the orbit centre (and the camera with it) rises onto the hills when it would sink into them
+				// the orbit centre (and the camera with it) rises onto the hills when it would sink into them; the last
+				// centimetre in one step, or the easing goes on for good, a few micrometres a frame, and the view never
+				// holds still (busLazy's checks, for one, take a still view as their cue to rest)
 				const tg = ground(controls.target.x, controls.target.z)
-				if (controls.target.y < tg) { const dy = (tg - controls.target.y) * Math.min(1, dtSec * 4); controls.target.y += dy; camera.position.y += dy }
+				if (controls.target.y < tg) { const gap = tg - controls.target.y, dy = gap < 0.01 ? gap : gap * Math.min(1, dtSec * 4); controls.target.y += dy; camera.position.y += dy }
 			} else cine.update(dtSec, tl, fleet)
 			if (cine.mode !== 'walk' && cine.mode !== 'fly') { const gc = ground(camera.position.x, camera.position.z) + 6; if (camera.position.y < gc) camera.position.y = gc }
 			if (cine.mode === 'ride' || cine.mode === 'follow' || cine.mode === 'sight') elRide.textContent = cine.info
