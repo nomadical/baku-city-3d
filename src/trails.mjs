@@ -40,11 +40,33 @@ export function createTrails(proj, maxQuads = 60000) {
 	// fewer, longer quads (a vertex every STEP x distance metres at least: about 8 px on a 900 px screen)
 	const frustum = new THREE.Frustum(), pv = new THREE.Matrix4(), sphere = new THREE.Sphere()
 	let view = false, cx = 0, cy = 0, cz = 0
+	// views: counts the frames whose view differed from the one before (exactly: a kept trail must be the one
+	// add would draw); prevPV: last frame's view
+	let views = 0
+	const prevPV = new Float64Array(16).fill(NaN)
 	const STEP = 0.008
 	// one quad per polyline segment from the vehicle back `length` metres, alpha (= brightness,
 	// additive) falling from `head` at the vehicle to 0 at the tail
 	// lift(path, d): optional height of the path at distance d (bridges)
-	function add(v, length, width, y, colour, head, lift = null) {
+	// keep: the vehicle's quads are kept on it (v._tc) and copied again while nothing they depend on has changed
+	// (where it is, the view, the arguments): a bus busesAt left waiting draws the same trail as last frame
+	function add(v, length, width, y, colour, head, lift = null, keep = false) {
+		if (!keep || !view) return draw(v, length, width, y, colour, head, lift)
+		let c = v._tc
+		if (c && c.views === views && c.d === v.dist && c.path === v.path && c.len === length && c.w === width && c.y === y && c.col === colour && c.head === head && c.lift === lift) {
+			const n = Math.min(c.n, maxQuads - q)
+			if (n > 0) { pos.set(c.pos.subarray(0, n * 12), q * 12); colArr.set(c.colArr.subarray(0, n * 12), q * 12); q += n }
+			return
+		}
+		const q0 = q
+		draw(v, length, width, y, colour, head, lift)
+		const n = q - q0
+		if (!c) c = v._tc = { pos: new Float32Array(Math.max(n, 8) * 12), colArr: new Float32Array(Math.max(n, 8) * 12) }
+		else if (c.pos.length < n * 12) { c.pos = new Float32Array(n * 24); c.colArr = new Float32Array(n * 24) }
+		c.pos.set(pos.subarray(q0 * 12, q * 12)); c.colArr.set(colArr.subarray(q0 * 12, q * 12))
+		Object.assign(c, { n, views, d: v.dist, path: v.path, len: length, w: width, y, col: colour, head, lift })
+	}
+	function draw(v, length, width, y, colour, head, lift) {
 		const path = v.path
 		if (!path || v.dist == null) return
 		const P = xz(path, proj), cum = path.laneD || path.cum
@@ -113,6 +135,10 @@ export function createTrails(proj, maxQuads = 60000) {
 			if (view) {
 				frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth)
 				cx = camera.position.x; cy = camera.position.y; cz = camera.position.z
+				const e = pv.elements
+				let same = true
+				for (let i = 0; i < 16; i++) if (e[i] !== prevPV[i]) { same = false; prevPV[i] = e[i] }
+				if (!same || cx !== prevPV.cx || cy !== prevPV.cy || cz !== prevPV.cz) { views++; prevPV.cx = cx; prevPV.cy = cy; prevPV.cz = cz }
 			}
 		},
 		add,
