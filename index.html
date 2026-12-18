@@ -390,7 +390,7 @@
 		import { buildPedestrians } from './src/pedestrians.mjs?v=9'
 		import { installProfiler } from './src/profiler.mjs?v=4'
 		import { seaGlints, flameTowerLights } from './src/seaGlints.mjs?v=5'
-		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=3'
+		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=4'
 		import { buildInventoryTrees, treeCard } from './src/inventoryTrees.mjs?v=6'
 		import { buildFountains } from './src/fountains.mjs?v=4'
 		import { buildMonuments } from './src/monuments.mjs?v=9'
@@ -406,7 +406,7 @@
 		import { buildOutlyingSights } from './src/outlyingSights.mjs?v=2'
 		import { setModelDay, setModelRenderer } from './src/glb.mjs?v=6'
 		import { littleVenice, boulevardRail } from './src/boulevard.mjs?v=4'
-		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=34'
+		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=35'
 		import { createWeather } from './src/weather.mjs?v=2'
 		import { createTrails } from './src/trails.mjs?v=8'
 		import { createTinyCull } from './src/tinyCull.mjs?v=1'
@@ -666,7 +666,7 @@
 		const monumentsReq = fetch('./data/monuments.json?v=7').then(r => r.ok ? r.json() : {}).catch(() => ({}))
 		const terrainReq = loadTerrain(new URLSearchParams(location.search).has('flat') ? null : './data/terrain') // ?flat: the old flat city, for comparison
 		// the GBA houses: downloaded, parsed and built into tiles by a worker (gbaWorker.mjs), started now
-		const GBA_URL = new URL('./data/buildings_gba.json?v=14', location.href).href
+		const GBA_URL = new URL('./data/buildings_gba.json?v=15', location.href).href
 		let gbaWorker = null
 		try { gbaWorker = new Worker(new URL('./src/gbaWorker.mjs?v=9', location.href), { type: 'module' }); gbaWorker.postMessage({ fetch: GBA_URL }) } catch (e) { gbaWorker = null }
 		// the bus lane worker (laneWorker.mjs), started now so it has loaded by the time it gets the roads: a
@@ -674,7 +674,7 @@
 		let laneWorker = null
 		try { laneWorker = new Worker(new URL('./src/laneWorker.mjs?v=1', location.href), { type: 'module' }); laneWorker.onerror = e => { laneWorker.failed = e.message || 'worker error' } } catch (e) { laneWorker = null }
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, treesBuf, inventoryDoc] = await Promise.all([
-			must('./data/buildings.json?v=28'),
+			must('./data/buildings.json?v=29'),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
 			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
 				.catch(() => fetchJSON('./data/bus_routes_osm.json?v=2').then(d => d || { routes: [] }))
@@ -1025,7 +1025,7 @@
 		})()
 		// real trees: crowns from the Meta / WRI canopy height map and OSM's mapped trees (scripts/build_trees.mjs)
 		// crowns moved off the carriageways and trimmed at the walls (src/treeFit.mjs)
-		const inventory = inventoryDoc && buildInventoryTrees(inventoryDoc, proj, ground, { fit: t => fitTrees(t, roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj), proj, hwOf) })
+		const inventory = inventoryDoc && buildInventoryTrees(inventoryDoc, proj, ground, { fit: t => fitTrees(t, roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj), proj, hwOf, { slack: 1 }) })
 		const treeDoc = treesBuf ? decodeTrees(treesBuf) : { n: 0, x: [], z: [], h: [], r: [] }, treeFit = fitTrees(treeDoc, roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj), proj, hwOf), isTree = canopyTest(treeDoc)
 		// tree rows along the avenues (phones: trunk and primary roads only), only where the canopy map
 		// has trees: they stand in for the crowns along the kerb, in a tidy row

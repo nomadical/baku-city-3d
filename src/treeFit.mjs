@@ -6,6 +6,9 @@
 // - a trunk inside a building, or within 0.8 m of a wall, goes; otherwise the crown is trimmed to reach
 //   at most 0.8 m past the nearest wall
 // Mutates t.x, t.z, t.r; returns a Uint8Array, 1 = drop.
+// A surveyed trunk (the tree register: { slack }) is where it is, give or take GPS: one in a kerbside pit, at
+// most slack metres into the carriageway, moves out to the sidewalk; one deeper in goes, rather than
+// joining a row along the kerb that isn't there (a third of the register's trees by the central streets).
 const CELL = 24, KERB_OFF = 1.3, WALL_CLEAR = 0.8
 
 class Grid {
@@ -38,7 +41,7 @@ const inside = (x, z, P) => {
 }
 
 // roadsDoc: data/roads.json; footprints: [{ P }] projected; hwOf: streets.hwOf (kerb half width)
-export function fitTrees(t, roadsDoc, footprints, proj, hwOf) {
+export function fitTrees(t, roadsDoc, footprints, proj, hwOf, { slack = Infinity } = {}) {
 	const roads = new Grid()
 	const addLine = (p, hw) => {
 		const Q = p.map(([lon, lat]) => proj(lon, lat))
@@ -75,6 +78,7 @@ export function fitTrees(t, roadsDoc, footprints, proj, hwOf) {
 		const reach = t.h[i] ? Math.max(t.r[i] * 1.15, 2) : 2
 		const hit = onRoad(x, z)
 		if (hit) {
+			if (hit.s.hw - hit.d > slack) { drop[i] = 1; continue }
 			const out = hit.s.hw + KERB_OFF - hit.d
 			if (out > reach + 1) { drop[i] = 1; continue }
 			x += hit.nx * out; z += hit.nz * out
