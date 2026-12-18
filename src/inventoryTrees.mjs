@@ -115,9 +115,10 @@ export function buildInventoryTrees(doc, proj, ground, { fit = null, lodDist = 1
 		const t = { no: String(no), x, z, species: doc.species[sp], height: num(height), trunk: num(trunk), age: num(age), condition, look, ...treeSize(look, height, trunk, age) }
 		trees.push(t)
 	}
-	// phone GPS is a few metres off: a trunk on the asphalt moves to the kerb and crowns stop at the walls
-	// (treeFit.mjs). The register says the tree is there, so one further off goes to the nearest free spot within
-	// 10 m; failing that it stays on the road (drawn too wide there), or is left out if inside a building.
+	// phone GPS is a few metres off: a trunk on the asphalt moves to the kerb and crowns stop at the walls and
+	// 2 m past the kerb (treeFit.mjs). The register says the tree is there, so one further off goes to the nearest
+	// free spot within 10 m (its crown trimmed there the same way); failing that it is left out, on the road as
+	// inside a building, rather than drawn standing in the lanes.
 	let fitted = null
 	if (fit) {
 		const f = { n: trees.length, x: trees.map(t => t.x), z: trees.map(t => t.z), h: trees.map(t => t.h), r: trees.map(t => t.r) }
@@ -127,11 +128,12 @@ export function buildInventoryTrees(doc, proj, ground, { fit = null, lodDist = 1
 			if (!fitted.drop[i]) { t.x = f.x[i]; t.z = f.z[i]; t.r = Math.min(t.r, f.r[i]); return }
 			for (let d = 1; d <= 10; d++) for (let a = 0; a < 16; a++) {
 				const x = t.x + Math.cos(a * Math.PI / 8) * d, z = t.z + Math.sin(a * Math.PI / 8) * d
-				if (fitted.free(x, z)) { t.x = x; t.z = z; fitted.far++; return }
+				if (fitted.free(x, z)) { t.x = x; t.z = z; t.r = Math.max(fitted.crown(x, z, t.r), 0.3); fitted.far++; return }
 			}
-			if (fitted.inWall(t.x, t.z)) { t.hidden = true; fitted.inWalls++ } else fitted.onRoad++
+			t.hidden = true
+			if (fitted.inWall(t.x, t.z)) fitted.inWalls++; else fitted.onRoad++
 		})
-		delete fitted.free; delete fitted.inWall // they hold the fit's road and wall grids: only the counts are kept
+		delete fitted.free; delete fitted.inWall; delete fitted.crown // they hold the fit's road and wall grids: only the counts are kept
 	}
 	const drawn = trees.filter(t => !t.hidden)
 	for (const t of drawn) (byForm[t.look.form] ||= []).push(t)

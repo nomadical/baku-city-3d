@@ -402,8 +402,8 @@
 		import { buildPedestrians } from './src/pedestrians.mjs?v=9'
 		import { installProfiler } from './src/profiler.mjs?v=4'
 		import { seaGlints, flameTowerLights } from './src/seaGlints.mjs?v=5'
-		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=4'
-		import { buildInventoryTrees, treeCard } from './src/inventoryTrees.mjs?v=7'
+		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=5'
+		import { buildInventoryTrees, treeCard } from './src/inventoryTrees.mjs?v=8'
 		import { buildFountains } from './src/fountains.mjs?v=4'
 		import { buildMonuments } from './src/monuments.mjs?v=9'
 		import { buildParkDetail } from './src/parkDetail.mjs?v=4'
@@ -1051,7 +1051,7 @@
 			return (x, z, r = 0) => { const pad = Math.min(Math.max(1.5, r * 0.7), 6); return (grid.get(key(Math.floor(x / C), Math.floor(z / C))) || []).some(it => x >= it.x0 && x <= it.x1 && z >= it.z0 && z <= it.z1 && (inside(x, z, it.P) || near(x, z, it.P, pad))) }
 		})()
 		// real trees: crowns from the Meta / WRI canopy height map and OSM's mapped trees (scripts/build_trees.mjs)
-		// crowns moved off the carriageways and trimmed at the walls (src/treeFit.mjs)
+		// crowns moved off the carriageways and trimmed at the walls and kerbs (src/treeFit.mjs)
 		const inventory = inventoryDoc && buildInventoryTrees(inventoryDoc, proj, ground, { fit: t => fitTrees(t, roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj), proj, hwOf, { slack: 1 }) })
 		const treeDoc = treesBuf ? decodeTrees(treesBuf) : { n: 0, x: [], z: [], h: [], r: [] }, treeFit = fitTrees(treeDoc, roadsDoc, walkColliders(detailDoc, buildingsDoc.buildings, proj), proj, hwOf), isTree = canopyTest(treeDoc)
 		// tree rows along the avenues (phones: trunk and primary roads only), only where the canopy map
@@ -1061,7 +1061,7 @@
 		const rowAt = canopyTest({ n: rowSpots.length, x: rowSpots.map(s => s[0]), z: rowSpots.map(s => s[1]), h: rowSpots.map(() => 0), r: [] }, { near: 4 })
 		// every other crown, but on phones only the larger ones
 		const trees = buildTrees(treeDoc, i => !treeFit.drop[i] && !nearMonument(treeDoc.x[i], treeDoc.z[i]) && !onPitch(treeDoc.x[i], treeDoc.z[i], treeDoc.r[i]) && !rowAt(treeDoc.x[i], treeDoc.z[i]) && (!SMALL || treeDoc.h[i] >= 12 || treeDoc.r[i] >= 5)), treeLod = treeLodGeometry()
-		delete treeFit.free; delete treeFit.inWall // they hold the fit's road and wall grids (tens of MB): only drop is kept
+		delete treeFit.free; delete treeFit.inWall; delete treeFit.crown // they hold the fit's road and wall grids (tens of MB): only drop is kept
 		// in 500 m tiles: octahedra beyond ~1.2 km, none beyond ~3.5 km (under a pixel; the parks' green stays), shadows within 1.5 km
 		const parkTrees = tileInstances(trees.mesh, { lodGeometry: treeLod, lodDist: 1200, far: 3500, shadowDist: 1500 })
 		const streetTrees = buildStreetTrees(rowSpots, trees.mesh.geometry, trees.mesh.material, treeLod)
@@ -1305,11 +1305,13 @@
 		let busFrame = 0
 		const busInView = (x, z) => { busSphere.center.set(x, ground(x, z) + 4, z); busSphere.radius = 150; return busView.intersectsSphere(busSphere) }
 		const busSees = b => {
+			if (window.__busT) window.__busT.sees++ // TMP
 			const [x, z] = proj(b.lon, b.lat)
 			b._inv = busInView(x, z)
 			b._d = Math.hypot(x - camera.position.x, z - camera.position.z, camera.position.y)
 		}
-		const busLazy = b => {
+		const busLazy = b => { const __a = performance.now(), __r = busLazy0(b); window.__busT && (window.__busT.lazy = (window.__busT.lazy || 0) + performance.now() - __a); return __r } // TMP
+		const busLazy0 = b => {
 			if (b._h === undefined) { let h = 0; for (let i = 0; i < b.id.length; i++) h = (h * 31 + b.id.charCodeAt(i)) | 0; b._h = h & 15 }
 			const f = busFrame + b._h
 			if ((f & 3) === 0 || b._inv === undefined || b._d < 600) busSees(b) // near ones every frame: no late pop-in as the camera turns
@@ -1861,7 +1863,9 @@
 
 			busFrame++
 			busView.setFromProjectionMatrix(busViewM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth)
+			const __T = window.__busT ||= { at: 0, loop: 0, f: 0, n: 0, shown: 0, sees: 0 }; let __t0 = performance.now() // TMP
 			const list = busesAt(net, date, { headwayMin: 6, keep: keepTrip, lazy: busLazy })
+			let __t1 = performance.now(); __T.at += __t1 - __t0 // TMP
 			const n = Math.min(list.length, MAX)
 			const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z
 			let nf = 0, nn = 0
@@ -1886,6 +1890,7 @@
 			}
 			buses.count = nf
 			busNear.commit(nn)
+			__T.loop += performance.now() - __t1; __T.f++; __T.n += n; __T.shown += nf + nn // TMP
 			prof.mark('buses')
 
 			const tl = trainsAt(metroNet, date)

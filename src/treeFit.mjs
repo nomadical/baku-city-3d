@@ -4,12 +4,15 @@
 // - a trunk on a carriageway (or its kerb) moves out to the sidewalk, 1.3 m beyond the kerb, on its own
 //   side; if that is further than the crown reaches, or lands on another carriageway, the tree goes
 // - a trunk inside a building, or within 0.8 m of a wall, goes; otherwise the crown is trimmed to reach
-//   at most 0.8 m past the nearest wall
+//   at most 0.8 m past the nearest wall, and at most 2 m past the nearest carriageway's kerb (a full crown
+//   by the kerb or in a narrow median otherwise hangs low over the lanes and the buses drive through it;
+//   lanes and service roads (roadsDoc.minor) don't trim)
 // Mutates t.x, t.z, t.r; returns a Uint8Array, 1 = drop.
 // A surveyed trunk (the tree register: { slack }) is where it is, give or take GPS: one in a kerbside pit, at
 // most slack metres into the carriageway, moves out to the sidewalk; one deeper in goes, rather than
 // joining a row along the kerb that isn't there (a third of the register's trees by the central streets).
-const CELL = 24, KERB_OFF = 1.3, WALL_CLEAR = 0.8
+const REACH = 1.15 // a crown's reach over its radius (the model's widest point)
+const CELL = 24, KERB_OFF = 1.3, WALL_CLEAR = 0.8, ROAD_OVER = 2, CROWN_REACH = 10 // the widest crown's reach (8 m x 1.15) and some
 
 class Grid {
 	constructor() { this.m = new Map() }
@@ -43,15 +46,15 @@ const inside = (x, z, P) => {
 // roadsDoc: data/roads.json; footprints: [{ P }] projected; hwOf: streets.hwOf (kerb half width)
 export function fitTrees(t, roadsDoc, footprints, proj, hwOf, { slack = Infinity } = {}) {
 	const roads = new Grid()
-	const addLine = (p, hw) => {
+	const addLine = (p, hw, main) => {
 		const Q = p.map(([lon, lat]) => proj(lon, lat))
 		for (let i = 1; i < Q.length; i++) {
-			const a = Q[i - 1], b = Q[i], pad = hw + 1
-			roads.add(Math.min(a[0], b[0]) - pad, Math.min(a[1], b[1]) - pad, Math.max(a[0], b[0]) + pad, Math.max(a[1], b[1]) + pad, { a, b, hw })
+			const a = Q[i - 1], b = Q[i], pad = hw + (main ? CROWN_REACH : 1) // main roads: found by crowns reaching over them too
+			roads.add(Math.min(a[0], b[0]) - pad, Math.min(a[1], b[1]) - pad, Math.max(a[0], b[0]) + pad, Math.max(a[1], b[1]) + pad, { a, b, hw, main })
 		}
 	}
-	for (const r of roadsDoc.roads) if (r.p.length > 1 && !r.b) addLine(r.p, hwOf(r)) // trees stand under bridges
-	for (const m of roadsDoc.minor || []) if (m.p.length > 1) addLine(m.p, 2.2)
+	for (const r of roadsDoc.roads) if (r.p.length > 1 && !r.b) addLine(r.p, hwOf(r), true) // trees stand under bridges
+	for (const m of roadsDoc.minor || []) if (m.p.length > 1) addLine(m.p, 2.2, false)
 	const walls = new Grid()
 	for (const f of footprints) {
 		let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
@@ -71,6 +74,22 @@ export function fitTrees(t, roadsDoc, footprints, proj, hwOf, { slack = Infinity
 	// clear of the carriageways and of every wall?
 	const free = (x, z) => !onRoad(x, z) && !walls.at(x, z).some(f => x > f.x0 - WALL_CLEAR && x < f.x1 + WALL_CLEAR && z > f.z0 - WALL_CLEAR && z < f.z1 + WALL_CLEAR
 		&& (inside(x, z, f.P) || f.P.some((p, e) => toSeg(x, z, p, f.P[(e + 1) % f.P.length])[0] < WALL_CLEAR)))
+	// a crown of radius r (0: unknown size, left as it is) with its trunk at (x, z): trimmed to the walls and the
+	// main carriageways, or -1 if the trunk is inside or against a wall
+	const crown = (x, z, r) => {
+		let dw = Infinity
+		for (const f of walls.at(x, z)) {
+			if (x < f.x0 - 8 || x > f.x1 + 8 || z < f.z0 - 8 || z > f.z1 + 8) continue
+			if (inside(x, z, f.P)) { dw = -1; break }
+			for (let e = 0; e < f.P.length; e++) dw = Math.min(dw, toSeg(x, z, f.P[e], f.P[(e + 1) % f.P.length])[0])
+		}
+		if (dw < WALL_CLEAR) return -1
+		if (!r) return r
+		let gap = Infinity // to the nearest main kerb
+		for (const s of roads.at(x, z)) if (s.main) gap = Math.min(gap, toSeg(x, z, s.a, s.b)[0] - s.hw)
+		const reach = Math.min(dw + WALL_CLEAR, Math.max(gap, 0) + ROAD_OVER)
+		return r * REACH > reach ? Math.min(r, Math.max(reach / REACH, 1.2)) : r
+	}
 	const drop = new Uint8Array(t.n)
 	let moved = 0, trimmed = 0
 	for (let i = 0; i < t.n; i++) {
@@ -85,16 +104,11 @@ export function fitTrees(t, roadsDoc, footprints, proj, hwOf, { slack = Infinity
 			if (onRoad(x, z)) { drop[i] = 1; continue }
 			t.x[i] = x; t.z[i] = z; moved++
 		}
-		let dw = Infinity
-		for (const f of walls.at(x, z)) {
-			if (x < f.x0 - 8 || x > f.x1 + 8 || z < f.z0 - 8 || z > f.z1 + 8) continue
-			if (inside(x, z, f.P)) { dw = -1; break }
-			for (let e = 0; e < f.P.length; e++) dw = Math.min(dw, toSeg(x, z, f.P[e], f.P[(e + 1) % f.P.length])[0])
-		}
-		if (dw < WALL_CLEAR) { drop[i] = 1; continue }
-		if (t.h[i] && t.r[i] * 1.15 > dw + WALL_CLEAR) { t.r[i] = Math.max((dw + WALL_CLEAR) / 1.15, 1.2); trimmed++ }
+		const r = crown(x, z, t.h[i] ? t.r[i] : 0)
+		if (r < 0) { drop[i] = 1; continue }
+		if (r < t.r[i] && t.h[i]) { t.r[i] = r; trimmed++ }
 	}
-	return { drop, free, inWall, moved, trimmed, dropped: drop.reduce((a, v) => a + v, 0) }
+	return { drop, free, inWall, crown, moved, trimmed, dropped: drop.reduce((a, v) => a + v, 0) }
 }
 
 // The same wall rules for the GlobalBuildingAtlas houses, which load after the trees are drawn: tiles is
