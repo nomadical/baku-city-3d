@@ -24,9 +24,10 @@ const STRIDE = 1.45 // m per gait cycle (two steps)
 const PROM_IN = 3.5 // the promenade: this far inland of the balustrade
 // share of the busiest hour's walkers out, by hour (Baku time)
 const DAY = [0.4, 0.25, 0.14, 0.07, 0.05, 0.06, 0.12, 0.2, 0.24, 0.27, 0.3, 0.34, 0.38, 0.4, 0.4, 0.42, 0.5, 0.62, 0.78, 0.92, 1.0, 1.0, 0.85, 0.6]
-const TOPS = [0xf2f2ee, 0x1b1d22, 0x2c3e66, 0x8a1c1c, 0x5d6d7e, 0xc9b79c, 0x3f6b4a, 0xd4883a, 0x7c3f7a, 0x9fb8d0, 0xe0c341, 0x40464f]
-const LOWS = [0x1f2a44, 0x23262b, 0x3b4252, 0x6b5b45, 0x2e3a59, 0xb8b0a0, 0x15171a]
-const DRESS = [0x8a1c1c, 0x1b1d22, 0x2c3e66, 0xc9b79c, 0x7c3f7a, 0x3f6b4a, 0xe6e1d6, 0xb34d6b]
+// no greys or whites: the regular is the only one in a grey jacket, so he can be told from the rest
+const TOPS = [0x2f6f8f, 0x1b1d22, 0x2c3e66, 0x8a1c1c, 0xa0522d, 0xc9b79c, 0x3f6b4a, 0xd4883a, 0x7c3f7a, 0x9fb8d0, 0xe0c341, 0x4b3a6b]
+const LOWS = [0x1f2a44, 0x23262b, 0x2e3a59, 0x6b5b45, 0x2e3a59, 0x8b6f47, 0x15171a]
+const DRESS = [0x8a1c1c, 0x1b1d22, 0x2c3e66, 0xc9b79c, 0x7c3f7a, 0x3f6b4a, 0xc46a3a, 0xb34d6b]
 
 function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
 const mod = (a, n) => ((a % n) + n) % n
@@ -105,7 +106,7 @@ vec3 pedPose(vec3 p, float k) {
 	transformed = pedPose(transformed, 1.0);
 	transformed.y += 0.06 * aWalk.y * (abs(cos(aWalk.x)) - 0.6); // lowest with the legs apart`)
 		if (!map || crowd) sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `vColor = vec4(1.0);
-	vec3 skin = mix(vec3(0.93, 0.76, 0.62), vec3(0.55, 0.38, 0.27), aLow.w);
+	vec3 skin = vec3(0.48, 0.22, 0.12); // his (crowd.glb's skin swatch, linear), so no one's skin changes at FACE
 	vec3 hair = mix(vec3(0.04, 0.03, 0.025), vec3(0.32, 0.2, 0.11), fract(aLow.w * 7.0) * fract(aLow.w * 3.0));
 #ifdef USE_INSTANCING_COLOR
 	vec3 top = instanceColor.rgb;
@@ -208,7 +209,9 @@ function buildNetwork({ paths, parks, rail = [], sea = null, proj }) {
 			const p = S[Math.max(0, i - 1)], q = S[Math.min(S.length - 1, i + 1)], ll = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1
 			const n = node(S[i][0] - (q[1] - p[1]) / ll * PROM_IN * side, S[i][1] + (q[0] - p[0]) / ll * PROM_IN * side)
 			prom.push(n)
+			const e0 = edges.length
 			if (prev >= 0) edge(prev, n, true)
+			if (edges.length > e0) edges[e0].sea = [(q[1] - p[1]) / ll * side, -(q[0] - p[0]) / ll * side] // towards the balustrade
 			prev = n
 		}
 	}
@@ -303,7 +306,7 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 		m.instanceColor.setUsage(THREE.DynamicDrawUsage)
 		m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true
 		m.userData = { low, walk }
-		if (kind > 2) m.visible = false // the crowd's builds, once loaded
+		m.userData.ready = kind < 3 // the crowd's builds once loaded; drawn only with someone in them (update)
 		group.add(m)
 		return m
 	})
@@ -314,7 +317,7 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 		CROWD.forEach((name, i) => {
 			const m = meshes[3 + i], g = c.geos[name]
 			g.setAttribute('aLow', m.userData.low); g.setAttribute('aWalk', m.userData.walk)
-			m.geometry.dispose(); m.geometry = g; m.material = cmat; m.visible = true
+			m.geometry.dispose(); m.geometry = g; m.material = cmat; m.userData.ready = true
 		})
 		solidify(meshes[3]) // the daytime lift, as the regular's (the material is shared)
 		faces = true
@@ -340,7 +343,7 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 		own.geometry = g
 		own.material = material(src.material.map)
 		solidify(own) // the daytime lift of the other downloaded models (the scan's texture has its own shading)
-		own.visible = true; reg.visible = false
+		own.userData.ready = true; reg.userData.ready = false
 	})
 
 	const turn = w => {
@@ -391,6 +394,9 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 			const hx = w.dir === 0 ? E.dx : -E.dx, hz = w.dir === 0 ? E.dz : -E.dz
 			const bx = nodes[E.a][0] + E.dx * s, bz = nodes[E.a][1] + E.dz * s
 			const k = Math.min(1, dt * 3)
+			// standing still: a group turns in to talk (each to the group's middle, the middle one of three to one of
+			// the others), someone alone on the promenade to the sea
+			const still = w.wait > 0 && w.v < 0.3
 			w.members.forEach((m, i) => {
 				const o = w.off + (i - (w.n - 1) / 2) * 0.62
 				const tx = bx - hz * o, tz = bz + hx * o
@@ -400,11 +406,17 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 					const ox = m.x, oz = m.z
 					m.x += (tx - m.x) * k; m.z += (tz - m.z) * k
 					const mx = m.x - ox, mz = m.z - oz
-					if (mx * mx + mz * mz > 1e-6) { const dh = mod(Math.atan2(mx, mz) - m.h + Math.PI, 2 * Math.PI) - Math.PI; m.h += dh * Math.min(1, dt * 6) }
+					let th = null
+					if (still) {
+						if (w.n > 1) { const side = i - (w.n - 1) / 2 || 0.5; th = Math.atan2(hz * side, -hx * side) } // across the path, to the others
+						else if (E.sea) th = Math.atan2(E.sea[0], E.sea[1])
+					} else if (mx * mx + mz * mz > 1e-6) th = Math.atan2(mx, mz)
+					if (th !== null) { const dh = mod(th - m.h + Math.PI, 2 * Math.PI) - Math.PI; m.h += dh * Math.min(1, dt * (still ? 1.5 : 6)) }
 				}
 				const stride = STRIDE * m.scale
 				m.ph += w.v * dt / stride * 2 * Math.PI
-				let kind = faces && m.face > 2 && d2 < FACE2 ? m.face : m.kind
+				m.near = d2 < (m.near ? FACE2 * 1.1 : FACE2 * 0.9) // a margin, so no one flickers between the two at FACE
+				let kind = faces && m.face > 2 && m.near ? m.face : m.kind
 				if (n[kind] >= caps[kind]) kind = m.kind // the face builds full: a box figure
 				const mesh = meshes[kind], j = n[kind]
 				if (j >= caps[kind]) return
@@ -416,12 +428,13 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 				mesh.userData.walk.setXY(j, m.ph, Math.min(1, w.v / 0.9) * (m.kind === 1 ? 0.34 : 0.42)) // shorter steps in a dress
 			})
 		}
+		// an instanced mesh with no instances still costs a draw and a shadow draw
 		meshes.forEach((m, i) => {
-			m.count = n[i]
+			m.count = n[i]; m.visible = n[i] > 0 && m.userData.ready
 			m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true
 			m.userData.low.needsUpdate = true; m.userData.walk.needsUpdate = true
 		})
-		own.count = n[2]
+		own.count = n[2]; own.visible = n[2] > 0 && own.userData.ready === true
 		drawn = n.reduce((a, b) => a + b, 0)
 		return drawn
 	}
