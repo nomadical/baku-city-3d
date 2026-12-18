@@ -809,33 +809,56 @@ function placeAlong(dir, frac, c) {
 	return bus
 }
 
+// the trips of a direction that may run between departures kMin and kMax (the timetable's keep applied), oldest
+// first: rebuilt only when that window moves (a departure, a retirement, a scrub) or the headway changes. The slots
+// live in a small ring by k (a direction has far fewer live trips than its size), so a trip keeps its state
+// from one window to the next
+function tripWindow(route, dir, keep, headway, phase, kMin, kMax) {
+	const ring = dir._ring || (dir._ring = new Array(RING)), trips = []
+	for (let k = kMin; k <= kMax; k++) {
+		let slot = ring[k & (RING - 1)]
+		if (!slot || slot.k !== k || slot.headway !== headway) ring[k & (RING - 1)] = slot = { k, headway, keep: kept(keep, route, dir, headway, k * headway + phase, k), c: null, bus: null, ask: 0, wake: 0 }
+		if (slot.keep) trips.push(slot)
+	}
+	return { kMin, kMax, headway, trips }
+}
+
 // Active buses on one route at epoch seconds `nowSec`, appended to `out`.
 // Buses depart every `headway` seconds; a bus lives for the route's durSec.
 // keep(route, departureSec, k): optional filter applied per trip at departure, so thinning the
 // timetable never removes a bus mid-route.
 // The bus objects are the trip's own, updated in place each call (same id, same object).
-// lazy(bus): optional; true when this bus may stay as it was last frame (off screen or far, say): it is handed
-// out unchanged, and catches up (distance, progress, position, heading) on the next frame it is not lazy.
-export function busesForRoute(route, nowSec, headwayMin, keep, out = [], lazy = null) {
-	const headway = headwayMin * 60
-	route.dirs.forEach((dir, di) => {
+// lazy(bus): optional; says whether this bus may stay as it was last frame (off screen or far, say), and for how
+// long: v > 0 (or true) leaves it unchanged now and asks again after v calls (1 for true); v <= 0 (or false) moves
+// it now and asks again after -v calls (at least the next). A bus left as it was is handed out unchanged, and
+// catches up (distance, progress, position, heading) when next moved. A change of `wake` ends every wait early.
+// frame: counts the calls (busesAt's); wake: as above, any value.
+export function busesForRoute(route, nowSec, headwayMin, keep, out = [], lazy = null, frame = 0, wake = 0) {
+	const headway = headwayMin * 60, dirs = route.dirs
+	for (let di = 0; di < dirs.length; di++) {
+		const dir = dirs[di]
 		// offset each direction, plus a per-route phase, so nothing departs in lockstep
-		const phase = (route.phase + di / route.dirs.length) * headway
+		const phase = (route.phase + di / dirs.length) * headway
 		// a bus held at red lights may run past durSec: give it slack, and retire it at the terminus
 		const life = dir.plan ? route.durSec * 1.2 : route.durSec
 		const kMin = Math.ceil((nowSec - phase - life) / headway)
 		const kMax = Math.floor((nowSec - phase) / headway)
-		for (let k = kMin; k <= kMax; k++) {
-			const elapsed = nowSec - (k * headway + phase)
+		let W = dir._win
+		if (!W || W.kMin !== kMin || W.kMax !== kMax || W.headway !== headway) W = dir._win = tripWindow(route, dir, keep, headway, phase, kMin, kMax)
+		const trips = W.trips
+		for (let j = 0; j < trips.length; j++) {
+			const slot = trips[j], k = slot.k
+			const dep = k * headway + phase, elapsed = nowSec - dep
 			if (elapsed < 0 || elapsed >= life) continue
-			// the trip's slot: k's place in a small ring (a direction has far fewer live trips than its size), holding
-			// whether the timetable keeps it and, once it runs, its state; two Map lookups a trip a frame before
-			const ring = dir._ring || (dir._ring = new Array(RING))
-			let slot = ring[k & (RING - 1)]
-			if (!slot || slot.k !== k || slot.headway !== headway) ring[k & (RING - 1)] = slot = { k, headway, keep: kept(keep, route, dir, headway, k * headway + phase, k), c: null }
-			if (!slot.keep) continue
-			const dep = k * headway + phase, c = slot.c || (slot.c = liveTrip(route, dir, k))
-			if (c.placed && lazy && lazy(c.bus)) { out.push(c.bus); continue }
+			// a trip left waiting touches only its slot (bus, ask, wake there): most trips wait most frames
+			if (lazy && frame < slot.ask && slot.wake === wake) { out.push(slot.bus); continue }
+			const c = slot.c || (slot.c = liveTrip(route, dir, k))
+			if (c.placed && lazy) {
+				const v = lazy(c.bus), n = v === true ? 1 : v === false ? 0 : v
+				slot.wake = wake; slot.bus = c.bus
+				if (n > 0) { slot.ask = frame + n; out.push(c.bus); continue }
+				slot.ask = frame + Math.max(1, -n)
+			}
 			let dist
 			if (dir.plan) {
 				// a finished timeline does not change: kept on the trip, it saves the lookup and the check each frame
@@ -852,12 +875,12 @@ export function busesForRoute(route, nowSec, headwayMin, keep, out = [], lazy = 
 			bus.under = dir.under ? underground(dir, dist) : false // in a tunnel (attachLanes)
 			out.push(bus)
 		}
-	})
+	}
 	return out
 }
 
 // All active buses across the network at `date`.
-// opts.headwayMin: number, or (route) => number for per-route frequency.
+// opts.headwayMin: number, or (route) => number for per-route frequency; opts.lazy, opts.wake: see busesForRoute.
 export function busesAt(network, date = new Date(), opts = {}) {
 	const nowSec = date.getTime() / 1000
 	const hw = opts.headwayMin ?? 10
@@ -890,10 +913,10 @@ export function busesAt(network, date = new Date(), opts = {}) {
 		todo.sort((a, b) => a.dep - b.dep)
 		for (const t of todo) timeline(network, t.dir, t.dep, t.key)
 	}
-	const all = []
+	const all = [], frame = network.frame = (network.frame || 0) + 1
 	for (const r of network.routes) {
 		const headwayMin = typeof hw === 'function' ? hw(r) : hw
-		busesForRoute(r, nowSec, headwayMin, opts.keep, all, opts.lazy)
+		busesForRoute(r, nowSec, headwayMin, opts.keep, all, opts.lazy, frame, opts.wake ?? 0)
 	}
 	return all
 }

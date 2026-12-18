@@ -1335,13 +1335,11 @@
 		}
 		const busInView = (x, z) => { busSphere.center.set(x, ground(x, z) + 4, z); busSphere.radius = 150; return busView.intersectsSphere(busSphere) }
 		const busSees = b => {
-			if (window.__busT) window.__busT.sees++ // TMP
 			const [x, z] = proj(b.lon, b.lat)
 			b._inv = busInView(x, z)
 			b._d = Math.hypot(x - camera.position.x, z - camera.position.z, camera.position.y)
 		}
 		const busLazy = b => {
-			if (window.__busT) window.__busT.lazy++ // TMP
 			if (b._h === undefined) { let h = 0; for (let i = 0; i < b.id.length; i++) h = (h * 31 + b.id.charCodeAt(i)) | 0; b._h = h & 63 } // 64 phases: the 64-frame rounds spread over every frame
 			const f = busFrame + b._h
 			// near ones every frame: no late pop-in as the camera turns; one out of view as soon as the view has changed
@@ -1895,12 +1893,11 @@
 			prof.mark('sun, weather')
 
 			busFrame++
+			camera.updateMatrixWorld() // as the render will: controls.update's lookAt can leave it half up to date (new position, old turn)
 			busView.setFromProjectionMatrix(busViewM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth)
 			if (busViewChanged()) { busCam++; busWakeDue = true }
 			if (busWakeDue && busFrame - busWakeAt >= 4) { busWake++; busWakeAt = busFrame; busWakeDue = false }
-			const __T = window.__busT ||= { at: 0, loop: 0, f: 0, n: 0, shown: 0, sees: 0, lazy: 0 }; let __t0 = performance.now() // TMP
 			const list = busesAt(net, date, { headwayMin: 6, keep: keepTrip, lazy: busLazy, wake: busWake })
-			let __t1 = performance.now(); __T.at += __t1 - __t0; (__T.d ||= []).push(__t1 - __t0) // TMP
 			const n = Math.min(list.length, MAX)
 			const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z
 			let nf = 0, nn = 0
@@ -1931,8 +1928,6 @@
 			}
 			buses.count = nf
 			busNear.commit(nn)
-			__T.loop += performance.now() - __t1; __T.f++; __T.n += n; __T.shown += nf + nn // TMP
-			(__T.log ||= []).push([busFrame, busCam, busWake, busWakeDue, nf + nn, camera.matrixWorld.elements[12].toFixed(1), camera.position.x.toFixed(1)]) // TMP
 			prof.mark('buses')
 
 			const tl = trainsAt(metroNet, date)
