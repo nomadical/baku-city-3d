@@ -129,6 +129,19 @@
 <body>
 	<div id="app"></div>
 	<div id="loading">building Baku…</div>
+	<script>
+		// no WebGL (switched off, blocklisted, or turned off by the browser after GPU crashes): the renderer
+		// can't start, so say so instead of leaving the loading screen up forever
+		{
+			const c = document.createElement('canvas')
+			if (!(c.getContext('webgl2') || c.getContext('webgl'))) {
+				const el = document.getElementById('loading')
+				el.style.cssText = 'text-align: center; padding: 0 24px; line-height: 1.5'
+				el.innerHTML = 'MetaBaku needs WebGL, which is off in this browser.<br>'
+					+ 'Turn on hardware/graphics acceleration in its settings, or restart the browser if its graphics crashed.'
+			}
+		}
+	</script>
 	<div id="cross" hidden></div>
 	<div id="walkHelp" hidden></div>
 	<div id="nav" aria-label="map controls">
