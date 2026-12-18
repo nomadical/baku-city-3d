@@ -426,10 +426,10 @@
 		import { podiumTop } from './src/flamePodium.mjs?v=1'
 		import { buildFunicular } from './src/funicular.mjs?v=2'
 		import { buildMartyrsLane } from './src/martyrsLane.mjs?v=1'
-		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=87'
+		import { buildLandmarks, makeLandmarkFilter, terracedResidence } from './src/landmarks.mjs?v=90'
 		import { buildBayilCastle, onBayilIsland } from './src/bayilCastle.mjs?v=3'
 		import { buildOutlyingSights } from './src/outlyingSights.mjs?v=2'
-		import { setModelDay, setModelRenderer, singlePass } from './src/glb.mjs?v=9'
+		import { setModelDay, setModelRenderer, singlePass } from './src/glb.mjs?v=12'
 		import { littleVenice, boulevardRail } from './src/boulevard.mjs?v=4'
 		import { buildCityDetail, makeDetailFilter, walkColliders, BAY_LOOPS } from './src/cityDetail.mjs?v=35'
 		import { createWeather } from './src/weather.mjs?v=2'
@@ -720,7 +720,7 @@
 			fetch('./data/metro.json').then(r => r.json()),
 			must(ROADS_URL),
 			must('./data/green.json?v=5'),
-			fetch('./data/landmarks.json?v=26').then(r => r.json()).then(d => fetch('./data/warehouse.json?v=22').then(r => r.json()).then(w => fetch('./data/block_reuse.json?v=2').then(r => r.ok ? r.json() : { copies: [] }).catch(() => ({ copies: [] })).then(c => ({ ...d, warehouse: w.models, blockReuse: c.copies })))),
+			fetch('./data/landmarks.json?v=26').then(r => r.json()).then(d => fetch('./data/warehouse.json?v=23').then(r => r.json()).then(w => fetch('./data/block_reuse.json?v=2').then(r => r.ok ? r.json() : { copies: [] }).catch(() => ({ copies: [] })).then(c => ({ ...d, warehouse: w.models, blockReuse: c.copies })))),
 			must('./data/rail.json?v=2'),
 			fetch('./data/piers.json?v=2').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
 			fetch(DETAIL_URL).then(r => r.ok ? r.json() : {}).catch(() => ({})),

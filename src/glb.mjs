@@ -71,18 +71,45 @@ export function solidify(obj) {
 // a restyled model (scripts/restyle_warehouse.mjs: flat colours, no photos) lit as the city's own buildings are
 // (index.html buildingMat): no daytime lift, which on a flat colour only washes the shaded sides out, the same
 // faint emissive, roughness and share of the sky. Glass (the model's `glass` list) is set afterwards.
-export function cityLike(obj) {
+// With uNight its windows light up at night: the restyle marks a window's pixels with alpha 0.8 (WIN_A), read
+// back here from the shaded colour's alpha (texture or texture array alike), each window cell (2.6 x 3.2 m of
+// world space) on or off, in the city's lamp colours (index.html buildingMat).
+export function cityLike(obj, uNight = null) {
 	obj.traverse(o => {
 		if (!o.isMesh) return
 		for (const m of [].concat(o.material)) {
+			if (m.userData.city) continue
 			lifted.delete(m)
 			if (m.emissive) { m.emissive.setHex(0x0b1018); m.emissiveMap = null; m.emissiveIntensity = 0.3 }
 			Object.assign(m, { roughness: 0.86, metalness: 0.05, envMapIntensity: 0.35 })
 			m.userData.city = true
+			if (uNight) nightWindows(m, uNight) // plain colours too (alpha 1: no windows), so they join the textured parts in one texture array
 			m.needsUpdate = true
 		}
 	})
 	return obj
+}
+function nightWindows(m, uNight) {
+	const prev = m.onBeforeCompile
+	m.onBeforeCompile = (sh, r) => {
+		prev?.call(m, sh, r)
+		sh.uniforms.uCwNight = uNight
+		sh.vertexShader = sh.vertexShader
+			.replace('#include <common>', '#include <common>\nvarying vec3 vCwP;')
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCwP = (modelMatrix * vec4(transformed, 1.0)).xyz;')
+		sh.fragmentShader = sh.fragmentShader
+			.replace('#include <common>', '#include <common>\nuniform float uCwNight; varying vec3 vCwP; float cwWin;\nfloat cwHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }')
+			// the texture's alpha, from the shaded colour (the map or a texture array multiplied it in)
+			.replace('#include <map_fragment>', '#include <map_fragment>\n{ float a = diffuseColor.a / max(opacity, 1e-3); cwWin = smoothstep(0.97, 0.86, a) * step(0.7, a); }')
+			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+			{
+				float rr = cwHash(floor(vCwP / vec3(2.6, 3.2, 2.6)));
+				vec3 lampC = fract(rr * 13.7) < 0.12 ? vec3(0.75, 0.85, 1.0) : vec3(1.0, 0.74, 0.42);
+				totalEmissiveRadiance += cwWin * step(0.45, rr) * lampC * uCwNight * (0.7 + 1.1 * rr);
+			}`)
+	}
+	const prevKey = m.customProgramCacheKey === THREE.Material.prototype.customProgramCacheKey ? '' : m.customProgramCacheKey()
+	m.customProgramCacheKey = () => prevKey + '|citywin'
 }
 
 // world placement of a model: its own point `pivot` ([x, z], model units) goes to (x, z); its own direction

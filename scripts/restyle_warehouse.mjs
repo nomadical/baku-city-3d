@@ -4,8 +4,8 @@
 // 128 px), with the photo's large-scale light taken out first, so windows, columns and arches keep their
 // place and their real colours, and the photographic look goes. A photo that comes out as one colour
 // becomes a plain colour (no texture). Kept as they are: tiled library materials (brick, stone, roof tiles,
-// carpet patterns: the texture is the material), cut-outs (railings, fences) and small one-off pieces (signs,
-// plaques: under SMALL m² in all). Glass painted as a photo of the sky turns into a plain tint, listed in the
+// carpet patterns: the texture is the material) and cut-outs (railings, fences). The windows in a redrawn
+// photo are marked in its alpha (WIN_A), for the page to light at night. Glass painted as a photo of the sky turns into a plain tint, listed in the
 // model's `glass` (landmarks.mjs makes it glass).
 // Writes the models in place and marks each in warehouse.json with `style: 1`; a marked model is skipped.
 // The models' geometry and credits are unchanged (3D Warehouse General Model License).
@@ -21,7 +21,7 @@ import sharp from 'sharp'
 
 const [repo, ...only] = process.argv.slice(2)
 const SKIP = new Set(['flame_towers']) // its own LED shader works on its textures
-const SMALL = 12, SIZE = 128, MAX_K = 6, MERGE = 9, APART = 22
+const WIN_A = 204, SIZE = 128, MAX_K = 6, MERGE = 9, APART = 22
 await MeshoptDecoder.ready; await MeshoptEncoder.ready
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder })
 
@@ -90,9 +90,14 @@ async function posterize(buf) {
 		if ((cnt.get(lbl[i]) || 0) < 2) { let bl = lbl[i], bc = 0; for (const [l, c] of cnt) if (c > bc) { bc = c; bl = l } lbl[i] = bl }
 	}
 	const share = C.map(() => 0); for (let i = 0; i < n; i++) share[lbl[i]] += 1 / n
+	// the windows: a colour well darker than the wall, or glass (bluish and not light); the wall itself only
+	// when it is glass (a curtain wall). Marked with alpha WIN_A, which the page lights at night (glb.mjs cityLike)
+	const wall = share.indexOf(Math.max(...share))
+	const glassy = c => c[2] < -6 && c[0] < 60
+	const win = C.map((c, k) => k === wall ? glassy(c) && c[0] < 50 : (c[0] < C[wall][0] - 12 && c[0] < 62) || glassy(c))
 	const rgb = C.map(unlab), raw = Buffer.alloc(n * 4)
-	for (let i = 0; i < n; i++) { const c = rgb[lbl[i]]; raw[i * 4] = c[0]; raw[i * 4 + 1] = c[1]; raw[i * 4 + 2] = c[2]; raw[i * 4 + 3] = data[i * 4 + 3] }
-	return { raw, W, H, colours: rgb, share, lab: C }
+	for (let i = 0; i < n; i++) { const c = rgb[lbl[i]]; raw[i * 4] = c[0]; raw[i * 4 + 1] = c[1]; raw[i * 4 + 2] = c[2]; raw[i * 4 + 3] = data[i * 4 + 3] === 255 && win[lbl[i]] ? WIN_A : data[i * 4 + 3] }
+	return { raw, W, H, colours: rgb, share, lab: C, win }
 }
 
 // per material: area (m², in the model's own units: metres), uv extent, the texture's alpha
@@ -120,7 +125,7 @@ function survey(root) {
 
 const GLASSY = /glass|translucent|reflect|mirror|стекл|şüş|sky/i
 const wh = JSON.parse(fs.readFileSync(`${repo}/data/warehouse.json`, 'utf8'))
-const tally = { posterized: 0, plain: 0, glass: 0, tiled: 0, cutout: 0, small: 0 }
+const tally = { posterized: 0, plain: 0, glass: 0, tiled: 0, cutout: 0, blend: 0 }
 for (const w of wh.models) {
 	if (w.style || SKIP.has(w.name) || (only.length && !only.includes(w.name))) continue
 	const file = `${repo}/${w.file}`, before = fs.statSync(file).size
@@ -139,15 +144,15 @@ for (const w of wh.models) {
 			glass.add(mat.getName()); tally.glass++; continue
 		}
 		if (span > 1.5) { tally.tiled++; continue }
-		if (e.area < SMALL) { tally.small++; continue }
 		let p = done.get(tex)
 		if (!p) done.set(tex, p = await posterize(img))
 		const top = Math.max(...p.share)
-		if (top > 0.97 || p.colours.length === 1) { // one colour: no texture
+		if ((top > 0.97 || p.colours.length === 1) && !p.win[p.share.indexOf(top)]) { // one colour: no texture
 			const c = p.colours[p.share.indexOf(top)].map(s2l), f = mat.getBaseColorFactor()
 			mat.setBaseColorTexture(null).setBaseColorFactor([f[0] * c[0], f[1] * c[1], f[2] * c[2], f[3]])
 			tally.plain++; continue
 		}
+		if (mat.getAlphaMode() === 'BLEND') { tally.blend++; continue } // a see-through material would show its windows through
 		if (!p.png) p.png = await sharp(p.raw, { raw: { width: p.W, height: p.H, channels: 4 } }).webp({ lossless: true }).toBuffer()
 		tex.setImage(p.png).setMimeType('image/webp')
 		tally.posterized++
