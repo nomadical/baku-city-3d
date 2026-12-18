@@ -411,10 +411,10 @@
 		import { createTrails } from './src/trails.mjs?v=8'
 		import { createTinyCull } from './src/tinyCull.mjs?v=1'
 		import { detailGround, detailGrass, detailSea, FACADE_DAY, NOISE } from './src/surfaceDetail.mjs?v=20'
-		import { buildStreets, hwOf, kerbLaneOf } from './src/streets.mjs?v=23'
+		import { buildStreets, streetMeshes, streetMaterials, hwOf, kerbLaneOf } from './src/streets.mjs?v=24'
 		import { buildTunnelPortals } from './src/tunnels.mjs?v=3'
 		import { junctionAsphalt } from './src/gores.mjs?v=4'
-		import { buildElevation } from './src/elevation.mjs?v=11'
+		import { buildElevation } from './src/elevation.mjs?v=12'
 		import { buildSignals, CYCLE as SIG_CYCLE, GREEN as SIG_GREEN } from './src/signals.mjs?v=14'
 		import { BuildingWriter, pitchedRoof, setbackTiers, balconySlots, sovietType, SOV_WW } from './src/buildingGeo.mjs?v=11'
 		import { standOn } from './src/stand.mjs?v=1'
@@ -671,6 +671,17 @@
 		try { gbaWorker = new Worker(new URL('./src/gbaWorker.mjs?v=9', location.href), { type: 'module' }); gbaWorker.postMessage({ fetch: GBA_URL }) } catch (e) { gbaWorker = null }
 		// the bus lane worker (laneWorker.mjs), started now so it has loaded by the time it gets the roads: a
 		// worker's script loads through this thread, which is then busy building the city for seconds
+		// the streets' geometry, built by a worker from the start (streetWorker.mjs): it reads the roads itself
+		const ROADS_URL = './data/roads.json?v=13', DETAIL_URL = './data/city_detail.json?v=23'
+		const streetsReq = new Promise(res => {
+			try {
+				const w = new Worker(new URL('./src/streetWorker.mjs?v=1', location.href), { type: 'module' })
+				const done = d => { clearTimeout(late); res(d); w.terminate() }, late = setTimeout(() => done({ error: 'no answer in 30 s' }), 30000)
+				w.onmessage = e => done(e.data)
+				w.onerror = e => { e.preventDefault(); done({ error: e.message || 'worker error' }) }
+				w.postMessage({ roadsUrl: new URL(ROADS_URL, location.href).href, detailUrl: new URL(DETAIL_URL, location.href).href, LON0, LAT0, KX, KY, far: true })
+			} catch (e) { res({ error: String(e) }) }
+		})
 		let laneWorker = null
 		try { laneWorker = new Worker(new URL('./src/laneWorker.mjs?v=1', location.href), { type: 'module' }); laneWorker.onerror = e => { laneWorker.failed = e.message || 'worker error' } } catch (e) { laneWorker = null }
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, treesBuf, inventoryDoc] = await Promise.all([
@@ -681,12 +692,12 @@
 				.catch(() => ({ routes: [] })),
 			must('./data/water.json?v=3'),
 			fetch('./data/metro.json').then(r => r.json()),
-			must('./data/roads.json?v=13'),
+			must(ROADS_URL),
 			must('./data/green.json?v=5'),
 			fetch('./data/landmarks.json?v=26').then(r => r.json()).then(d => fetch('./data/warehouse.json?v=20').then(r => r.json()).then(w => fetch('./data/block_reuse.json?v=2').then(r => r.ok ? r.json() : { copies: [] }).catch(() => ({ copies: [] })).then(c => ({ ...d, warehouse: w.models, blockReuse: c.copies })))),
 			must('./data/rail.json?v=2'),
 			fetch('./data/piers.json?v=2').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
-			fetch('./data/city_detail.json?v=23').then(r => r.ok ? r.json() : {}).catch(() => ({})),
+			fetch(DETAIL_URL).then(r => r.ok ? r.json() : {}).catch(() => ({})),
 			// the city's tree register (inventoryTrees.mjs), plus the canopy map's trees in the woods it skips
 			// (scripts/build_forest_trees.mjs); without it, all the canopy map's
 			...(inv => [inv.then(d => d ? fetch('./data/forest_trees.bin?v=1').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null) : fetch('./data/trees.bin?v=8').then(r => r.arrayBuffer())), inv])(fetch('./data/tree_inventory.json?v=2').then(r => r.ok ? r.json() : null).catch(() => null))
@@ -972,10 +983,11 @@
 		})
 		// the Old City paved in limestone setts inside its fortress wall (closed along the south, where it is gone)
 		{ const w = (detailDoc.walls || []).find(w => w.k === 'fortress'); if (w) roadsDoc.oldCity = [...w.p, w.p[0]] }
-		const streetSurf = buildStreets(roadsDoc, proj, elev)
+		// the meshes go in once the street worker answers (below, before the drape); the far version is for
+		// coarse ground tiles: no marking vertices (sharing the materials)
+		const streetSurf = { group: new THREE.Group(), ...streetMaterials() }
 		scene.add(streetSurf.group)
-		// the far version for coarse ground tiles: no marking vertices (sharing the materials)
-		const streetsFar = groundLod ? buildStreets(roadsDoc, proj, elev, { far: true, mats: streetSurf }) : null
+		const streetsFar = groundLod ? { group: new THREE.Group() } : null
 		if (streetsFar) scene.add(streetsFar.group)
 		// traffic lights at the mapped signal nodes, cycling on the real clock
 		const uSig = { value: 0 } // traffic-light clock, s mod the cycle: the virtual clock at live speed
@@ -1623,6 +1635,14 @@
 		let virtual = Date.now(), last = performance.now(), lastEnv = -1e9, shadowAt = -1e9
 		const elClock = document.getElementById('clock'), elCount = document.getElementById('count'), elSun = document.getElementById('sun'), elTrains = document.getElementById('trains'), elRail = document.getElementById('rail')
 
+		// the streets from their worker, or built here if it failed
+		{
+			const got = await streetsReq
+			if (got.error) console.warn('streets: built on the main thread', got.error)
+			const near = got.error ? buildStreets(roadsDoc, proj, elev, { mats: streetSurf }) : streetMeshes(got.near, { mats: streetSurf })
+			streetSurf.group.add(...near.group.children)
+			if (streetsFar) streetsFar.group.add(...(got.error || !got.far ? buildStreets(roadsDoc, proj, elev, { far: true, mats: streetSurf }) : streetMeshes(got.far, { mats: streetSurf })).group.children)
+		}
 		// draped overlays split where the ground curves, so centimetre-thin layers keep their order on slopes;
 		// the street lamps' own point shader gets the lookup; culling bounds move up onto the ground
 		if (terrain.on) {
