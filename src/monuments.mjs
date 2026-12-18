@@ -6,7 +6,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { terrainMode } from './terrain.mjs?v=7'
-import { loadGLB, solidify } from './glb.mjs?v=16'
+import { loadGLB, solidify } from './glb.mjs?v=17'
 
 const STONE = { grey: 0x75716c, red: 0x8c5a4c, pink: 0xb08a7c, black: 0x2c2c2f, white: 0xe6e2da, lime: 0xd6c9a8, dark: 0x55524e, sand: 0xc4ac84, pave: 0x8d887f }
 const METAL = { bronze: 0x4c3a24, dark: 0x30271d, patina: 0x3d4a3c, gold: 0xb08a3a, steel: 0xa7aaae, black: 0x1f1d1b }

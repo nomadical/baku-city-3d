@@ -15,7 +15,7 @@
 // and until that has loaded, they are the box figures.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { loadGLB, solidify } from './glb.mjs?v=16'
+import { loadGLB, solidify } from './glb.mjs?v=17'
 
 const NEAR = 320, CALM = 140 // drawn within NEAR m; walkers only come and go further away than CALM
 const FACE = 110 // his face (the crowd's builds) within this many m, box figures beyond

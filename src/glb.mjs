@@ -221,6 +221,9 @@ function atlasable(o) {
 	return true
 }
 const frame = () => new Promise(r => requestAnimationFrame(() => r()))
+const NOJOIN = /[?&]nojoin\b/.test(location.search)
+// no patch of the model's own in its shader (joinAtlases joins only those)
+const joinable = m => m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile || m.onBeforeCompile === m.userData.sharedPatch
 
 export async function atlasModel(root, opts) {
 	pending++
@@ -230,7 +233,7 @@ async function atlas(root, { budget = 6 } = {}) {
 	root.updateMatrixWorld(true)
 	const inv = root.matrixWorld.clone().invert(), parts = []
 	root.traverse(o => { if (atlasable(o)) parts.push(o) })
-	if (parts.length < 2) return root
+	if (!parts.length) return root
 	// groups: everything the shader keeps per material, but the texture and the colour
 	const groups = new Map()
 	for (const o of parts) {
@@ -246,7 +249,8 @@ async function atlas(root, { budget = 6 } = {}) {
 	}
 	const used = new Set(), oldMats = new Set()
 	for (const e of groups.values()) {
-		if (e.parts.length < 2) continue
+		// a part alone of its kind in the model too, if joinAtlases can join it with other models' (126 of them)
+		if (e.parts.length < 2 && (NOJOIN || !joinable(e.rep))) continue
 		// the layers, read back a few at a time between frames
 		const { S } = e, L = e.layers.size, data = new Uint8Array(S * S * 4 * L)
 		let t0 = performance.now()
@@ -294,7 +298,7 @@ async function atlas(root, { budget = 6 } = {}) {
 		mesh.castShadow = e.rep3d.castShadow; mesh.receiveShadow = e.rep3d.receiveShadow; mesh.renderOrder = e.rep3d.renderOrder
 		// joinAtlases may later put it in one texture array with other models' (only when no patch of this
 		// model's own is in its shader: a shared one, marked as such, is fine)
-		if (prev === THREE.Material.prototype.onBeforeCompile || prev === r.userData.sharedPatch) mesh.userData.atlas = { tex, S, prev, prevKey, lift }
+		if (joinable(r)) mesh.userData.atlas = { tex, S, prev, prevKey, lift }
 		for (const o of e.parts) { used.add(o); oldMats.add(o.material) }
 		root.add(mesh)
 	}
