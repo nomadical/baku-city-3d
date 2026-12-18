@@ -50,6 +50,16 @@ const paint = (g, hex) => {
 	return g
 }
 const model = parts => mergeGeometries(parts.map(([g, c]) => paint(g, c)))
+// what a BatchedMesh needs of every geometry in it: the same attributes, an index
+const plain = g => {
+	const o = new THREE.BufferGeometry()
+	for (const n of ['position', 'normal', 'color']) o.setAttribute(n, g.attributes[n])
+	o.setIndex(g.index ? g.index : [...Array(g.attributes.position.count).keys()])
+	o.computeBoundingSphere()
+	return o
+}
+// a layer only the sun's shadow camera renders (index.html enables it there): casters that are not drawn
+export const SHADOW_LAYER = 7
 const IRON = 0x1d2320, WOOD = 0x7a5232, STONE = 0x9a948a
 // Baku's park lamps: a dark cast-iron post with a base and a lantern at 4 m (the lantern is its own mesh)
 const lampPost = () => model([[cyl(0.16, 0.13, 0.5), IRON], [cyl(0.07, 0.05, 3.5, 0.5, 6), IRON], [cyl(0.12, 0.1, 0.12, 3.95, 8), IRON], [cyl(0.02, 0.2, 0.18, 4.62, 8), IRON]])
@@ -214,29 +224,68 @@ export function buildParkDetail(doc, { paths, roads, proj, hwOf, ground, green =
 		}
 	})
 
-	// ---- instanced in tiles ----
+	// ---- furniture: one BatchedMesh a material, its copies shown by 500 m tiles ----
+	// One multi-draw a material instead of an InstancedMesh a tile and kind (~970, 76 drawn in the overview).
+	// The batch culls nothing itself (perObjectFrustumCulled, sortObjects off: its draw list is rebuilt only
+	// when a tile's copies are shown or hidden): tiles are hidden past their distance and outside the view.
+	// Shadows: the main batches cast none; the lamp posts and benches of the tiles near the camera are in a
+	// batch on SHADOW_LAYER, which only the sun's shadow camera renders (index.html).
+	// The ground is in each copy's matrix (TERRAIN_OFF), not looked up per vertex.
 	const group = new THREE.Group(), list = []
 	const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.15, envMapIntensity: 0.4 })
 	const glowMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, emissive: 0xffd9a0, emissiveIntensity: 0 })
+	mat.defines = { TERRAIN_OFF: '' }; glowMat.defines = { TERRAIN_OFF: '' }
 	const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0)
-	const instance = (spots, geo, material, { far, shadow, y = 0.16 }) => {
-		const tiles = new Map()
-		spots.forEach((s, i) => { const k = Math.floor(s[0] / TILE) + ',' + Math.floor(s[1] / TILE); let t = tiles.get(k); if (!t) tiles.set(k, t = []); t.push(i) })
-		for (const [k, idx] of tiles) {
-			const [tx, tz] = k.split(',').map(Number)
-			const mesh = new THREE.InstancedMesh(geo, material, idx.length)
-			idx.forEach((i, j) => { const [x, z, h] = spots[i]; mesh.setMatrixAt(j, m4.compose(v.set(x, y, z), q.setFromAxisAngle(up, h), one)) })
-			mesh.receiveShadow = true
-			mesh.computeBoundingSphere()
-			group.add(mesh)
-			list.push({ near: mesh, x: (tx + 0.5) * TILE, z: (tz + 0.5) * TILE, far, shadow })
-		}
-	}
+	const kinds = []
+	const instance = (spots, geo, material, { far, shadow, y = 0.16 }) => kinds.push({ spots, geo: plain(geo), material, far, shadow, y })
 	instance(lamps, lampPost(), mat, { far: 900, shadow: 250 })
 	instance(lamps, lantern(), glowMat, { far: 900, shadow: 0 }) // with its post: past that a lantern is under a pixel, and at night the lamp heads (nightLayers.mjs) are the glow
 	instance(benches, bench(), mat, { far: 450, shadow: 150 })
 	instance(bins, bin(), mat, { far: 300, shadow: 0 })
 	instance(posts, fountainPost(), mat, { far: 300, shadow: 0 })
+	const batchOf = (ks, material) => {
+		let ni = 0, nv = 0, nx = 0
+		for (const k of ks) { ni += k.spots.length; nv += k.geo.attributes.position.count; nx += k.geo.index.count }
+		if (!ni) return null
+		const b = new THREE.BatchedMesh(ni, nv, nx, material)
+		b.perObjectFrustumCulled = false; b.sortObjects = false; b.frustumCulled = false
+		for (const k of ks) {
+			const gid = b.addGeometry(k.geo), ids = k.ids || (k.ids = []), cid = k.cids || (k.cids = [])
+			k.spots.forEach(([x, z, h], i) => {
+				const id = b.addInstance(gid)
+				b.setMatrixAt(id, m4.compose(v.set(x, ground(x, z) + k.y, z), q.setFromAxisAngle(up, h), one))
+				;if (material === casterMat) { cid[i] = id; b.setVisibleAt(id, false) } else ids[i] = id
+			})
+		}
+		group.add(b)
+		return b
+	}
+	const casterMat = mat.clone(); casterMat.defines = { TERRAIN_OFF: '' }
+	const main = batchOf(kinds.filter(k => k.material === mat), mat), glow = batchOf(kinds.filter(k => k.material === glowMat), glowMat)
+	const caster = batchOf(kinds.filter(k => k.shadow), casterMat)
+	main.receiveShadow = glow.receiveShadow = true
+	if (caster) { caster.castShadow = true; caster.layers.set(SHADOW_LAYER); caster.visible = false }
+	// the tiles: per kind, the copies in each 500 m square
+	for (const k of kinds) {
+		const tiles = new Map()
+		k.spots.forEach(([x, z], i) => { const key = Math.floor(x / TILE) + ',' + Math.floor(z / TILE); let t = tiles.get(key); if (!t) tiles.set(key, t = []); t.push(i) })
+		const r = k.geo.boundingSphere.radius
+		for (const [key, idx] of tiles) {
+			const [tx, tz] = key.split(',').map(Number), x = (tx + 0.5) * TILE, z = (tz + 0.5) * TILE
+			list.push({ batch: k.material === mat ? main : glow, ids: idx.map(i => k.ids[i]), cids: k.shadow ? idx.map(i => k.cids[i]) : null, x, z, far: k.far, shadow: k.shadow,
+				sphere: new THREE.Sphere(new THREE.Vector3(x, ground(x, z), z), TILE * Math.SQRT1_2 + r + 40), vis: true, cast: false, near: false })
+		}
+	}
+	// shown: near enough (update) and, for the main view, in its frustum (just before the batch draws)
+	const frustum = new THREE.Frustum(), pm = new THREE.Matrix4()
+	const show = (t, on) => { if (t.vis !== on) { t.vis = on; for (const id of t.ids) t.batch.setVisibleAt(id, on) } }
+	for (const b of [main, glow]) b.onBeforeRender = function (renderer, scene, camera, geometry, material, g) {
+		if (camera.isPerspectiveCamera) {
+			frustum.setFromProjectionMatrix(pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth)
+			for (const t of list) if (t.batch === this) show(t, t.near && frustum.intersectsSphere(t.sphere))
+		}
+		THREE.BatchedMesh.prototype.onBeforeRender.call(this, renderer, scene, camera, geometry, material, g)
+	}
 
 	// ---- surfaces (draped) and equipment (on the ground at their centre) ----
 	const surf = [], kit = []
@@ -374,14 +423,15 @@ export function buildParkDetail(doc, { paths, roads, proj, hwOf, ground, green =
 		counts: { lamps: lamps.length, benches: benches.length, bins: bins.length, pitches: doc.pitches.length, playgrounds: doc.play.length + doc.playPts.length },
 		update(cam, night) {
 			glowMat.emissiveIntensity = 1.6 * night
-			let changed = false
+			let changed = false, casting = false
 			for (const t of list) {
 				const d2 = (t.x - cam.x) ** 2 + (t.z - cam.z) ** 2, farAt = t.far + Math.max(cam.y, 0)
-				t.near.visible = d2 < farAt * farAt
-				const cast = t.near.visible && d2 < t.shadow * t.shadow
-				if (t.cast !== cast) { t.cast = cast; changed = true }
-				t.near.castShadow = cast
+				t.near = d2 < farAt * farAt
+				const cast = t.near && d2 < t.shadow * t.shadow
+				if (t.cast !== cast) { t.cast = cast; changed = true; if (t.cids) for (const id of t.cids) caster.setVisibleAt(id, cast) }
+				casting ||= cast
 			}
+			if (caster) caster.visible = casting
 			return changed
 		},
 	}

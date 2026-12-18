@@ -419,7 +419,7 @@
 		import { buildInventoryTrees, treeCard } from './src/inventoryTrees.mjs?v=9'
 		import { buildFountains } from './src/fountains.mjs?v=4'
 		import { buildMonuments } from './src/monuments.mjs?v=9'
-		import { buildParkDetail } from './src/parkDetail.mjs?v=5'
+		import { buildParkDetail, SHADOW_LAYER } from './src/parkDetail.mjs?v=6'
 		import { buildBusModel } from './src/busModel.mjs?v=1'
 		import { bakuSeconds } from './src/metroSim.mjs?v=6'
 		import { buildStreetLights, buildFlameTowers, isFlameTower, buildLampHeads } from './src/nightLayers.mjs?v=12'
@@ -601,6 +601,7 @@
 		sun.shadow.camera.left = -3600; sun.shadow.camera.right = 3600
 		sun.shadow.camera.top = 3600; sun.shadow.camera.bottom = -3600
 		sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.8
+		sun.shadow.camera.layers.enable(SHADOW_LAYER) // casters drawn only into the shadow map (park furniture near the camera)
 		scene.add(sun, sun.target)
 		// The shadow camera covers a square in front of the camera, sized by its height (1.4 km across at street
 		// level, the whole 7.2 km of the old fixed one from high above), so casters out of sight are left out
