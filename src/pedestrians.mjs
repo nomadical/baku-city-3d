@@ -9,11 +9,16 @@
 // grey jacket over a navy shirt and dark trousers: Murad Nabiyev's head-and-shoulders scan (Sketchfab, see
 // the credits), simplified, with a body grown from it (data/models/eyyub.glb, scripts/build_eyyub.mjs),
 // ~5,400 triangles in all. Until it has loaded, or if it fails, he is a box figure like the rest.
+// And everyone else has his face too (being Eyyub Yaqubov): within FACE of the camera the walkers are his head
+// scan on smooth bodies (data/models/crowd.glb, scripts/build_crowd.mjs): men, women in dresses with long hair,
+// boys and girls with the head a third bigger, all in their own colours, broader or slighter. Further out,
+// and until that has loaded, they are the box figures.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { loadGLB, solidify } from './glb.mjs?v=12'
 
 const NEAR = 320, CALM = 140 // drawn within NEAR m; walkers only come and go further away than CALM
+const FACE = 110 // his face (the crowd's builds) within this many m, box figures beyond
 const PEAK = 7 // people per 100 m of path at the busiest hour
 const STRIDE = 1.45 // m per gait cycle (two steps)
 const PROM_IN = 3.5 // the promenade: this far inland of the balustrade
@@ -71,9 +76,11 @@ function figure(kind) {
 	return mergeGeometries(P)
 }
 
-// map: a textured figure (the regular's own; its colours from the texture), else the box figures' colour slots
-function material(map = null) {
-	const mat = new THREE.MeshStandardMaterial(map ? { map, roughness: 0.8, metalness: 0 } : { vertexColors: true, roughness: 0.85, metalness: 0 })
+// map: a textured figure (the regular's own; its colours from the texture), else the box figures' colour slots.
+// crowd: textured and coloured: slot 8 shows the texture as it is (his head, his hands), the other slots sample
+// a white swatch and take the person's colours as the box figures do
+export function material(map = null, crowd = false) {
+	const mat = new THREE.MeshStandardMaterial(map && !crowd ? { map, roughness: 0.8, metalness: 0 } : { map, vertexColors: true, roughness: 0.85, metalness: 0 })
 	mat.onBeforeCompile = sh => {
 		sh.vertexShader = sh.vertexShader
 			.replace('#include <common>', `#include <common>
@@ -97,7 +104,7 @@ vec3 pedPose(vec3 p, float k) {
 			.replace('#include <begin_vertex>', `#include <begin_vertex>
 	transformed = pedPose(transformed, 1.0);
 	transformed.y += 0.06 * aWalk.y * (abs(cos(aWalk.x)) - 0.6); // lowest with the legs apart`)
-		if (!map) sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `vColor = vec4(1.0);
+		if (!map || crowd) sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', `vColor = vec4(1.0);
 	vec3 skin = mix(vec3(0.93, 0.76, 0.62), vec3(0.55, 0.38, 0.27), aLow.w);
 	vec3 hair = mix(vec3(0.04, 0.03, 0.025), vec3(0.32, 0.2, 0.11), fract(aLow.w * 7.0) * fract(aLow.w * 3.0));
 #ifdef USE_INSTANCING_COLOR
@@ -105,18 +112,47 @@ vec3 pedPose(vec3 p, float k) {
 #else
 	vec3 top = vec3(0.8);
 #endif
-	vColor.rgb = slot < 0.5 ? skin : slot < 1.5 ? top : slot < 2.5 ? aLow.rgb : slot < 3.5 ? vec3(0.06) : slot < 4.5 ? hair : slot < 5.5 ? vec3(0.1, 0.085, 0.08) : slot < 6.5 ? vec3(0.018, 0.04, 0.12) : vec3(0.13, 0.11, 0.1);`)
-		// the regular's texture has the scan's light baked in: a per-vertex gain evens it out
+	vColor.rgb = slot < 0.5 ? skin : slot < 1.5 ? top : slot < 2.5 ? aLow.rgb : slot < 3.5 ? vec3(0.06) : slot < 4.5 ? hair : slot < 5.5 ? vec3(0.1, 0.085, 0.08) : slot < 6.5 ? vec3(0.018, 0.04, 0.12) : slot < 7.5 ? vec3(0.13, 0.11, 0.1) : vec3(1.0);`)
+		// the regular's texture has the scan's light baked in: a per-vertex gain evens it out. The daytime lift
+		// (solidify: the texture as emissive) only where the texture shows, not on the crowd's coloured clothes
 		if (map) {
-			sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float gain; varying float vGain;')
-				.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvGain = gain;')
-			sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGain;')
+			sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float gain; varying float vGain; varying float vTex;')
+				.replace('#include <begin_vertex>', `#include <begin_vertex>\n\tvGain = gain; vTex = ${crowd ? 'step(7.5, slot)' : '1.0'};`)
+			sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGain; varying float vTex;')
 				.replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb *= vGain;')
-				.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= vGain;')
+				.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= vGain * vTex;')
 		}
 	}
-	mat.customProgramCacheKey = () => map ? 'pedestrian-textured' : 'pedestrian'
+	mat.customProgramCacheKey = () => crowd ? 'pedestrian-crowd' : map ? 'pedestrian-textured' : 'pedestrian'
 	return mat
+}
+
+// a loaded primitive as plain floats (meshopt leaves attributes quantised), its _PART, _SLOT and _GAIN renamed
+// for the shader, in its node's placement
+function plainGeometry(src) {
+	const g = new THREE.BufferGeometry()
+	for (const [name, A] of Object.entries(src.geometry.attributes)) {
+		const f = new Float32Array(A.count * A.itemSize)
+		for (let i = 0; i < A.count; i++) for (let c = 0; c < A.itemSize; c++) f[i * A.itemSize + c] = A.getComponent(i, c)
+		if (name === '_part' || name === '_slot') for (let i = 0; i < f.length; i++) f[i] = Math.round(f[i])
+		g.setAttribute({ _part: 'part', _slot: 'slot', _gain: 'gain' }[name] ?? name, new THREE.BufferAttribute(f, A.itemSize))
+	}
+	if (!g.attributes.gain) g.setAttribute('gain', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(1), 1))
+	g.setIndex(src.geometry.index)
+	g.applyMatrix4(src.matrixWorld)
+	return g
+}
+const CROWD = ['man', 'woman', 'boy', 'girl'] // the crowd's builds: mesh kinds 3-6
+// crowd.glb's builds: { geos: { man, woman, boy, girl }, map }
+export async function loadCrowd(url) {
+	const root = await loadGLB(url)
+	if (!root) return null
+	root.updateMatrixWorld(true)
+	const geos = {}
+	let map = null
+	root.traverse(o => { if (o.isMesh && CROWD.includes(o.name)) { geos[o.name] = plainGeometry(o); map = o.material.map } })
+	if (CROWD.some(n => !geos[n]?.attributes.slot)) return null
+	return { geos, map }
 }
 
 // ---------- the network ----------
@@ -200,7 +236,7 @@ function buildNetwork({ paths, parks, rail = [], sea = null, proj }) {
 	return { nodes, adj, edges, live, length: edges.reduce((a, E, i) => a + (live[i] ? E.L : 0), 0) }
 }
 
-export function buildPedestrians({ paths, parks, rail, sea, proj, small = false, seed = 7, regularUrl = null }) {
+export function buildPedestrians({ paths, parks, rail, sea, proj, small = false, seed = 7, regularUrl = null, crowdUrl = null }) {
 	const net = buildNetwork({ paths, parks, rail, sea, proj })
 	const { nodes, adj, edges, live } = net
 	const group = new THREE.Group()
@@ -224,9 +260,11 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 		const members = []
 		for (let k = 0; k < n; k++) {
 			const kidOk = n > 1 && k === n - 1 && rnd() < 0.35
-			const dress = !kidOk && rnd() < 0.3
+			const dress = rnd() < (kidOk ? 0.45 : 0.42)
 			members.push({
-				kind: dress ? 1 : 0, scale: kidOk ? 0.62 + rnd() * 0.12 : 0.93 + rnd() * 0.14,
+				kind: dress ? 1 : 0, face: 3 + (dress ? 1 : 0) + (kidOk ? 2 : 0),
+				scale: kidOk ? 0.55 + rnd() * 0.2 : (dress ? 0.9 : 0.95) + rnd() * 0.15,
+				wide: kidOk ? 0.95 + rnd() * 0.1 : 0.86 + rnd() * rnd() * 0.5, // broader or slighter
 				top: pickR(TOPS), low: dress ? pickR(DRESS) : pickR(LOWS), tone: Math.min(1, rnd() * rnd() * 1.6),
 				x: 0, z: 0, h: 0, ph: rnd() * 6.28, placed: false,
 			})
@@ -243,7 +281,7 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 		const e = pickR(promIdx)
 		walkers.push({
 			e, dir: rnd() < 0.5 ? 0 : 1, s: rnd() * edges[e].L, v: 0.95, v0: 0.95, vt: 0.95, n: 1, special: true,
-			members: [{ kind: 2, scale: 1.13, top: 0xc8c8c2, low: 0x2a2d33, tone: 0.3, x: 0, z: 0, h: 0, ph: 0, placed: false }],
+			members: [{ kind: 2, face: 2, scale: 1.13, wide: 1, top: 0xc8c8c2, low: 0x2a2d33, tone: 0.3, x: 0, z: 0, h: 0, ph: 0, placed: false }],
 			off: 0.9, wait: 0, nextStop: 40 + rnd() * 120, r: -1, on: false,
 		})
 		nPeople++
@@ -251,11 +289,11 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 
 	// drawing: one mesh per build, instance colour = top, aLow = trousers or dress + skin tone, aWalk =
 	// gait phase and swing
-	const cap = Math.min(nPeople, small ? 900 : 2400)
+	const cap = Math.min(nPeople, small ? 900 : 2400), faceCap = Math.min(nPeople, small ? 250 : 600)
 	const mat = material()
-	const caps = [cap, cap, 1]
-	const meshes = [0, 1, 2].map(kind => {
-		const geo = figure(kind), c = caps[kind]
+	const caps = [cap, cap, 1, faceCap, faceCap, faceCap / 2, faceCap / 2]
+	const meshes = [0, 1, 2, 3, 4, 5, 6].map(kind => {
+		const geo = kind < 3 ? figure(kind) : new THREE.BufferGeometry(), c = caps[kind]
 		const low = new THREE.InstancedBufferAttribute(new Float32Array(c * 4), 4).setUsage(THREE.DynamicDrawUsage)
 		const walk = new THREE.InstancedBufferAttribute(new Float32Array(c * 2), 2).setUsage(THREE.DynamicDrawUsage)
 		geo.setAttribute('aLow', low); geo.setAttribute('aWalk', walk)
@@ -265,8 +303,21 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 		m.instanceColor.setUsage(THREE.DynamicDrawUsage)
 		m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true
 		m.userData = { low, walk }
+		if (kind > 2) m.visible = false // the crowd's builds, once loaded
 		group.add(m)
 		return m
+	})
+	let faces = false
+	if (crowdUrl) loadCrowd(crowdUrl).then(c => {
+		if (!c) return
+		const cmat = material(c.map, true)
+		CROWD.forEach((name, i) => {
+			const m = meshes[3 + i], g = c.geos[name]
+			g.setAttribute('aLow', m.userData.low); g.setAttribute('aWalk', m.userData.walk)
+			m.geometry.dispose(); m.geometry = g; m.material = cmat; m.visible = true
+		})
+		solidify(meshes[3]) // the daytime lift, as the regular's (the material is shared)
+		faces = true
 	})
 
 	// the regular in full (regularUrl): his own mesh sharing his instance (matrix, colour, gait); the box
@@ -282,17 +333,8 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 		root?.traverse(o => { if (o.isMesh && !src) src = o })
 		if (!src) return
 		// to plain floats: meshopt leaves attributes quantised (normalised integers)
-		const g = new THREE.BufferGeometry()
-		for (const [name, A] of Object.entries(src.geometry.attributes)) {
-			const f = new Float32Array(A.count * A.itemSize)
-			for (let i = 0; i < A.count; i++) for (let c = 0; c < A.itemSize; c++) f[i * A.itemSize + c] = A.getComponent(i, c)
-			if (name === '_part') for (let i = 0; i < f.length; i++) f[i] = Math.round(f[i])
-			g.setAttribute(name === '_part' ? 'part' : name === '_gain' ? 'gain' : name, new THREE.BufferAttribute(f, A.itemSize))
-		}
+		const g = plainGeometry(src)
 		if (!g.attributes.part) return
-		if (!g.attributes.gain) g.setAttribute('gain', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(1), 1))
-		g.setIndex(src.geometry.index)
-		g.applyMatrix4(src.matrixWorld)
 		g.setAttribute('aLow', reg.userData.low); g.setAttribute('aWalk', reg.userData.walk)
 		own.geometry.dispose()
 		own.geometry = g
@@ -319,6 +361,7 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 	}
 
 	const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color()
+	const FACE2 = FACE * FACE
 	let drawn = 0
 
 	function update(dt, { cam, hour, y = 0.08 }) {
@@ -326,7 +369,7 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 		const h0 = Math.floor(mod(hour, 24)), f = mod(hour, 1)
 		const share = DAY[h0] + (DAY[(h0 + 1) % 24] - DAY[h0]) * f
 		const cx = cam.x, cz = cam.z, far = cam.y > NEAR * 1.5 // too high up to see anyone
-		const n = [0, 0, 0]
+		const n = [0, 0, 0, 0, 0, 0, 0]
 		for (const w of walkers) {
 			const E0 = edges[w.e], s0 = w.dir === 0 ? w.s : E0.L - w.s
 			const px = nodes[E0.a][0] + E0.dx * s0, pz = nodes[E0.a][1] + E0.dz * s0
@@ -361,14 +404,16 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 				}
 				const stride = STRIDE * m.scale
 				m.ph += w.v * dt / stride * 2 * Math.PI
-				const mesh = meshes[m.kind], j = n[m.kind]
-				if (j >= caps[m.kind]) return
-				n[m.kind]++
-				mesh.setMatrixAt(j, m4.compose(v3.set(m.x, y, m.z), q.setFromAxisAngle(up, m.h), sc.setScalar(m.scale)))
+				let kind = faces && m.face > 2 && d2 < FACE2 ? m.face : m.kind
+				if (n[kind] >= caps[kind]) kind = m.kind // the face builds full: a box figure
+				const mesh = meshes[kind], j = n[kind]
+				if (j >= caps[kind]) return
+				n[kind]++
+				mesh.setMatrixAt(j, m4.compose(v3.set(m.x, y, m.z), q.setFromAxisAngle(up, m.h), sc.set(m.scale * m.wide, m.scale, m.scale * (0.4 + 0.6 * m.wide))))
 				mesh.setColorAt(j, col.setHex(m.top))
 				col.setHex(m.low)
 				mesh.userData.low.setXYZW(j, col.r, col.g, col.b, m.tone)
-				mesh.userData.walk.setXY(j, m.ph, Math.min(1, w.v / 0.9) * 0.42)
+				mesh.userData.walk.setXY(j, m.ph, Math.min(1, w.v / 0.9) * (m.kind === 1 ? 0.34 : 0.42)) // shorter steps in a dress
 			})
 		}
 		meshes.forEach((m, i) => {
@@ -377,7 +422,7 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 			m.userData.low.needsUpdate = true; m.userData.walk.needsUpdate = true
 		})
 		own.count = n[2]
-		drawn = n[0] + n[1] + n[2]
+		drawn = n.reduce((a, b) => a + b, 0)
 		return drawn
 	}
 	return {
