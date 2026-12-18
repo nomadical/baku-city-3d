@@ -188,7 +188,7 @@
 				<li>Old railway station: <a href="https://sketchfab.com/3d-models/baku-sabunchi-surakhani-railway-station-669ed1acd9554f07a4ceb5aa41c46523" target="_blank" rel="noopener">Karpulya</a> (CC BY 4.0)</li>
 				<li>Metro trains (81-717/714): <a href="https://sketchfab.com/3d-models/81-717-numbered-81-717-c89b6fd4794e4e319e40025b7e579928" target="_blank" rel="noopener">gildermanvladimir089</a> (CC BY 4.0)</li>
 				<li>Karabakh horses: <a href="https://sketchfab.com/3d-models/the-horse-ecfe459c6baa4377b487f89c57569d5c" target="_blank" rel="noopener">aaadragon</a> (CC BY 4.0)</li>
-				<li>Eyyub Yaqubov (head scan): <a href="https://sketchfab.com/3d-models/eyyub-yaqubovs-head-0bcd15da9900446aa42b52e5712b4c8d" target="_blank" rel="noopener">Murad Nabiyev</a> (Sketchfab), simplified</li>
+				<li>Eyyub Yaqubov (head scan): <a href="https://sketchfab.com/3d-models/eyyub-yaqubovs-head-0bcd15da9900446aa42b52e5712b4c8d" target="_blank" rel="noopener">Murad Nabiyev</a> (Sketchfab), simplified; also every face in the boulevard crowd</li>
 				<li>Metro car interior: <a href="https://sketchfab.com/3d-models/baku-metro-wagon-blender-cycles-47f31fe192d74c9fa48dc8cc7cdb9d26" target="_blank" rel="noopener">ruzgvr96</a> (CC BY 4.0)</li>
 				<li>Baku State Circus: <a href="https://3dwarehouse.sketchup.com/model/61628569261d092e9c3aa586bd5727ed" target="_blank" rel="noopener">Optimus</a> (3D Warehouse)</li>
 				<li>International Mugham Center: <a href="https://3dwarehouse.sketchup.com/model/dd12cf86a2dc10ba6229f60fe81cd946" target="_blank" rel="noopener">Tural C.</a> (3D Warehouse)</li>
@@ -405,14 +405,14 @@
 		import { tileMesh, adoptTiles, tileInstances, distanceLod } from './src/tiles.mjs?v=8'
 		import { batchTiles, batching } from './src/batch.mjs?v=3'
 		const BATCH = !new URLSearchParams(location.search).has('nobatch') // ?nobatch: one draw per tile, for comparison
-		import { makePalette } from './src/palette.mjs?v=6'
+		import { makePalette } from './src/palette.mjs?v=7'
 		import { buildRailPlatforms } from './src/railPlatforms.mjs?v=1'
 		import { buildOilTanks } from './src/oilTanks.mjs?v=5'
 		import { buildTerrainLod } from './src/terrainLod.mjs?v=2'
 		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=17'
 		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=5'
 		import { buildTraffic } from './src/traffic.mjs?v=6'
-		import { buildPedestrians } from './src/pedestrians.mjs?v=9'
+		import { buildPedestrians } from './src/pedestrians.mjs?v=10'
 		import { installProfiler } from './src/profiler.mjs?v=4'
 		import { seaGlints, flameTowerLights } from './src/seaGlints.mjs?v=5'
 		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=5'
@@ -711,7 +711,7 @@
 		let laneWorker = null
 		try { laneWorker = new Worker(new URL('./src/laneWorker.mjs?v=4', location.href), { type: 'module' }); laneWorker.onerror = e => { laneWorker.failed = e.message || 'worker error' } } catch (e) { laneWorker = null }
 		const [buildingsDoc, routesDoc, waterDoc, metroDoc, roadsDoc, greenDoc, landmarksDoc, railDoc, piersDoc, detailDoc, treesBuf, inventoryDoc] = await Promise.all([
-			must('./data/buildings.json?v=29'),
+			must('./data/buildings.json?v=31'),
 			// a local data/bus_routes.json (not shipped) wins; otherwise the published OSM routes
 			fetch('./data/bus_routes.json').then(r => r.ok ? r.json() : Promise.reject())
 				.catch(() => fetchJSON('./data/bus_routes_osm.json?v=2').then(d => d || { routes: [] }))
@@ -720,7 +720,7 @@
 			fetch('./data/metro.json').then(r => r.json()),
 			must(ROADS_URL),
 			must('./data/green.json?v=5'),
-			fetch('./data/landmarks.json?v=26').then(r => r.json()).then(d => fetch('./data/warehouse.json?v=23').then(r => r.json()).then(w => fetch('./data/block_reuse.json?v=2').then(r => r.ok ? r.json() : { copies: [] }).catch(() => ({ copies: [] })).then(c => ({ ...d, warehouse: w.models, blockReuse: c.copies })))),
+			fetch('./data/landmarks.json?v=26').then(r => r.json()).then(d => fetch('./data/warehouse.json?v=24').then(r => r.json()).then(w => fetch('./data/block_reuse.json?v=2').then(r => r.ok ? r.json() : { copies: [] }).catch(() => ({ copies: [] })).then(c => ({ ...d, warehouse: w.models, blockReuse: c.copies })))),
 			must('./data/rail.json?v=2'),
 			fetch('./data/piers.json?v=2').then(r => r.ok ? r.json() : { areas: [], lines: [] }).catch(() => ({ areas: [], lines: [] })),
 			fetch(DETAIL_URL).then(r => r.ok ? r.json() : {}).catch(() => ({})),
@@ -811,7 +811,9 @@
 				balconySlots(ring, b.h, r1 * 1000 + bi, balconyList)
 				for (let i = from + 4; i < balconyList.length; i += 7) balconyList[i] += bw.base
 			}
-			bi++
+			// the draws follow the count of buildings drawn: one brought back from under a model (it carries its
+			// model's measured colour, wc) takes no number of its own, so every other building keeps its colours
+			if (!b.wc) bi++
 		}
 		// a lift machine room (a blind box, 2.6 m) on the roof behind each stairwell: the stair bays are every
 		// sixth bay of the entrance wall (u = (6m + 2.5) SOV_WW along the shader's wall tangent)
@@ -1085,7 +1087,7 @@
 		const traffic = buildTraffic(roadsDoc, proj, { elev, signalNodes: signals.nodes, ground, capacity: SMALL ? 700 : 2600, radius: SMALL ? 800 : 1400 })
 		scene.add(traffic.group)
 		// people strolling on the Seaside Boulevard: its footpaths and the promenade by the balustrade (pedestrians.mjs)
-		const pedestrians = buildPedestrians({ paths: roadsDoc.paths, parks: greenDoc.parks, rail: landmarksDoc.boulevardRail?.lines || [], sea: waterDoc.sea, proj, small: SMALL, regularUrl: new URL('./data/models/eyyub.glb?v=5', location.href) })
+		const pedestrians = buildPedestrians({ paths: roadsDoc.paths, parks: greenDoc.parks, rail: landmarksDoc.boulevardRail?.lines || [], sea: waterDoc.sea, proj, small: SMALL, regularUrl: new URL('./data/models/eyyub.glb?v=5', location.href), crowdUrl: new URL('./data/models/crowd.glb?v=1', location.href) })
 		scene.add(pedestrians.group)
 		scene.add(parkedCars.mesh)
 		// fountains from OSM (Fountains Square has its own, modelled from photos)

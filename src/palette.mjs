@@ -25,6 +25,7 @@ function hue2rgb(p, q, t) {
 export function makePalette(Color) {
 	function wallColour(b, r1, r2) {
 		const c = new Color()
+		if (b.wc) return c.setHSL(b.wc[0], b.wc[1], b.wc[2]) // measured or set by hand (scripts/drop_temporary.mjs)
 		// Soviet blocks (b.sov, buildingGeo.sovietType): five-storeys of sawn Absheron limestone (the shader
 		// draws the blocks when r1 < 0.55) or grey panels; the taller panel blocks mostly repainted beige or
 		// cream in the 2010s facade campaigns, some still raw grey concrete, a few white or pastel

@@ -48,9 +48,26 @@ function pointInRing([x, y], ring) {
 }
 const cleared = (c, gba = false) => CLEAR.some(a => (gba || !a.gbaOnly) && pointInRing(c, a.ring))
 
-// heights (h), glass (g) or class (k) that come out wrong: OSM buildings without height tags that took a GlobalBuildingAtlas estimate, or untagged ones,
+// heights (h), glass (g), class (k), roof (rc) or wall colour (wc) that come out wrong: OSM buildings without height tags that took a GlobalBuildingAtlas estimate, or untagged ones,
 // matched by the first vertex of their outline
 const HEIGHT = [
+	// Həsən Seyidzadə street: Shaig Agayev's 3D Warehouse models of these five-storey panel blocks stood here until
+	// they were taken out for the city's own Soviet blocks (same outline, walls and balconies as their neighbours):
+	// each block's height measured on its model (with the roof) instead of the GBA guesses (8-16 m); wc (HSL, working
+	// colour space): the colour covering most of the model's walls, white panels (no. 24: beige), at the city's own
+	// white-panel lightness (the photos' white is overexposed)
+	{ name: 'Həsən Seyidzadə block 28', at: [49.812441, 40.417915], n: 5, h: 15.1, wc: [0.08, 0.04, 0.5] },
+	{ name: 'Həsən Seyidzadə block 31', at: [49.812228, 40.417657], n: 5, h: 16.1, wc: [0.08, 0.04, 0.5] },
+	{ name: 'Həsən Seyidzadə block 24', at: [49.813945, 40.418145], n: 5, h: 12.8, wc: [0.097, 0.166, 0.496] },
+	{ name: 'Həsən Seyidzadə block 27', at: [49.812558, 40.417531], n: 5, h: 16.2, wc: [0.08, 0.04, 0.5] },
+	{ name: 'Həsən Seyidzadə block 30', at: [49.812641, 40.418739], n: 6, h: 14.9, wc: [0.08, 0.04, 0.5] },
+	{ name: 'Həsən Seyidzadə block 22', at: [49.813631, 40.417396], n: 5, h: 16.2, wc: [0.08, 0.04, 0.5] },
+	{ name: 'Həsən Seyidzadə block 26', at: [49.813185, 40.41789], n: 5, h: 16.1, wc: [0.08, 0.04, 0.5] },
+	{ name: 'Həsən Seyidzadə block 32', at: [49.811781, 40.418384], n: 5, h: 15, wc: [0.08, 0.04, 0.5] },
+	{ name: 'Həsən Seyidzadə block 48', at: [49.811183, 40.417938], n: 5, h: 15.5, wc: [0.08, 0.04, 0.5] },
+	{ name: 'Həsən Seyidzadə block 35', at: [49.811448, 40.417391], n: 5, h: 16.1, wc: [0.08, 0.04, 0.5] },
+	{ name: 'Həsən Seyidzadə block 19', at: [49.813842, 40.416376], n: 5, h: 14.9, wc: [0.08, 0.04, 0.5] },
+	{ name: 'Həsən Seyidzadə block 23', at: [49.812617, 40.416162], n: 5, h: 14.6, wc: [0.08, 0.04, 0.5] },
 	// Botanical Garden (Esri imagery): the glass house (south) and the white barrel-vaulted greenhouse
 	// (north) are single-storey halls, not 9 m houses; the 17 m crescent in the south is the garden's
 	// semicircular pergola
@@ -163,6 +180,7 @@ for (const b of osm.buildings) for (const f of HEIGHT) {
 	if (f.g && !b.g) { b.g = 1; fixed++ }
 	if (f.k !== undefined && b.k !== f.k) { b.k = f.k; fixed++ }
 	if (f.rc) { b.rc = f.rc; fixed++ }
+	if (f.wc) { b.wc = f.wc; fixed++ }
 }
 // untagged (class 0) low buildings that are long, or long and thin, are not flats: on Esri imagery they are
 // rows of shops and garages along roads, market stalls, depot and warehouse sheds. Class 3 (industrial:
