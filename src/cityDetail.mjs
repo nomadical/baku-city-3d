@@ -504,64 +504,6 @@ function buildCarpetMuseum(ring, proj, uNight) {
 	return group
 }
 
-// ---------- glass pyramids: the İçərişəhər metro entrance, after the Louvre's ----------
-// OSM maps the plaza it stands in (a triangle there), so the pyramid is a square fitted inside that
-// outline: centred on the point farthest from its edges, one side parallel to the longest edge (the
-// street), base 1.6x that clearance, height 0.62x the base (the Louvre's 21.6 m on 35 m).
-function pyramidSquares(list, proj) {
-	return list.map(({ r, h }) => {
-		const P = openRing(r).map(([lon, lat]) => proj(lon, lat))
-		const clear = (x, z) => edgeDist(x, z, P)
-		let best = [0, 0], bestD = -1
-		const xs = P.map(p => p[0]), zs = P.map(p => p[1])
-		for (let x = Math.min(...xs); x <= Math.max(...xs); x += 0.5)
-			for (let z = Math.min(...zs); z <= Math.max(...zs); z += 0.5)
-				if (pointInRing([x, z], P)) { const d = clear(x, z); if (d > bestD) { bestD = d; best = [x, z] } }
-		let L = 0, ang = 0
-		P.forEach((p, i) => { const q = P[(i + 1) % P.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l > L) { L = l; ang = Math.atan2(q[1] - p[1], q[0] - p[0]) } })
-		const side = Math.min(1.6 * bestD, 35), H = h || 0.62 * side, hs = side / 2
-		const ux = Math.cos(ang), uz = Math.sin(ang), vx = -uz, vz = ux
-		const Q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [best[0] + (a * ux + b * vx) * hs, best[1] + (a * uz + b * vz) * hs])
-		return { Q, H, C: best, side }
-	})
-}
-function buildPyramids(list, proj, uNight) {
-	const pos = [], uv = []
-	for (const { Q, H, C: best, side } of pyramidSquares(list, proj)) {
-		const hs = side / 2, slant = Math.hypot(hs, H)
-		for (let i = 0; i < 4; i++) {
-			const a = Q[i], b = Q[(i + 1) % 4]
-			pos.push(a[0], 0, a[1], b[0], 0, b[1], best[0], H, best[1])
-			// u: along the base edge (apex at its middle), v: up the slant, in metres for the lattice
-			uv.push(0, 0, side, 0, side / 2, slant)
-		}
-	}
-	if (!pos.length) return null
-	const g = new THREE.BufferGeometry()
-	g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-	g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
-	g.computeVertexNormals()
-	const mat = new THREE.MeshStandardMaterial({ color: 0xa9c3d2, metalness: 0.35, roughness: 0.05, envMapIntensity: 1.5, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false })
-	mat.onBeforeCompile = sh => {
-		sh.uniforms.uNight = uNight
-		sh.vertexShader = sh.vertexShader
-			.replace('#include <common>', '#include <common>\nvarying vec2 vPU;')
-			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPU = uv;')
-		sh.fragmentShader = sh.fragmentShader
-			.replace('#include <common>', '#include <common>\nuniform float uNight; varying vec2 vPU; float pyrFrame;')
-			.replace('#include <color_fragment>', `#include <color_fragment>
-				// rhombus panes from two diagonal families of mullions, as on the Louvre pyramid
-				float a1 = abs(fract((vPU.x + vPU.y) / 2.8) - 0.5), a2 = abs(fract((vPU.x - vPU.y) / 2.8) - 0.5);
-				pyrFrame = max(step(0.46, a1), step(0.46, a2));
-				diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.22, 0.24), pyrFrame);
-				diffuseColor.a = mix(diffuseColor.a, 1.0, pyrFrame);`)
-			.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-				totalEmissiveRadiance += vec3(1.0, 0.86, 0.62) * (1.0 - pyrFrame) * 0.9 * uNight;`)
-	}
-	const m = new THREE.Mesh(g, mat)
-	m.renderOrder = 2
-	return m
-}
 
 // ---------- boats in Baku Bay ----------
 // Sightseeing boats and yachts circling loops checked to lie in open water. Simulated, like the buses:
@@ -653,8 +595,6 @@ export function buildCityDetail(doc, buildings, proj, uNight, loops) {
 	if (mosques) group.add(mosques)
 	const carpet = buildCarpetMuseum(carpetFootprint(doc.carpet, buildings), proj, uNight)
 	if (carpet) group.add(carpet)
-	const pyramids = buildPyramids(doc.pyramids || [], proj, uNight)
-	if (pyramids) group.add(pyramids)
 	const boats = buildBoats(loops, proj, uNight)
 	boats.meshes.forEach(m => group.add(m))
 	// sightseeing stops re-modelled from photos (src/sightDetail.mjs)
@@ -697,8 +637,7 @@ export function makeDetailFilter(doc) {
 
 // ---------- walk mode: what a walker bumps into ----------
 // Solid prisms in scene metres: outline P [[x, z]], courtyard holes, bottom and top heights. Buildings
-// (except the plaza OSM maps round the metro pyramid), the Old City wall with its gates and bastions,
-// and the pyramid itself. A building carries its floor's height (base) once the page has set it, and
+// (except the plaza OSM maps round the metro pyramid, whose station is a model), the Old City wall with its gates and bastions. A building carries its floor's height (base) once the page has set it, and
 // its walls' plinth below that (foot, stand.mjs).
 export function walkColliders(doc, buildings, proj) {
 	const out = []
@@ -739,6 +678,5 @@ export function walkColliders(doc, buildings, proj) {
 			}
 		}
 	}
-	for (const { Q, H } of pyramidSquares(doc.pyramids || [], proj)) out.push({ P: Q, holes: [], bottom: 0, top: H })
 	return out
 }
