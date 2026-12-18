@@ -1680,8 +1680,9 @@
 			batchTiles(tiles)
 		}
 		freeze(balconies.group, streetTrees.mesh, parkedCars.mesh, parkTrees.group, inventory && inventory.group, groundLod && groundLod.group, streetSurf.group, streetsFar && streetsFar.group, buildingMesh, green.mesh)
-		warmUp()
+		await warmUp()
 		document.getElementById('loading').remove()
+		setTimeout(warmLater, 0) // after the first frame
 		const readyMs = performance.now()
 		// ?bench: the fixed views of scripts/bench.mjs, run once the city is up; the result in window.__benchResult
 		if (/[?&]bench\b/.test(location.search)) setTimeout(async () => {
@@ -1760,8 +1761,9 @@
 			})
 		}, 300))
 
-		// Behind the loading screen: compile every shader the day/night cycle will need and upload every
-		// tile, instead of freezing the first frame and the first dusk or dawn for ~0.5-1 s.
+		// Compile every shader the day/night cycle will need and upload every tile, instead of freezing the
+		// first frame and the first dusk or dawn for ~0.5-1 s: the opening state behind the loading screen,
+		// the rest just after (warmUp, warmLater).
 		// The cycle passes through three lighting states, and each lit material has a shader per state:
 		// night (no sun shadows, no sky reflection), dusk (reflection only) and day (both). In that order,
 		// as at dawn: see warmUp.
@@ -1781,25 +1783,28 @@
 			sun.castShadow = cast; sky.visible = skyOn; scene.environment = env
 			tmp.dispose()
 		}
-		function warmUp() {
+		// Behind the loading screen, only the lighting state the city opens in: its shaders compiled where
+		// the browser can do it in parallel (KHR_parallel_shader_compile), then a draw with nothing culled,
+		// so the GPU driver finishes each shader (Metal: its pipeline) and every tile uploads. Two draws:
+		// three.js draws a frame's shadows before it updates the light count, which the shadow shaders are
+		// keyed on. The other states (day/night, shadows, sky reflection) compile after the city shows
+		// (warmLater); the GPU finishes these draws in the first frames, not behind the loading screen.
+		async function warmUp() {
 			updateSun(new Date(virtual))
 			const glow = bloom.enabled
 			bloom.enabled = true
-			// nothing culled, so every object's shaders get built, shadow pass included
 			const culled = []
 			scene.traverse(o => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false } })
 			batching.all = true
-			// A draw, besides the compile: the GPU driver finishes a shader (Metal: its pipeline) on first use,
-			// and the tiles upload. Two: three.js draws a frame's shadows before it updates the light count,
-			// which the shadow shaders are keyed on, so the first frame of day draws them with the last
-			// state's count (no shadows) and later frames with its own.
-			inLightStates(() => {
-				renderer.shadowMap.needsUpdate = true
-				if (sun.castShadow) composer.render()
-				renderer.compile(scene, camera) // every material, hidden ones included
-				renderer.shadowMap.needsUpdate = true
-				composer.render()
-			})
+			// against the composer's target, as RenderPass draws (see inLightStates)
+			renderer.setRenderTarget(composer.readBuffer)
+			const job = renderer.compileAsync(scene, camera, scene)
+			renderer.setRenderTarget(null)
+			await job.catch(() => {})
+			renderer.shadowMap.needsUpdate = true
+			if (sun.castShadow) composer.render()
+			renderer.shadowMap.needsUpdate = true
+			composer.render()
 			for (const o of culled) o.frustumCulled = true
 			batching.all = false
 			bloom.enabled = glow; renderer.shadowMap.needsUpdate = true
@@ -1807,10 +1812,10 @@
 			const date = new Date(virtual)
 			for (const b of busesAt(net, date, { headwayMin: 6, keep: keepTrip })) { elev.along(b.path, b.dist); elev.along(b.path, b.dist + 4) }
 			trainsAt(metroNet, date); trainsAt(railNet, date)
-			// and wait for the GPU to finish the draws above, so that isn't the first frame's wait either
-			const gl = renderer.getContext()
-			gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
 		}
+		// every lighting state's shaders compiled in the background once the city shows (the bloom's were
+		// built by warmUp's draws)
+		function warmLater() { return compileLater(scene).catch(() => {}) }
 		// shaders for objects added later, in every lighting state, compiled off the main thread where the
 		// browser can (KHR_parallel_shader_compile); resolves when they're ready to draw
 		function compileLater(obj) {
