@@ -50,7 +50,7 @@ export function installProfiler(scene) {
 	function wrap(r) {
 		const orig = r.renderBufferDirect.bind(r)
 		r.renderBufferDirect = (camera, scn, geometry, material, object, group) => {
-			if (on) {
+			if (on && object.userData.drawnIndices !== 0) { // a batch with none of its tiles in view draws nothing
 				const n = prims(geometry, object, group), label = systemOf(object), shadow = scn === null
 				let s = sys.get(label)
 				if (!s) sys.set(label, s = { calls: 0, tris: 0, shCalls: 0, shTris: 0 })

@@ -4,7 +4,7 @@
 // Drag to look round.
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { loadGLB } from './glb.mjs?v=12'
+import { loadGLB } from './glb.mjs?v=16'
 import { terrainMode } from './terrain.mjs?v=7'
 
 const LAMP_GAP = 8, TUNNEL_LEN = 360, PLAT_LEN = 110

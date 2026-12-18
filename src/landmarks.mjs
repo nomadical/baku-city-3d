@@ -12,7 +12,7 @@ import { conventionCenter } from './conventionCenter.mjs?v=3'
 import { heydarMosque } from './heydarMosque.mjs?v=2'
 import { tazaPir, jumaMosque, bibiHeybat } from './mosques.mjs?v=1'
 import { gymnasticsArena } from './arenas.mjs?v=1'
-import { loadGLB, solidify, cityLike, placeModel, mergeByMaterial, atlasModel, atlasPending, singlePass } from './glb.mjs?v=12'
+import { loadGLB, solidify, cityLike, placeModel, mergeByMaterial, atlasModel, atlasPending, joinAtlases, singlePass } from './glb.mjs?v=16'
 import { flagSquare, FLAG_BASE } from './flagSquare.mjs?v=4'
 import { hilton, parkBulvar } from './boulevard.mjs?v=4'
 
@@ -1105,6 +1105,13 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 	}
 	let whBusy = 0
 	const NO_ATLAS = /[?&]noatlas\b/.test(location.search) // for comparing: the models merged by material only
+	// once every model is in, their texture arrays are joined (glb.mjs joinAtlases); ?nojoin for comparing
+	let join = /[?&]nojoin\b/.test(location.search) ? 'done' : 'waiting'
+	const joinWhenIn = () => {
+		if (join !== 'waiting' || whQueue.length || whBusy || atlasPending()) return
+		join = 'joining'
+		joinAtlases(group, { minPx: 5, others: [reuse] }).catch(e => console.warn('joinAtlases', e)).finally(() => { join = 'done' })
+	}
 	const whPump = cam => {
 		while (whBusy < 3 && whQueue.length) {
 			let best = 0, bd = Infinity
@@ -1145,6 +1152,6 @@ export function buildLandmarks(doc, buildings, proj, uNight, uTime, baseAt = () 
 		api.onFlameModel?.()
 	}
 
-	const api = { group, reuse, lights: av.obj, setWind: fp.setWind, onFlameModel: null, busy: () => whQueue.length + whBusy + atlasPending(), update(cam) { fp.update(); eye.update(); av.update(uTime.value); if (cam && whQueue.length) whPump(cam) } }
+	const api = { group, reuse, lights: av.obj, setWind: fp.setWind, onFlameModel: null, busy: () => whQueue.length + whBusy + atlasPending() + (join === 'done' ? 0 : 1), update(cam) { fp.update(); eye.update(); av.update(uTime.value); if (cam && whQueue.length) whPump(cam); joinWhenIn() } }
 	return api
 }

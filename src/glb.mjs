@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { batchTiles } from './batch.mjs?v=4'
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 export const loadGLB = url => new Promise(res => loader.load(String(url), g => res(fixNormals(g.scene)), undefined, e => { console.warn('model failed', String(url), e); res(null) }))
@@ -110,6 +111,8 @@ function nightWindows(m, uNight) {
 	}
 	const prevKey = m.customProgramCacheKey === THREE.Material.prototype.customProgramCacheKey ? '' : m.customProgramCacheKey()
 	m.customProgramCacheKey = () => prevKey + '|citywin'
+	// nothing of this model's own in it (the night is shared, the cells are world space): joinAtlases may join it
+	if (prev === THREE.Material.prototype.onBeforeCompile) m.userData.sharedPatch = m.onBeforeCompile
 }
 
 // world placement of a model: its own point `pivot` ([x, z], model units) goes to (x, z); its own direction
@@ -285,21 +288,13 @@ async function atlas(root, { budget = 6 } = {}) {
 		if (lift) mat.emissive.setRGB(1, 1, 1)
 		mat.defines = { ...r.defines }
 		const prev = r.onBeforeCompile, prevKey = r.customProgramCacheKey === THREE.Material.prototype.customProgramCacheKey ? '' : r.customProgramCacheKey()
-		mat.onBeforeCompile = (sh, rr) => {
-			prev?.call(mat, sh, rr)
-			sh.uniforms.uAtlas = { value: tex }
-			sh.vertexShader = sh.vertexShader
-				.replace('#include <common>', '#include <common>\nattribute vec3 aAtlas;\nvarying vec3 vAtlas;')
-				.replace('#include <begin_vertex>', '#include <begin_vertex>\nvAtlas = aAtlas;')
-			sh.fragmentShader = sh.fragmentShader
-				.replace('#include <common>', '#include <common>\nuniform highp sampler2DArray uAtlas;\nvarying vec3 vAtlas;\nvec4 atlasTexel;')
-				.replace('#include <map_fragment>', 'atlasTexel = texture(uAtlas, vec3(vAtlas.xy, floor(vAtlas.z + 0.5)));\ndiffuseColor *= atlasTexel;')
-				.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + (lift ? 'totalEmissiveRadiance *= atlasTexel.rgb * vColor.rgb;' : ''))
-		}
-		mat.customProgramCacheKey = () => prevKey + '|atlas' + (lift ? '' : '0')
+		atlasPatch(mat, tex, prev, prevKey, lift)
 		if (lifted.has(r)) lifted.add(mat)
 		const mesh = new THREE.Mesh(merged, mat)
 		mesh.castShadow = e.rep3d.castShadow; mesh.receiveShadow = e.rep3d.receiveShadow; mesh.renderOrder = e.rep3d.renderOrder
+		// joinAtlases may later put it in one texture array with other models' (only when no patch of this
+		// model's own is in its shader: a shared one, marked as such, is fine)
+		if (prev === THREE.Material.prototype.onBeforeCompile || prev === r.userData.sharedPatch) mesh.userData.atlas = { tex, S, prev, prevKey, lift }
 		for (const o of e.parts) { used.add(o); oldMats.add(o.material) }
 		root.add(mesh)
 	}
@@ -314,4 +309,106 @@ async function atlas(root, { budget = 6 } = {}) {
 		m.dispose()
 	}
 	return root
+}
+
+// the texture array read in place of the map: layer and texture coordinates per vertex (aAtlas), the
+// material's colour per vertex; with lift the emissive follows the texel and colour too
+function atlasPatch(mat, tex, prev, prevKey, lift) {
+	mat.onBeforeCompile = (sh, rr) => {
+		prev?.call(mat, sh, rr)
+		sh.uniforms.uAtlas = { value: tex }
+		sh.vertexShader = sh.vertexShader
+			.replace('#include <common>', '#include <common>\nattribute vec3 aAtlas;\nvarying vec3 vAtlas;')
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvAtlas = aAtlas;')
+		sh.fragmentShader = sh.fragmentShader
+			.replace('#include <common>', '#include <common>\nuniform highp sampler2DArray uAtlas;\nvarying vec3 vAtlas;\nvec4 atlasTexel;')
+			.replace('#include <map_fragment>', 'atlasTexel = texture(uAtlas, vec3(vAtlas.xy, floor(vAtlas.z + 0.5)));\ndiffuseColor *= atlasTexel;')
+			.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + (lift ? 'totalEmissiveRadiance *= atlasTexel.rgb * vColor.rgb;' : ''))
+	}
+	mat.customProgramCacheKey = () => prevKey + '|atlas' + (lift ? '' : '0')
+}
+
+// one draw for many models: after atlasModel each model still draws once per texture size (its own texture
+// array), ~200 draws of the overview's ~300 landmark ones. Once every model has loaded, the parts whose
+// materials agree in all but their texture array are put together: their arrays' layers copied, on the GPU
+// (the pixels left the CPU at upload), into one array, each part's layers renumbered, and the parts drawn
+// as one batch (batch.mjs: a multi-draw of the parts in the camera's view, the shadow camera's too, and
+// at least minPx across on screen). others: groups that may share the models' materials, arrays or
+// geometry (instanced copies), which keep what they use. Resolves with the batches.
+const joinKey = (o, S) => {
+	const m = o.material
+	return [S, m.type, m.side, m.transparent, m.opacity, m.alphaTest, m.depthWrite, m.depthTest, m.blending, m.metalness, m.roughness, m.envMapIntensity, m.emissive.getHex(), m.emissiveIntensity,
+		lifted.has(m), m.polygonOffset, m.polygonOffsetFactor, m.polygonOffsetUnits, m.flatShading, m.forceSinglePass, m.fog, m.toneMapped, m.vertexColors, m.customProgramCacheKey(),
+		JSON.stringify(m.defines || {}), JSON.stringify(o.customDepthMaterial?.defines || null), o.castShadow, o.receiveShadow, o.renderOrder, o.layers.mask].join('|')
+}
+const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true }
+export async function joinAtlases(root, { minPx = 0, others = [] } = {}) {
+	if (!renderer) return []
+	const gl = renderer.getContext(), maxL = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS)
+	root.updateMatrixWorld(true)
+	const groups = new Map()
+	root.traverse(o => {
+		const a = o.userData.atlas
+		if (!o.isMesh || !a || !o.geometry.index || !shown(o)) return
+		const k = joinKey(o, a.S)
+		let g = groups.get(k); if (!g) groups.set(k, g = []); g.push(o)
+	})
+	const out = []
+	for (const list of groups.values()) {
+		// an array met again (parts sharing one) is copied once
+		let chunk = [], texs = new Set(), L = 0
+		const flush = async () => { if (chunk.length > 1) out.push(...await joinGroup(root, chunk, L, minPx, others)); chunk = []; texs = new Set(); L = 0 }
+		for (const o of list) {
+			const t = o.userData.atlas.tex, d = texs.has(t) ? 0 : t.image.depth
+			if (L + d > maxL) await flush()
+			if (!texs.has(t)) { texs.add(t); L += t.image.depth }
+			chunk.push(o)
+		}
+		await flush()
+	}
+	return out
+}
+async function joinGroup(root, list, L, minPx, others) {
+	const a0 = list[0].userData.atlas, S = a0.S, src = list[0]
+	const tex = new THREE.DataArrayTexture(null, S, S, L)
+	Object.assign(tex, { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, colorSpace: THREE.SRGBColorSpace, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping,
+		magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 4 })
+	tex.source.dataReady = false // storage only: every level of every layer is copied in below
+	tex.needsUpdate = true
+	renderer.initTexture(tex)
+	const levels = Math.log2(S) + 1, at = new THREE.Vector3(), inv = root.matrixWorld.clone().invert(), M = new THREE.Matrix4()
+	const mat = src.material.clone()
+	mat.defines = { ...src.material.defines } // clone() drops them (TERRAIN_OFF: the parts are placed on the ground already)
+	atlasPatch(mat, tex, a0.prev, a0.prevKey, a0.lift)
+	if (lifted.has(src.material)) lifted.add(mat)
+	const depth = src.customDepthMaterial?.clone(), dist = src.customDistanceMaterial?.clone()
+	if (depth) depth.defines = { ...src.customDepthMaterial.defines }
+	if (dist) dist.defines = { ...src.customDistanceMaterial.defines }
+	const parts = [], first = new Map(), old = new Set(), texOf = new Map()
+	let next = 0
+	for (const o of list) {
+		const a = o.userData.atlas
+		let z = first.get(a.tex)
+		if (z === undefined) {
+			first.set(a.tex, z = next); next += a.tex.image.depth
+			for (let l = 0; l < levels; l++) renderer.copyTextureToTexture(a.tex, tex, null, at.set(0, 0, z), l, l)
+		}
+		const g = bake(o.geometry, M.multiplyMatrices(inv, o.matrixWorld)), lay = g.attributes.aAtlas.array
+		if (z) for (let i = 2; i < lay.length; i += 3) lay[i] += z
+		const p = new THREE.Mesh(g, mat)
+		for (const k of ['castShadow', 'receiveShadow', 'renderOrder']) p[k] = o[k]
+		p.customDepthMaterial = depth; p.customDistanceMaterial = dist
+		p.matrixAutoUpdate = false
+		root.add(p); p.updateMatrixWorld(true)
+		parts.push(p)
+		o.removeFromParent(); delete o.userData.atlas
+		old.add(o.geometry).add(a.tex).add(o.material); texOf.set(o.material, a.tex); if (o.customDepthMaterial) old.add(o.customDepthMaterial); if (o.customDistanceMaterial) old.add(o.customDistanceMaterial)
+		await frame() // a part at a time: the copies and bakes stay a few ms a frame
+	}
+	// the models' parts, arrays and materials go, unless something left out of the join still uses them
+	const still = new Set()
+	for (const r of [root, ...others]) r.traverse(o => { if (o.isMesh) for (const x of [o.geometry, o.material, o.customDepthMaterial, o.customDistanceMaterial, o.userData.atlas?.tex]) if (x) still.add(x) })
+	for (const [m, t] of texOf) if (still.has(m)) still.add(t) // its shader reads the array
+	for (const x of old) if (!still.has(x)) { lifted.delete(x); x.dispose() }
+	return batchTiles(parts, { minPx })
 }

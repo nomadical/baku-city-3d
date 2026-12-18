@@ -15,6 +15,7 @@ export function createTinyCull(root, { hide = 5, show = 6, every = 4 } = {}) {
 			const k = cssHeight / (2 * Math.tan(camera.fov * Math.PI / 360)), c = camera.position
 			root.traverse(o => {
 				if (!o.isMesh || o.isInstancedMesh || o.isBatchedMesh) return
+				if (o.userData.inBatch) { hidden.delete(o); return } // batch.mjs draws it now, with its own minPx
 				const g = o.geometry
 				if (!g.boundingSphere) g.computeBoundingSphere()
 				sphere.copy(g.boundingSphere).applyMatrix4(o.matrixWorld)
