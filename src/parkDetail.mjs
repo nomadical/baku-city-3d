@@ -264,7 +264,7 @@ export function buildParkDetail(doc, { paths, roads, proj, hwOf, ground, green =
 	const main = batchOf(kinds.filter(k => k.material === mat), mat), glow = batchOf(kinds.filter(k => k.material === glowMat), glowMat)
 	const caster = batchOf(kinds.filter(k => k.shadow), casterMat)
 	main.receiveShadow = glow.receiveShadow = true
-	if (caster) { caster.castShadow = true; caster.layers.set(SHADOW_LAYER); caster.visible = false }
+	if (caster) { caster.castShadow = true; caster.layers.set(SHADOW_LAYER); caster.visible = false; terrainMode(caster, 'off') } // its depth material too: the ground is in the matrices
 	// the tiles: per kind, the copies in each 500 m square
 	for (const k of kinds) {
 		const tiles = new Map()
