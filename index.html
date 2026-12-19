@@ -52,6 +52,8 @@
 		#inside[hidden] { display: none; }
 		#inside[aria-pressed="true"] { color: #0c131c; background: #e8b14a; border-color: #e8b14a; }
 		#follow button { flex: 1; font: inherit; font-size: 11px; color: #9fb3c6; background: #0c131c; border: 1px solid #1d2a38; border-radius: 5px; padding: 4px 0; cursor: pointer; }
+		#toast { position: fixed; left: 50%; top: 24px; transform: translateX(-50%); z-index: 6; padding: 8px 14px; font-size: 13px; color: #05070b; background: #e8b14a; border-radius: 8px; pointer-events: none; }
+		#toast[hidden] { display: none; }
 		#hint { margin-top: 6px; font-size: 12px; color: #8196aa; }
 		#hint kbd { font: inherit; color: #eaf4fb; background: #0c131c; border: 1px solid #2a3a4c; border-radius: 4px; padding: 0 4px; }
 		/* credits: behind the (i) button under the legend's, on hover or tap */
@@ -188,7 +190,7 @@
 				<li>Old railway station: <a href="https://sketchfab.com/3d-models/baku-sabunchi-surakhani-railway-station-669ed1acd9554f07a4ceb5aa41c46523" target="_blank" rel="noopener">Karpulya</a> (CC BY 4.0)</li>
 				<li>Metro trains (81-717/714): <a href="https://sketchfab.com/3d-models/81-717-numbered-81-717-c89b6fd4794e4e319e40025b7e579928" target="_blank" rel="noopener">gildermanvladimir089</a> (CC BY 4.0)</li>
 				<li>Karabakh horses: <a href="https://sketchfab.com/3d-models/the-horse-ecfe459c6baa4377b487f89c57569d5c" target="_blank" rel="noopener">aaadragon</a> (CC BY 4.0)</li>
-				<li>Eyyub Yaqubov (head scan): <a href="https://sketchfab.com/3d-models/eyyub-yaqubovs-head-0bcd15da9900446aa42b52e5712b4c8d" target="_blank" rel="noopener">Murad Nabiyev</a> (Sketchfab), simplified; also every face in the boulevard crowd</li>
+				<li>Eyyub Yaqubov (head scan): <a href="https://sketchfab.com/3d-models/eyyub-yaqubovs-head-0bcd15da9900446aa42b52e5712b4c8d" target="_blank" rel="noopener">Murad Nabiyev</a> (Sketchfab), simplified; also, for those who know the word, every face in the boulevard crowd</li>
 				<li>Metro car interior: <a href="https://sketchfab.com/3d-models/baku-metro-wagon-blender-cycles-47f31fe192d74c9fa48dc8cc7cdb9d26" target="_blank" rel="noopener">ruzgvr96</a> (CC BY 4.0)</li>
 				<li>Baku State Circus: <a href="https://3dwarehouse.sketchup.com/model/61628569261d092e9c3aa586bd5727ed" target="_blank" rel="noopener">Optimus</a> (3D Warehouse)</li>
 				<li>International Mugham Center: <a href="https://3dwarehouse.sketchup.com/model/dd12cf86a2dc10ba6229f60fe81cd946" target="_blank" rel="noopener">Tural C.</a> (3D Warehouse)</li>
@@ -376,6 +378,7 @@
 		<div id="hint">click a bus or train to follow it · <kbd>L</kbd> legend</div>
 		</div>
 	</div>
+	<div id="toast" role="status" hidden></div>
 
 	<script type="importmap">
 	{ "imports": {
@@ -412,7 +415,8 @@
 		import { streetTreeSpots, buildStreetTrees } from './src/streetTrees.mjs?v=17'
 		import { parkedCarSpots, buildParkedCars } from './src/parkedCars.mjs?v=5'
 		import { buildTraffic } from './src/traffic.mjs?v=6'
-		import { buildPedestrians } from './src/pedestrians.mjs?v=12'
+		import { buildPedestrians } from './src/pedestrians.mjs?v=13'
+		import { cheatCodes } from './src/cheats.mjs?v=1'
 		import { installProfiler } from './src/profiler.mjs?v=5'
 		import { seaGlints, flameTowerLights } from './src/seaGlints.mjs?v=5'
 		import { fitTrees, fitTreesToHouses } from './src/treeFit.mjs?v=5'
@@ -1090,6 +1094,12 @@
 		// people strolling on the Seaside Boulevard: its footpaths and the promenade by the balustrade (pedestrians.mjs)
 		const pedestrians = buildPedestrians({ paths: roadsDoc.paths, parks: greenDoc.parks, rail: landmarksDoc.boulevardRail?.lines || [], sea: waterDoc.sea, proj, small: SMALL, regularUrl: new URL('./data/models/eyyub.glb?v=5', location.href), crowdUrl: new URL('./data/models/crowd.glb?v=1', location.href) })
 		scene.add(pedestrians.group)
+		// cheat codes, typed anywhere on the map (cheats.mjs): everyone on the boulevard with Eyyub Yaqubov's face
+		const elToast = document.getElementById('toast')
+		let toastT = 0
+		cheatCodes({
+			eyyubyagubovich: () => pedestrians.setFaces() ? 'Everyone on the boulevard is Eyyub Yaqubov' : 'Everyone is themselves again',
+		}, msg => { elToast.textContent = msg; elToast.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { elToast.hidden = true }, 3000) })
 		scene.add(parkedCars.mesh)
 		// fountains from OSM (Fountains Square has its own, modelled from photos)
 		const fountains = buildFountains(await fetch('./data/fountains.json?v=5').then(r => r.ok ? r.json() : {}).catch(() => ({})), proj,
