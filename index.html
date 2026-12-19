@@ -1397,26 +1397,21 @@
 			}
 			return mat
 		}
-		const seenStations = new Map()
+		// all lines in one glow, one core and one thin line, the stations in one mesh: 4 draws, not 3 a line and 1 a
+		// station (~45). Each line's colour is in its vertices.
+		const seenStations = new Map(), glows = [], cores = [], thinPos = [], thinCol = [], rings = []
+		const tinted = (g, col) => g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [col.r, col.g, col.b]).flat(), 3))
 		for (const line of metroDoc.lines) {
 			const col = new THREE.Color(line.colour)
-			const glow = new THREE.Mesh(ribbon(line.path, 46, 1.2), fadeNear(new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, fog: false })))
-			const core = new THREE.Mesh(ribbon(line.path, 10, 1.4), fadeNear(new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, fog: false })))
-			glow.renderOrder = 1; core.renderOrder = 2
-			// 1px line on top so the network still reads from altitude when ribbons go sub-pixel
-			const lp = line.path.map(([lon, lat]) => { const [x, z] = proj(lon, lat); return new THREE.Vector3(x, 2, z) })
-			const thin = new THREE.Line(new THREE.BufferGeometry().setFromPoints(lp), fadeNear(new THREE.LineBasicMaterial({ color: col, fog: false })))
-			metroGroup.add(glow, core, thin)
+			glows.push(tinted(ribbon(line.path, 46, 1.2), col)); cores.push(tinted(ribbon(line.path, 10, 1.4), col))
+			const lp = line.path.map(([lon, lat]) => proj(lon, lat))
+			for (let i = 1; i < lp.length; i++) { thinPos.push(lp[i - 1][0], 2, lp[i - 1][1], lp[i][0], 2, lp[i][1]); thinCol.push(col.r, col.g, col.b, col.r, col.g, col.b) }
 			for (const st of line.stops) {
 				const key = st.name + '|' + line.ref[0]
 				if (seenStations.has(key)) continue
 				seenStations.set(key, true)
 				const [x, z] = proj(st.lon, st.lat)
-				const ring = new THREE.Mesh(new THREE.RingGeometry(16, 26, 32), fadeNear(new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })))
-				ring.rotation.x = -Math.PI / 2
-				ring.position.set(x, 1.8, z)
-				ring.renderOrder = 3
-				metroGroup.add(ring)
+				rings.push(new THREE.RingGeometry(16, 26, 32).rotateX(-Math.PI / 2).translate(x, 1.8, z))
 				const el = document.createElement('div')
 				el.className = 'stn'
 				el.style.setProperty('--c', line.colour)
@@ -1425,6 +1420,18 @@
 				lbl.position.set(x, 30 + ground(x, z), z)
 				metroGroup.add(lbl)
 			}
+		}
+		{
+			const merge = gs => BufferGeometryUtils.mergeGeometries(gs, false)
+			const glow = new THREE.Mesh(merge(glows), fadeNear(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, fog: false })))
+			const core = new THREE.Mesh(merge(cores), fadeNear(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false })))
+			// 1px line on top so the network still reads from altitude when ribbons go sub-pixel
+			const tg = new THREE.BufferGeometry()
+			tg.setAttribute('position', new THREE.Float32BufferAttribute(thinPos, 3)); tg.setAttribute('color', new THREE.Float32BufferAttribute(thinCol, 3))
+			const thin = new THREE.LineSegments(tg, fadeNear(new THREE.LineBasicMaterial({ vertexColors: true, fog: false })))
+			const ring = new THREE.Mesh(merge(rings.map(g => g.toNonIndexed().deleteAttribute('uv').deleteAttribute('normal'))), fadeNear(new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })))
+			glow.renderOrder = 1; core.renderOrder = 2; ring.renderOrder = 3
+			metroGroup.add(glow, core, thin, ring)
 		}
 		// the way down at every station: underpass stairs under glass canopies, M signs on pavilions (metroEntrances.mjs)
 		fetch('./data/metro_entrances.json?v=2').then(r => r.ok ? r.json() : null).catch(() => null)
