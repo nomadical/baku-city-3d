@@ -9,10 +9,11 @@
 // grey jacket over a navy shirt and dark trousers: Murad Nabiyev's head-and-shoulders scan (Sketchfab, see
 // the credits), simplified, with a body grown from it (data/models/eyyub.glb, scripts/build_eyyub.mjs),
 // ~5,400 triangles in all. Until it has loaded, or if it fails, he is a box figure like the rest.
-// And everyone else has his face too (being Eyyub Yaqubov): within FACE of the camera the walkers are his head
-// scan on smooth bodies (data/models/crowd.glb, scripts/build_crowd.mjs): men, women in dresses with long hair,
-// boys and girls with the head a third bigger, all in their own colours, broader or slighter. Further out,
-// and until that has loaded, they are the box figures.
+// With the cheat code (index.html: eyyubyagubovich, setFaces) everyone else has his face too (being Eyyub
+// Yaqubov): within FACE of the camera the walkers are his head scan on smooth bodies (data/models/crowd.glb,
+// scripts/build_crowd.mjs, loaded only then): men, women in dresses with long hair, boys and girls with the
+// head a third bigger, all in their own colours, broader or slighter. Further out, until that has loaded, and
+// without the code, they are the box figures.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { loadGLB, solidify } from './glb.mjs?v=17'
@@ -310,9 +311,15 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 		group.add(m)
 		return m
 	})
-	let faces = false
-	if (crowdUrl) loadCrowd(crowdUrl).then(c => {
-		if (!c) return
+	// the crowd's faces: off until setFaces(true) (the cheat code), which loads crowd.glb the first time
+	let faces = false, wantFaces = false, crowd = null
+	const setFaces = (on = !wantFaces) => {
+		wantFaces = on
+		if (on && !crowd && crowdUrl) crowd = loadCrowd(crowdUrl).catch(() => null).then(c => { if (c) dressCrowd(c); return c })
+		faces = on && meshes[3].userData.ready
+		return on
+	}
+	const dressCrowd = c => {
 		const cmat = material(c.map, true)
 		CROWD.forEach((name, i) => {
 			const m = meshes[3 + i], g = c.geos[name]
@@ -320,8 +327,8 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 			m.geometry.dispose(); m.geometry = g; m.material = cmat; m.userData.ready = true
 		})
 		solidify(meshes[3]) // the daytime lift, as the regular's (the material is shared)
-		faces = true
-	})
+		faces = wantFaces
+	}
 
 	// the regular in full (regularUrl): his own mesh sharing his instance (matrix, colour, gait); the box
 	// figure stands in until it has loaded. In the figure's units already, with a part attribute for the gait.
@@ -439,7 +446,8 @@ export function buildPedestrians({ paths, parks, rail, sea, proj, small = false,
 		return drawn
 	}
 	return {
-		group, update, net,
+		group, update, net, setFaces,
+		get faces() { return wantFaces },
 		get count() { return walkers.reduce((a, w) => a + (w.on ? w.n : 0), 0) },
 		get drawn() { return drawn },
 		total: nPeople,
