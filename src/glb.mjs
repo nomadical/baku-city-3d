@@ -83,6 +83,9 @@ export function cityLike(obj, uNight = null) {
 			lifted.delete(m)
 			if (m.emissive) { m.emissive.setHex(0x0b1018); m.emissiveMap = null; m.emissiveIntensity = 0.3 }
 			Object.assign(m, { roughness: 0.86, metalness: 0.05, envMapIntensity: 0.35 })
+			// the export's KHR_materials_ior / _specular (ior 1000, a grey specular colour) made the walls near mirrors:
+			// the sky and sun washed them out whatever their colour. Plain plaster as the city's (MeshStandardMaterial: ior 1.5)
+			if (m.isMeshPhysicalMaterial) { m.ior = 1.5; m.specularIntensity = 1; m.specularColor.set(0xffffff) }
 			m.userData.city = true
 			if (uNight) nightWindows(m, uNight) // plain colours too (alpha 1: no windows), so they join the textured parts in one texture array
 			m.needsUpdate = true
